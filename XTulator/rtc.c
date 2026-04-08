@@ -82,9 +82,11 @@ uint8_t rtc_read(void* dummy, uint16_t addr) {
 
 uint8_t rtc_read(void* dummy, uint16_t addr) {
 	uint8_t ret = 0xFF;
+	time_t now;
 	struct tm tdata;
 
-	time(&tdata);
+	time(&now);
+	tdata = *localtime(&now);
 
 	addr &= 0x1F;
 	switch (addr) {

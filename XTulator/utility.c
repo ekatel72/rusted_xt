@@ -35,7 +35,6 @@ int utility_loadFile(uint8_t* dst, size_t len, char* srcfile) {
 	if (dst == NULL) {
 		return -1;
 	}
-
 	file = fopen(srcfile, "rb");
 	if (file == NULL) {
 		free(dst);

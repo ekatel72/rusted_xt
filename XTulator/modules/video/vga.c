@@ -113,7 +113,7 @@ int vga_init() {
 #ifdef _WIN32
 	_beginthread(vga_renderThread, 0, NULL);
 #else
-	pthread_create(&vga_renderThreadID, NULL, vga_renderThread, NULL);
+	pthread_create(&vga_renderThreadID, NULL, &vga_renderThread, NULL);
 #endif
 
 	ports_cbRegister(0x3B4, 39, (void*)vga_readport, NULL, (void*)vga_writeport, NULL, NULL);
@@ -387,7 +387,7 @@ void vga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end
 	}
 }
 
-void vga_renderThread(void* dummy) {
+void* vga_renderThread(void* dummy) {
 	while (running) {
 		if (vga_doRender == 1) {
 			vga_update(0, 0, vga_w - 1, vga_h - 1);

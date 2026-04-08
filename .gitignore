@@ -20,3 +20,6 @@ obj/
 [Rr]elease*/
 _ReSharper*/
 .vs/
+.kilo
+.vscode
+.DS_Store

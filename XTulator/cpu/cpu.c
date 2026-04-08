@@ -3272,5 +3272,5 @@ void cpu_exec(CPU_t* cpu, uint32_t execloops) {
 }
 
 void cpu_registerIntCallback(CPU_t* cpu, uint8_t interrupt, void (*cb)(CPU_t*, uint8_t)) {
-	cpu->int_callback[interrupt] = cb;
+	cpu->int_callback[interrupt] = (void (*)(void*, uint8_t))cb;
 }
