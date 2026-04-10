@@ -23,3 +23,9 @@ _ReSharper*/
 .kilo
 .vscode
 .DS_Store
+/bindgen
+
+
+# Added by cargo
+
+/target
