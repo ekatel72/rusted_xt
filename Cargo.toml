@@ -9,4 +9,4 @@ panic = "abort"
 [profile.release]
 panic = "abort"
 
-[dependencies]
+[build-dependencies]

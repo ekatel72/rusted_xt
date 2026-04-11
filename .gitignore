@@ -13,6 +13,7 @@ Thumbs.db
 *.cache
 *.ilk
 *.log
+*.o
 [Bb]in
 [Dd]ebug*/
 *.sbr
