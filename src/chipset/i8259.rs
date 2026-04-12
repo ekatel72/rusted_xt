@@ -1,42 +1,13 @@
-use core::ffi::{c_void, c_uchar, c_ushort, c_uint};
-use core::option::Option;
+#![allow(non_snake_case)]
+
+use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
 
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct I8259_t {
-    pub imr: c_uchar,
-    pub irr: c_uchar,
-    pub isr: c_uchar,
-    pub icwstep: c_uchar,
-    pub icw: [c_uchar; 5usize],
-    pub ocw: [c_uchar; 5usize],
-    pub intoffset: c_uchar,
-    pub priority: c_uchar,
-    pub autoeoi: c_uchar,
-    pub readmode: c_uchar,
-    pub vector: c_uchar,
-    pub lastintr: c_uchar,
-    pub enabled: c_uchar,
-}
-
-pub type ReadB  = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
-pub type ReadW  = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
-pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
-pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
-unsafe extern "C" {
-    fn memset(dest: *mut c_void, c: i32, n: usize) -> *mut c_void;
-
-    fn ports_cbRegister(
-        start: c_uint,
-        count: c_uint,
-        readb: Option<ReadB>,
-        readw: Option<ReadW>,
-        writeb: Option<WriteB>,
-        writew: Option<WriteW>,
-        udata: *mut c_void,
-    );
-}
+use crate::types::{
+    I8259_t,
+    memset,
+    ports_cbRegister,
+};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: c_uint, value: c_uchar) {
