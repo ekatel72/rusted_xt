@@ -38,11 +38,15 @@ typedef struct {
 	uint8_t enabled;
 } I8259_t;
 
-void i8259_init(I8259_t* i8259);
+// void i8259_init(I8259_t* i8259);
+// void i8259_write(I8259_t* i8259, uint16_t portnum, uint8_t value);
+// uint8_t i8259_read(I8259_t* i8259, uint16_t portnum);
 // void i8259_doirq(I8259_t* i8259, uint8_t irqnum);
-extern void i8259_doirq(I8259_t* i8259, uint8_t irqnum);
-uint8_t i8259_nextintr(I8259_t* i8259);
-void i8259_write(I8259_t* i8259, uint16_t portnum, uint8_t value);
-uint8_t i8259_read(I8259_t* i8259, uint16_t portnum);
+// uint8_t i8259_nextintr(I8259_t* i8259);
 
+extern void i8259_write(I8259_t* i8259, uint16_t portnum, uint8_t value);
+extern uint8_t i8259_read(I8259_t* i8259, uint16_t portnum);
+extern void i8259_doirq(I8259_t* i8259, uint8_t irqnum);
+extern uint8_t i8259_nextintr(I8259_t* i8259);
+extern void i8259_init(I8259_t* i8259);
 #endif
