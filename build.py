@@ -9,12 +9,7 @@ SRCDIR='XTulator'
 BINDIR='bin'
 TARGET='xtulator'
 
-C_PATH_PTNS = [f'{SRCDIR}/*.c', f'{SRCDIR}/chipset/*.c',
-    f'{SRCDIR}/cpu/*.c', f'{SRCDIR}/modules/audio/*.c',
-    f'{SRCDIR}/modules/disk/*.c', f'{SRCDIR}/modules/input/*.c',
-    f'{SRCDIR}/modules/io/*.c', f'{SRCDIR}/modules/video/*.c'
-]
-C_SOURCES = [p for ptn in C_PATH_PTNS for p in Path('.').glob(ptn)]
+C_SOURCES = list(Path('.').glob(f'{SRCDIR}/**/*.c'))
 C_OBJECTS = [p.with_suffix('.o') for p in C_SOURCES]
 
 cflags = ['-g', '-O0']
@@ -46,9 +41,13 @@ def build():
 
     call([CC, *cflags, '-o', f'{BINDIR}/{TARGET}', *objects, *libs])
 
+def test():
+    pass
+
 def clean():
     Path(f'{BINDIR}/{TARGET}').unlink(missing_ok=True)
-    for p in C_OBJECTS:
+
+    for p in Path('.').glob(f'{SRCDIR}/**/*.o'):
         if p.exists():
             p.unlink()
             print(f'{str(p)} deleted')
@@ -58,6 +57,8 @@ if __name__ == '__main__':
     if len(sys.argv) >= 2:
         if sys.argv[1] == 'clean':
             clean()
+        elif sys.argv[1] == 'test':
+            test()
         else:
             print('unknown command')
     else:
