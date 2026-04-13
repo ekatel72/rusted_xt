@@ -10,7 +10,6 @@ use crate::types::{
     VIDEO_CARD_CGA,
     VIDEO_CARD_VGA,
     TIMING_ENABLED,
-    I8255_t,
     KEYSTATE_t,
     PCSPEAKER_t,
     videocard,
@@ -20,6 +19,17 @@ use crate::types::{
     ports_cbRegister,
     timing_addTimer,
 };
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct I8255_t {
+    pub sw2: c_uchar,
+    pub portA: c_uchar,
+    pub portB: c_uchar,
+    pub portC: c_uchar,
+    pub keystate: *mut KEYSTATE_t,
+    pub pcspeaker: *mut PCSPEAKER_t,
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8255_readport(i8255: *mut c_void, portnum: c_uint) -> c_uchar {

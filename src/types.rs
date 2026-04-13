@@ -8,6 +8,13 @@ pub const PC_SPEAKER_GATE_DIRECT: c_uchar = 0;
 pub const VIDEO_CARD_CGA: c_uchar = 1;
 pub const VIDEO_CARD_VGA: c_uchar = 3;
 pub const TIMING_ENABLED: c_uchar = 1;
+pub const UART_IRQ_TX_ENABLE: c_uchar = 2;
+pub const UART_PENDING_TX: c_uchar = 2;
+pub const UART_IRQ_LSR_ENABLE: c_uchar = 4;
+pub const UART_PENDING_LSR: c_uchar = 8;
+pub const UART_PENDING_RX: c_uchar = 1;
+pub const UART_PENDING_MSR: c_uchar = 4;
+pub const UART_IRQ_RX_ENABLE: c_uchar = 1;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -22,35 +29,6 @@ pub struct PCSPEAKER_t {
 pub struct KEYSTATE_t {
     pub scancode: c_uchar,
     pub isNew: c_uchar,
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct I8255_t {
-    pub sw2: c_uchar,
-    pub portA: c_uchar,
-    pub portB: c_uchar,
-    pub portC: c_uchar,
-    pub keystate: *mut KEYSTATE_t,
-    pub pcspeaker: *mut PCSPEAKER_t,
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct I8259_t {
-    pub imr: c_uchar,
-    pub irr: c_uchar,
-    pub isr: c_uchar,
-    pub icwstep: c_uchar,
-    pub icw: [c_uchar; 5usize],
-    pub ocw: [c_uchar; 5usize],
-    pub intoffset: c_uchar,
-    pub priority: c_uchar,
-    pub autoeoi: c_uchar,
-    pub readmode: c_uchar,
-    pub vector: c_uchar,
-    pub lastintr: c_uchar,
-    pub enabled: c_uchar,
 }
 
 pub type ReadB  = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;

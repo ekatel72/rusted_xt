@@ -4,10 +4,27 @@ use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
 
 use crate::types::{
-    I8259_t,
     memset,
     ports_cbRegister,
 };
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct I8259_t {
+    pub imr: c_uchar,
+    pub irr: c_uchar,
+    pub isr: c_uchar,
+    pub icwstep: c_uchar,
+    pub icw: [c_uchar; 5usize],
+    pub ocw: [c_uchar; 5usize],
+    pub intoffset: c_uchar,
+    pub priority: c_uchar,
+    pub autoeoi: c_uchar,
+    pub readmode: c_uchar,
+    pub vector: c_uchar,
+    pub lastintr: c_uchar,
+    pub enabled: c_uchar,
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: c_uint, value: c_uchar) {
