@@ -15,6 +15,7 @@ pub const UART_PENDING_LSR: c_uchar = 8;
 pub const UART_PENDING_RX: c_uchar = 1;
 pub const UART_PENDING_MSR: c_uchar = 4;
 pub const UART_IRQ_RX_ENABLE: c_uchar = 1;
+pub const PC_SPEAKER_GATE_TIMER2: c_uchar = 1;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
