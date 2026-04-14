@@ -7,14 +7,16 @@ use crate::chipset::{
     i8259::I8259_t,
     i8259::i8259_doirq,
 };
+use crate::modules::audio::pcspeaker::{
+    PCSPEAKER_t,
+    pcspeaker_setGateState,
+};
 use crate::types::{
     PC_SPEAKER_GATE_TIMER2,
-    PCSPEAKER_t,
     TIMING_ENABLED,
     memset,
     timing_addTimer,
     ports_cbRegister,
-    pcspeaker_setGateState,
 };
 
 #[repr(C)]

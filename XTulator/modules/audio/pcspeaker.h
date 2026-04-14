@@ -17,9 +17,14 @@ typedef struct {
 	int16_t pcspeaker_amplitude;
 } PCSPEAKER_t;
 
-void pcspeaker_setGateState(PCSPEAKER_t* spk, uint8_t gate, uint8_t value);
-void pcspeaker_selectGate(PCSPEAKER_t* spk, uint8_t value);
-int16_t pcspeaker_getSample(PCSPEAKER_t* spk);
-void pcspeaker_init(PCSPEAKER_t* spk);
+// void pcspeaker_setGateState(PCSPEAKER_t* spk, uint8_t gate, uint8_t value);
+// void pcspeaker_selectGate(PCSPEAKER_t* spk, uint8_t value);
+// int16_t pcspeaker_getSample(PCSPEAKER_t* spk);
+// void pcspeaker_init(PCSPEAKER_t* spk);
+
+extern void pcspeaker_setGateState(PCSPEAKER_t* spk, uint8_t gate, uint8_t value);
+extern void pcspeaker_selectGate(PCSPEAKER_t* spk, uint8_t value);
+extern int16_t pcspeaker_getSample(PCSPEAKER_t* spk);
+extern void pcspeaker_init(PCSPEAKER_t* spk);
 
 #endif

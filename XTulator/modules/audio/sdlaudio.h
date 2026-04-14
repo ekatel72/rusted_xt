@@ -11,8 +11,12 @@
 #define SDLAUDIO_TIMING_FAST		1
 #define SDLAUDIO_TIMING_NORMAL		2
 
-int sdlaudio_init(MACHINE_t* machine);
-void sdlaudio_generateSample(void* dummy);
-void sdlaudio_updateSampleTiming();
+// int sdlaudio_init(MACHINE_t* machine);
+// void sdlaudio_generateSample(void* dummy);
+// void sdlaudio_updateSampleTiming();
+
+extern int sdlaudio_init(MACHINE_t* machine);
+extern void sdlaudio_generateSample(void* dummy);
+extern void sdlaudio_updateSampleTiming();
 
 #endif

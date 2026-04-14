@@ -3,6 +3,11 @@
 use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
 
+use crate::modules::audio::pcspeaker:: {
+    PCSPEAKER_t,
+    pcspeaker_selectGate,
+    pcspeaker_setGateState,
+};
 use crate::types::{
     PC_SPEAKER_GATE_DIRECT,
     PC_SPEAKER_USE_TIMER2,
@@ -11,10 +16,7 @@ use crate::types::{
     VIDEO_CARD_VGA,
     TIMING_ENABLED,
     KEYSTATE_t,
-    PCSPEAKER_t,
     videocard,
-    pcspeaker_selectGate,
-    pcspeaker_setGateState,
     memset,
     ports_cbRegister,
     timing_addTimer,
