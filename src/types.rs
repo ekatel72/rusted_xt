@@ -12,6 +12,7 @@ use crate::chipset::{
     uart,
 };
 use crate::modules::audio::pcspeaker;
+use crate::modules::audio::opl2;
 
 pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
 pub const PC_SPEAKER_USE_DIRECT: c_uchar = 0;
@@ -31,52 +32,7 @@ pub const UART_IRQ_RX_ENABLE: c_uchar = 1;
 pub const SAMPLE_RATE: c_double = 48000.0;
 pub const SAMPLE_BUFFER: c_ushort = 4800;
 pub const AUDIO_S16: c_ushort = 32784;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct OPL2_t__bindgen_ty_1 {
-    pub fnum: c_ushort,
-    pub octave: c_uchar,
-    pub frequency: c_double,
-    pub on: c_uchar,
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct OPL2CB_t {
-    pub chan: c_uchar,
-    pub op: c_uchar,
-    pub opl2: *mut c_void,
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct OPL2_t__bindgen_ty_2 {
-    pub timer: c_uint,
-    pub amplitude: c_double,
-    pub envelope: c_double,
-    pub sample: c_double,
-    pub lastsine: c_double,
-    pub volume: c_uchar,
-    pub inattack: c_uchar,
-    pub attackval: c_uchar,
-    pub decayval: c_uchar,
-    pub waveform: c_uchar,
-    pub sustain: c_uchar,
-    pub sustainlevel: c_uchar,
-    pub usevibrato: c_uchar,
-    pub usetremolo: c_uchar,
-    pub tick: c_uint,
-    pub opdata: OPL2CB_t,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct OPL2_t {
-    pub addr: c_uchar,
-    pub data: [c_uchar; 256usize],
-    pub chan: [OPL2_t__bindgen_ty_1; 9usize],
-    pub oper: [OPL2_t__bindgen_ty_2; 22usize],
-}
+pub const TIMING_DISABLED: c_uint = 0;
 
 pub type Bitu = usize;
 pub type Bits = isize;
@@ -346,7 +302,7 @@ pub struct MACHINE_t {
     pub i8237: i8237::I8237_t,
     pub i8255: i8255::I8255_t,
     pub UART: [uart::UART_t; 2usize],
-    pub OPL2: OPL2_t,
+    pub OPL2: opl2::OPL2_t,
     pub OPL3: opl3_chip,
     pub mixOPL: c_uchar,
     pub blaster: BLASTER_t,
@@ -449,10 +405,10 @@ unsafe extern "C" {
     pub fn ports_cbRegister(
         start: c_uint,
         count: c_uint,
-        readb: Option<ReadB>,
-        readw: Option<ReadW>,
-        writeb: Option<WriteB>,
-        writew: Option<WriteW>,
+        readb: *mut ReadB,
+        readw: *mut ReadW,
+        writeb: *mut WriteB,
+        writew: *mut WriteW,
         udata: *mut c_void,
     );
     pub fn timing_addTimer(

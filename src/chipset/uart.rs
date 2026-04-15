@@ -3,20 +3,13 @@
 use core::ffi::{c_char, c_uchar, c_ushort, c_uint, c_void};
 use core::mem::size_of;
 use core::option::Option;
+use core::ptr::null_mut;
 use crate::chipset::i8259::{
     I8259_t,
     i8259_doirq,
 };
 use crate::types::{
-    UART_IRQ_TX_ENABLE,
-    UART_IRQ_LSR_ENABLE,
-    UART_PENDING_TX,
-    UART_PENDING_LSR,
-    UART_PENDING_RX,
-    UART_PENDING_MSR,
-    UART_IRQ_RX_ENABLE,
-    memset,
-    ports_cbRegister,
+    ReadB, UART_IRQ_LSR_ENABLE, UART_IRQ_RX_ENABLE, UART_IRQ_TX_ENABLE, UART_PENDING_LSR, UART_PENDING_MSR, UART_PENDING_RX, UART_PENDING_TX, WriteB, memset, ports_cbRegister
 };
 
 pub type TxCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
@@ -199,6 +192,9 @@ unsafe {
 	(*uart).udata2 = udata2;
 	(*uart).mcrCb = mcr;
 	(*uart).msr = 0x30;
-	ports_cbRegister(base as c_uint, 8, Some(uart_readport), None, Some(uart_writeport), None, uart as *mut c_void);
+	ports_cbRegister(base as c_uint, 8,
+		uart_readport as *mut ReadB,  null_mut(),
+		uart_writeport as *mut WriteB, null_mut(),
+		uart as *mut c_void);
 }
 }

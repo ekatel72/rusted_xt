@@ -2,10 +2,10 @@
 
 use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
+use core::ptr::null_mut;
 
 use crate::types::{
-    memset,
-    ports_cbRegister,
+    ReadB, WriteB, memset, ports_cbRegister
 };
 
 #[repr(C)]
@@ -130,6 +130,9 @@ pub unsafe extern "C" fn i8259_init(i8259: *mut I8259_t) {
     unsafe {
         memset(i8259 as *mut c_void, 0, size_of::<I8259_t>());
         (*i8259).intoffset = 8;
-        ports_cbRegister(0x20, 2, Some(i8259_read), None, Some(i8259_write), None, i8259 as *mut c_void);
+        ports_cbRegister(0x20, 2,
+            i8259_read as *mut ReadB, null_mut(),
+            i8259_write as *mut WriteB, null_mut(),
+            i8259 as *mut c_void);
     }
 }

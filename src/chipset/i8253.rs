@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_uchar, c_uint, c_ushort, c_float, c_void};
 use core::mem::size_of;
+use core::ptr::null_mut;
 
 use crate::chipset::{
     i8259::I8259_t,
@@ -12,11 +13,7 @@ use crate::modules::audio::pcspeaker::{
     pcspeaker_setGateState,
 };
 use crate::types::{
-    PC_SPEAKER_GATE_TIMER2,
-    TIMING_ENABLED,
-    memset,
-    timing_addTimer,
-    ports_cbRegister,
+    PC_SPEAKER_GATE_TIMER2, ReadB, TIMING_ENABLED, WriteB, memset, ports_cbRegister, timing_addTimer
 };
 
 #[repr(C)]
@@ -232,8 +229,8 @@ unsafe {
         TIMING_ENABLED); //79545.47
 
 	ports_cbRegister(0x40, 4,
-        Some(i8253_read), None,
-        Some(i8253_write), None,
+        i8253_read as *mut ReadB, null_mut(),
+        i8253_write as *mut WriteB, null_mut(),
         i8253 as *mut c_void);
 }
 }

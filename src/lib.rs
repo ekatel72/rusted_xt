@@ -4,6 +4,7 @@ mod chipset;
 mod modules;
 mod types;
 
+extern crate mish;
 use core::panic::PanicInfo;
 
 #[panic_handler]

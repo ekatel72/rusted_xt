@@ -2,6 +2,7 @@
 
 use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
+use core::ptr::null_mut;
 
 use crate::modules::audio::pcspeaker:: {
     PCSPEAKER_t,
@@ -9,17 +10,7 @@ use crate::modules::audio::pcspeaker:: {
     pcspeaker_setGateState,
 };
 use crate::types::{
-    PC_SPEAKER_GATE_DIRECT,
-    PC_SPEAKER_USE_TIMER2,
-    PC_SPEAKER_USE_DIRECT,
-    VIDEO_CARD_CGA,
-    VIDEO_CARD_VGA,
-    TIMING_ENABLED,
-    KEYSTATE_t,
-    videocard,
-    memset,
-    ports_cbRegister,
-    timing_addTimer,
+    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, TIMING_ENABLED, VIDEO_CARD_CGA, VIDEO_CARD_VGA, WriteB, memset, ports_cbRegister, timing_addTimer, videocard
 };
 
 #[repr(C)]
@@ -99,8 +90,8 @@ pub unsafe extern "C" fn i8255_init(i8255: *mut I8255_t, keystate: *mut KEYSTATE
             (*i8255).sw2 = 0x66;
         }
         ports_cbRegister(0x60, 6, 
-            Some(i8255_readport), None,
-            Some(i8255_writeport), None, 
+            i8255_readport as *mut ReadB, null_mut(),
+            i8255_writeport as *mut WriteB, null_mut(), 
             i8255 as *mut c_void);
         timing_addTimer(i8255_refreshToggle as *mut c_void,
             i8255 as *mut c_void, 66667.0, TIMING_ENABLED);

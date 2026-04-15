@@ -3,5 +3,14 @@
 version = 4
 
 [[package]]
+name = "mish"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a60312fa8f96bd9853910a79d9de6d086d3e377983e1e6fce672b5a9ab598a79"
+
+[[package]]
 name = "rusted_xt"
 version = "0.1.0"
+dependencies = [
+ "mish",
+]

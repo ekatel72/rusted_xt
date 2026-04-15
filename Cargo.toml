@@ -10,3 +10,6 @@ panic = "abort"
 panic = "abort"
 
 [build-dependencies]
+
+[dependencies]
+mish = "0.2.1"

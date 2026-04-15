@@ -2,13 +2,10 @@
 
 use core::ffi::{c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;
+use core::ptr::null_mut;
 
 use crate::types::{
-    CPU_t,
-	memset,
-	cpu_read,
-	cpu_write,
-	ports_cbRegister,
+    CPU_t, ReadB, WriteB, cpu_read, cpu_write, memset, ports_cbRegister
 };
 
 #[repr(C)]
@@ -238,10 +235,12 @@ unsafe {
 	i8237_reset(i8237);
 
 	ports_cbRegister(0x00, 16,
-		Some(i8237_readport), None,
-		Some(i8237_writeport), None, i8237 as *mut c_void);
+		i8237_readport as *mut ReadB, null_mut(),
+		i8237_writeport as *mut WriteB, null_mut(),
+		i8237 as *mut c_void);
 	ports_cbRegister(0x80, 16,
-		Some(i8237_readpage), None,
-		Some(i8237_writepage), None, i8237 as *mut c_void);
+		i8237_readpage as *mut ReadB, null_mut(),
+		i8237_writepage as *mut WriteB, null_mut(),
+		i8237 as *mut c_void);
 }
 }
