@@ -1,18 +1,15 @@
 #![allow(non_snake_case)]
+#![allow(non_camel_case_types)]
+#![allow(non_upper_case_globals)]
 
-use core::ffi::{c_void, c_uchar, c_ushort, c_uint,  c_ulong,
-                c_char, c_int, c_short, c_long, c_double,
-                c_schar};
-use core::option::Option;
-use crate::chipset::{
-    i8237,
-    i8253,
-    i8255,
-    i8259,
-    uart,
-};
-use crate::modules::audio::pcspeaker;
+use crate::chipset::{i8237, i8253, i8255, i8259, uart};
 use crate::modules::audio::opl2;
+use crate::modules::audio::pcspeaker;
+use crate::modules::audio::nukedopl;
+use core::ffi::{
+    c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort, c_void,
+};
+use core::option::Option;
 
 pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
 pub const PC_SPEAKER_USE_DIRECT: c_uchar = 0;
@@ -33,121 +30,6 @@ pub const SAMPLE_RATE: c_double = 48000.0;
 pub const SAMPLE_BUFFER: c_ushort = 4800;
 pub const AUDIO_S16: c_ushort = 32784;
 pub const TIMING_DISABLED: c_uint = 0;
-
-pub type Bitu = usize;
-pub type Bits = isize;
-pub type Bit64u = c_ulong;
-pub type Bit64s = c_long;
-pub type Bit32u = c_uint;
-pub type Bit32s = c_int;
-pub type Bit16u = c_ushort;
-pub type Bit16s = c_short;
-pub type Bit8u = c_uchar;
-pub type Bit8s = c_char;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct _opl3_slot {
-    pub channel: *mut opl3_channel,
-    pub chip: *mut opl3_chip,
-    pub out: Bit16s,
-    pub fbmod: Bit16s,
-    pub mod_: *mut Bit16s,
-    pub prout: Bit16s,
-    pub eg_rout: Bit16s,
-    pub eg_out: Bit16s,
-    pub eg_inc: Bit8u,
-    pub eg_gen: Bit8u,
-    pub eg_rate: Bit8u,
-    pub eg_ksl: Bit8u,
-    pub trem: *mut Bit8u,
-    pub reg_vib: Bit8u,
-    pub reg_type: Bit8u,
-    pub reg_ksr: Bit8u,
-    pub reg_mult: Bit8u,
-    pub reg_ksl: Bit8u,
-    pub reg_tl: Bit8u,
-    pub reg_ar: Bit8u,
-    pub reg_dr: Bit8u,
-    pub reg_sl: Bit8u,
-    pub reg_rr: Bit8u,
-    pub reg_wf: Bit8u,
-    pub key: Bit8u,
-    pub pg_reset: Bit32u,
-    pub pg_phase: Bit32u,
-    pub pg_phase_out: Bit16u,
-    pub slot_num: Bit8u,
-}
-pub type opl3_slot = _opl3_slot;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct _opl3_channel {
-    pub slots: [*mut opl3_slot; 2usize],
-    pub pair: *mut opl3_channel,
-    pub chip: *mut opl3_chip,
-    pub out: [*mut Bit16s; 4usize],
-    pub chtype: Bit8u,
-    pub f_num: Bit16u,
-    pub block: Bit8u,
-    pub fb: Bit8u,
-    pub con: Bit8u,
-    pub alg: Bit8u,
-    pub ksv: Bit8u,
-    pub cha: Bit16u,
-    pub chb: Bit16u,
-    pub ch_num: Bit8u,
-}
-pub type opl3_channel = _opl3_channel;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct _opl3_writebuf {
-    pub time: Bit64u,
-    pub reg: Bit16u,
-    pub data: Bit8u,
-}
-pub type opl3_writebuf = _opl3_writebuf;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct _opl3_chip {
-    pub channel: [opl3_channel; 18usize],
-    pub slot: [opl3_slot; 36usize],
-    pub timer: Bit16u,
-    pub eg_timer: Bit64u,
-    pub eg_timerrem: Bit8u,
-    pub eg_state: Bit8u,
-    pub eg_add: Bit8u,
-    pub newm: Bit8u,
-    pub nts: Bit8u,
-    pub rhy: Bit8u,
-    pub vibpos: Bit8u,
-    pub vibshift: Bit8u,
-    pub tremolo: Bit8u,
-    pub tremolopos: Bit8u,
-    pub tremoloshift: Bit8u,
-    pub noise: Bit32u,
-    pub zeromod: Bit16s,
-    pub mixbuff: [Bit32s; 2usize],
-    pub rm_hh_bit2: Bit8u,
-    pub rm_hh_bit3: Bit8u,
-    pub rm_hh_bit7: Bit8u,
-    pub rm_hh_bit8: Bit8u,
-    pub rm_tc_bit3: Bit8u,
-    pub rm_tc_bit5: Bit8u,
-    pub rateratio: Bit32s,
-    pub samplecnt: Bit32s,
-    pub oldsamples: [Bit16s; 2usize],
-    pub samples: [Bit16s; 2usize],
-    pub writebuf_samplecnt: Bit64u,
-    pub writebuf_cur: Bit32u,
-    pub writebuf_last: Bit32u,
-    pub writebuf_lasttime: Bit64u,
-    pub writebuf: [opl3_writebuf; 1024usize],
-    pub data4: Bit8u,
-}
-pub type opl3_chip = _opl3_chip;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -303,7 +185,7 @@ pub struct MACHINE_t {
     pub i8255: i8255::I8255_t,
     pub UART: [uart::UART_t; 2usize],
     pub OPL2: opl2::OPL2_t,
-    pub OPL3: opl3_chip,
+    pub OPL3: nukedopl::opl3_chip,
     pub mixOPL: c_uchar,
     pub blaster: BLASTER_t,
     pub mixBlaster: c_uchar,
@@ -387,8 +269,8 @@ pub struct CPU_t {
     pub int_callback: [Option<CbFunc>; 256usize],
 }
 
-pub type ReadB  = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
-pub type ReadW  = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
+pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
+pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
 unsafe extern "C" {
@@ -398,7 +280,6 @@ unsafe extern "C" {
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn timing_timerDisable(tnum: c_uint);
     pub fn timing_timerEnable(tnum: c_uint);
-    pub fn OPL3_GenerateStream(chip: *mut opl3_chip, sndptr: *mut Bit16s, numsamples: Bit32u);
     pub fn blaster_getSample(blaster: *mut BLASTER_t) -> c_short;
     pub fn timing_updateIntervalFreq(tnum: c_uint, frequency: c_double);
 
@@ -421,4 +302,3 @@ unsafe extern "C" {
     pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;
     pub fn cpu_write(cpu: *mut CPU_t, addr32: c_uint, value: c_uchar);
 }
-

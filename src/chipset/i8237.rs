@@ -1,4 +1,6 @@
 #![allow(non_snake_case)]
+#![allow(non_camel_case_types)]
+#![allow(non_upper_case_globals)]
 
 use core::ffi::{c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;

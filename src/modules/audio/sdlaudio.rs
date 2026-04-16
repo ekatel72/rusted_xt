@@ -11,17 +11,17 @@ use crate::types::{
 	SAMPLE_BUFFER,
 	AUDIO_S16,
 	TIMING_ENABLED,
-	Bit16s,
-
 	memset,
 	timing_addTimer,
 	timing_timerDisable,
 	timing_timerEnable,
 	timing_updateIntervalFreq,
-	OPL3_GenerateStream,
 	blaster_getSample,
 };
 use crate::modules::audio::pcspeaker::pcspeaker_getSample;
+use crate::modules::audio::nukedopl::{
+	Bit16s, Bit32u, OPL3_GenerateStream
+};
 
 #[unsafe(no_mangle)]
 pub static mut sdlaudio_mutex: *mut SDL_mutex = null_mut();
@@ -206,7 +206,7 @@ unsafe {
 	if (*sdlaudio_useMachine).mixOPL != 0 {
 		let mut OPLsample: [c_short; 2usize] = [0, 0];
 		OPL3_GenerateStream(&mut(*sdlaudio_useMachine).OPL3,
-			&mut OPLsample as *mut Bit16s, 1);
+			&mut OPLsample as *mut Bit16s, OPLsample.len() as Bit32u, 1);
 		val += OPLsample[0] / 2;
 	}
 	if (*sdlaudio_useMachine).mixBlaster != 0 {
