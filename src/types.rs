@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
+#![allow(unused)]
 
 use crate::chipset::{i8237, i8253, i8255, i8259, uart};
 use crate::modules::audio::blaster;
@@ -31,6 +32,29 @@ pub const SAMPLE_RATE: c_double = 48000.0;
 pub const SAMPLE_BUFFER: c_ushort = 4800;
 pub const AUDIO_S16: c_ushort = 32784;
 pub const TIMING_DISABLED: c_uchar = 0;
+pub const SEEK_SET: c_int = 0;
+pub const SEEK_CUR: c_int = 1;
+pub const SEEK_END: c_int = 2;
+pub const regax: usize = 0;
+pub const regcx: usize = 1;
+pub const regdx: usize = 2;
+pub const regbx: usize = 3;
+pub const regsp: usize = 4;
+pub const regbp: usize = 5;
+pub const regsi: usize = 6;
+pub const regdi: usize = 7;
+pub const reges: usize = 0;
+pub const regcs: usize = 1;
+pub const regss: usize = 2;
+pub const regds: usize = 3;
+pub const regal: usize = 0;
+pub const regah: usize = 1;
+pub const regcl: usize = 2;
+pub const regch: usize = 3;
+pub const regdl: usize = 4;
+pub const regdh: usize = 5;
+pub const regbl: usize = 6;
+pub const regbh: usize = 7;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -247,6 +271,7 @@ pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uch
 pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
+pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
 unsafe extern "C" {
     //global variables
     pub static mut videocard: c_uchar;
@@ -274,6 +299,23 @@ unsafe extern "C" {
         enabled: c_uchar,
     ) -> c_uint;
 
+    pub fn cpu_registerIntCallback(
+        cpu: *mut CPU_t,
+        interrupt: c_uchar,
+        cb: *mut CpuRegIntCb,
+    );
+
     pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;
     pub fn cpu_write(cpu: *mut CPU_t, addr32: c_uint, value: c_uchar);
+
+    pub fn fclose(__stream: *mut FILE) -> c_int;
+    pub fn fopen(
+        __filename: *const c_char,
+        __modes: *const c_char,
+    ) -> *mut FILE;
+    pub fn fread(__ptr: *mut c_void, __size: c_ulong, __n: c_ulong, __stream: *mut FILE) -> c_ulong;
+    pub fn fwrite(__ptr: *const c_void, __size: c_ulong, __n: c_ulong, __s: *mut FILE) -> c_ulong;
+    pub fn ftell(__stream: *mut FILE) -> c_long;
+    pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
 }
+

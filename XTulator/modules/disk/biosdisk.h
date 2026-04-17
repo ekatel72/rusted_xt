@@ -15,12 +15,19 @@ typedef struct {
 	char* filename;
 } DISK_t;
 
-uint8_t biosdisk_insert(CPU_t* cpu, uint8_t drivenum, char* filename);
-void biosdisk_eject(CPU_t* cpu, uint8_t drivenum);
-void biosdisk_int13h(CPU_t* cpu, uint8_t intnum);
-void biosdisk_int19h(CPU_t* cpu, uint8_t intnum);
-uint8_t biosdisk_gethdcount();
-void biosdisk_init(CPU_t* cpu);
+// uint8_t biosdisk_insert(CPU_t* cpu, uint8_t drivenum, char* filename);
+// void biosdisk_eject(CPU_t* cpu, uint8_t drivenum);
+// void biosdisk_int13h(CPU_t* cpu, uint8_t intnum);
+// void biosdisk_int19h(CPU_t* cpu, uint8_t intnum);
+// uint8_t biosdisk_gethdcount();
+// void biosdisk_init(CPU_t* cpu);
+
+extern uint8_t biosdisk_insert(CPU_t* cpu, uint8_t drivenum, char* filename);
+extern void biosdisk_eject(CPU_t* cpu, uint8_t drivenum);
+extern void biosdisk_int13h(CPU_t* cpu, uint8_t intnum);
+extern void biosdisk_int19h(CPU_t* cpu, uint8_t intnum);
+extern uint8_t biosdisk_gethdcount();
+extern void biosdisk_init(CPU_t* cpu);
 
 extern uint8_t bootdrive;
 extern DISK_t biosdisk[4];
