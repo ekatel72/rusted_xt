@@ -3,9 +3,10 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::{i8237, i8253, i8255, i8259, uart};
+use crate::modules::audio::blaster;
+use crate::modules::audio::nukedopl;
 use crate::modules::audio::opl2;
 use crate::modules::audio::pcspeaker;
-use crate::modules::audio::nukedopl;
 use core::ffi::{
     c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort, c_void,
 };
@@ -29,34 +30,7 @@ pub const UART_IRQ_RX_ENABLE: c_uchar = 1;
 pub const SAMPLE_RATE: c_double = 48000.0;
 pub const SAMPLE_BUFFER: c_ushort = 4800;
 pub const AUDIO_S16: c_ushort = 32784;
-pub const TIMING_DISABLED: c_uint = 0;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BLASTER_t {
-    pub i8237: *mut i8237::I8237_t,
-    pub i8259: *mut i8259::I8259_t,
-    pub dspenable: c_uchar,
-    pub sample: c_short,
-    pub readbuf: [c_uchar; 16usize],
-    pub readlen: c_uchar,
-    pub readready: c_uchar,
-    pub writebuf: c_uchar,
-    pub timeconst: c_uchar,
-    pub samplerate: c_double,
-    pub timer: c_uint,
-    pub dmalen: c_uint,
-    pub dmachan: c_uchar,
-    pub irq: c_uchar,
-    pub lastcmd: c_uchar,
-    pub writehilo: c_uchar,
-    pub dmacount: c_uint,
-    pub autoinit: c_uchar,
-    pub testreg: c_uchar,
-    pub silencedsp: c_uchar,
-    pub dorecord: c_uchar,
-    pub activedma: c_uchar,
-}
+pub const TIMING_DISABLED: c_uchar = 0;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -187,7 +161,7 @@ pub struct MACHINE_t {
     pub OPL2: opl2::OPL2_t,
     pub OPL3: nukedopl::opl3_chip,
     pub mixOPL: c_uchar,
-    pub blaster: BLASTER_t,
+    pub blaster: blaster::BLASTER_t,
     pub mixBlaster: c_uchar,
     pub pcspeaker: pcspeaker::PCSPEAKER_t,
     pub KeyState: KEYSTATE_t,
@@ -278,9 +252,10 @@ unsafe extern "C" {
     pub static mut videocard: c_uchar;
 
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
+    pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
     pub fn timing_timerDisable(tnum: c_uint);
     pub fn timing_timerEnable(tnum: c_uint);
-    pub fn blaster_getSample(blaster: *mut BLASTER_t) -> c_short;
+    pub fn blaster_getSample(blaster: *mut blaster::BLASTER_t) -> c_short;
     pub fn timing_updateIntervalFreq(tnum: c_uint, frequency: c_double);
 
     pub fn ports_cbRegister(

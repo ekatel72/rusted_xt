@@ -262,7 +262,7 @@ unsafe {
 		let data = &mut(*opl2).oper[i].opdata as *mut OPL2CB_t;
 		let data = data as *mut c_void;
 		(*opl2).oper[i].timer = timing_addTimer(opl2_tickOperator as *mut c_void,
-			data, SAMPLE_RATE, TIMING_DISABLED as c_uchar);
+			data, SAMPLE_RATE, TIMING_DISABLED);
 	}
 }
 }
