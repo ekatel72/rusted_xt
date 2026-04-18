@@ -8,6 +8,7 @@ use crate::modules::audio::blaster;
 use crate::modules::audio::nukedopl;
 use crate::modules::audio::opl2;
 use crate::modules::audio::pcspeaker;
+use crate::modules::disk::fdc;
 use core::ffi::{
     c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort, c_void,
 };
@@ -17,20 +18,8 @@ pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
 pub const PC_SPEAKER_USE_DIRECT: c_uchar = 0;
 pub const PC_SPEAKER_GATE_DIRECT: c_uchar = 0;
 pub const PC_SPEAKER_GATE_TIMER2: c_uchar = 1;
-pub const PC_SPEAKER_MOVEMENT: c_short = 800;
-pub const VIDEO_CARD_CGA: c_uchar = 1;
-pub const VIDEO_CARD_VGA: c_uchar = 3;
 pub const TIMING_ENABLED: c_uchar = 1;
-pub const UART_IRQ_TX_ENABLE: c_uchar = 2;
-pub const UART_PENDING_TX: c_uchar = 2;
-pub const UART_IRQ_LSR_ENABLE: c_uchar = 4;
-pub const UART_PENDING_LSR: c_uchar = 8;
-pub const UART_PENDING_RX: c_uchar = 1;
-pub const UART_PENDING_MSR: c_uchar = 4;
-pub const UART_IRQ_RX_ENABLE: c_uchar = 1;
 pub const SAMPLE_RATE: c_double = 48000.0;
-pub const SAMPLE_BUFFER: c_ushort = 4800;
-pub const AUDIO_S16: c_ushort = 32784;
 pub const TIMING_DISABLED: c_uchar = 0;
 pub const SEEK_SET: c_int = 0;
 pub const SEEK_CUR: c_int = 1;
@@ -55,18 +44,6 @@ pub const regdl: usize = 4;
 pub const regdh: usize = 5;
 pub const regbl: usize = 6;
 pub const regbh: usize = 7;
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FDCPOS_t {
-    pub track: c_uint,
-    pub head: c_uint,
-    pub sect: c_uint,
-    pub wanttrack: c_uint,
-    pub seeking: c_uchar,
-    pub reading: c_uchar,
-    pub transferring: c_uchar,
-}
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -134,46 +111,6 @@ pub struct _IO_FILE {
 pub type FILE = _IO_FILE;
 
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FDCDISK_t {
-    pub inserted: c_uchar,
-    pub dfile: *mut FILE,
-    pub size: c_uint,
-    pub sectors: c_uint,
-    pub tracks: c_uint,
-    pub sides: c_uint,
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FDC_t {
-    pub cpu: *mut CPU_t,
-    pub i8259: *mut i8259::I8259_t,
-    pub i8237: *mut i8237::I8237_t,
-    pub irq: c_uchar,
-    pub dma: c_uchar,
-    pub reg: [c_uchar; 8usize],
-    pub cmd: [c_uchar; 9usize],
-    pub cmd_pos: c_uchar,
-    pub last_cmd: c_uchar,
-    pub drivenum: c_uchar,
-    pub motoron: [c_uchar; 4usize],
-    pub datatosend: c_uchar,
-    pub fifo: [c_uchar; 1024usize],
-    pub fifopos: c_ushort,
-    pub fifolen: c_ushort,
-    pub st: [c_uchar; 4usize],
-    pub usedma: c_uchar,
-    pub busy: c_uchar,
-    pub timerseek: c_uint,
-    pub timerread: c_uint,
-    pub position: [FDCPOS_t; 4usize],
-    pub disk: [FDCDISK_t; 4usize],
-    pub sectbuf: [c_uchar; 512usize],
-    pub sectpos: c_ushort,
-}
-
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct MACHINE_t {
     pub CPU: CPU_t,
@@ -189,7 +126,7 @@ pub struct MACHINE_t {
     pub mixBlaster: c_uchar,
     pub pcspeaker: pcspeaker::PCSPEAKER_t,
     pub KeyState: KEYSTATE_t,
-    pub fdc: FDC_t,
+    pub fdc: fdc::FDC_t,
     pub hwflags: c_ulong,
     pub pcap_if: c_int,
 }
@@ -299,23 +236,16 @@ unsafe extern "C" {
         enabled: c_uchar,
     ) -> c_uint;
 
-    pub fn cpu_registerIntCallback(
-        cpu: *mut CPU_t,
-        interrupt: c_uchar,
-        cb: *mut CpuRegIntCb,
-    );
+    pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
 
     pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;
     pub fn cpu_write(cpu: *mut CPU_t, addr32: c_uint, value: c_uchar);
 
     pub fn fclose(__stream: *mut FILE) -> c_int;
-    pub fn fopen(
-        __filename: *const c_char,
-        __modes: *const c_char,
-    ) -> *mut FILE;
-    pub fn fread(__ptr: *mut c_void, __size: c_ulong, __n: c_ulong, __stream: *mut FILE) -> c_ulong;
+    pub fn fopen(__filename: *const c_char, __modes: *const c_char) -> *mut FILE;
+    pub fn fread(__ptr: *mut c_void, __size: c_ulong, __n: c_ulong, __stream: *mut FILE)
+    -> c_ulong;
     pub fn fwrite(__ptr: *const c_void, __size: c_ulong, __n: c_ulong, __s: *mut FILE) -> c_ulong;
     pub fn ftell(__stream: *mut FILE) -> c_long;
     pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
 }
-

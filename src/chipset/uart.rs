@@ -9,8 +9,16 @@ use crate::chipset::i8259::{
     i8259_doirq,
 };
 use crate::types::{
-    ReadB, UART_IRQ_LSR_ENABLE, UART_IRQ_RX_ENABLE, UART_IRQ_TX_ENABLE, UART_PENDING_LSR, UART_PENDING_MSR, UART_PENDING_RX, UART_PENDING_TX, WriteB, memset, ports_cbRegister
+    ReadB, WriteB, memset, ports_cbRegister
 };
+
+const UART_IRQ_TX_ENABLE: c_uchar = 2;
+const UART_PENDING_TX: c_uchar = 2;
+const UART_IRQ_LSR_ENABLE: c_uchar = 4;
+const UART_PENDING_LSR: c_uchar = 8;
+const UART_PENDING_RX: c_uchar = 1;
+const UART_PENDING_MSR: c_uchar = 4;
+const UART_IRQ_RX_ENABLE: c_uchar = 1;
 
 pub type TxCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
 pub type McrCb  = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);

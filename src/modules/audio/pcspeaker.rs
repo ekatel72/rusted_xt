@@ -7,12 +7,13 @@ use crate::types::{
     PC_SPEAKER_GATE_DIRECT,
     PC_SPEAKER_USE_TIMER2,
     PC_SPEAKER_GATE_TIMER2,
-    PC_SPEAKER_MOVEMENT,
     TIMING_ENABLED,
     SAMPLE_RATE,
     memset,
     timing_addTimer,
 };
+
+const PC_SPEAKER_MOVEMENT: c_short = 800;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

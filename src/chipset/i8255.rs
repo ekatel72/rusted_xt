@@ -10,8 +10,11 @@ use crate::modules::audio::pcspeaker:: {
     pcspeaker_setGateState,
 };
 use crate::types::{
-    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, TIMING_ENABLED, VIDEO_CARD_CGA, VIDEO_CARD_VGA, WriteB, memset, ports_cbRegister, timing_addTimer, videocard
+    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, TIMING_ENABLED, WriteB, memset, ports_cbRegister, timing_addTimer, videocard
 };
+
+const VIDEO_CARD_CGA: c_uchar = 1;
+const VIDEO_CARD_VGA: c_uchar = 3;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

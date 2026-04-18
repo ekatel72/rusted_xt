@@ -8,8 +8,6 @@ use core::slice::from_raw_parts_mut;
 use crate::types::{
     MACHINE_t,
 	SAMPLE_RATE,
-	SAMPLE_BUFFER,
-	AUDIO_S16,
 	TIMING_ENABLED,
 	memset,
 	timing_addTimer,
@@ -18,6 +16,10 @@ use crate::types::{
 	timing_updateIntervalFreq,
 	blaster_getSample,
 };
+
+const SAMPLE_BUFFER: c_ushort = 4800;
+const AUDIO_S16: c_ushort = 32784;
+
 use crate::modules::audio::pcspeaker::pcspeaker_getSample;
 use crate::modules::audio::nukedopl::{
 	Bit16s, Bit32u, OPL3_GenerateStream

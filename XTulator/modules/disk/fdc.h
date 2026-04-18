@@ -99,11 +99,18 @@ typedef struct {
 	uint16_t sectpos; //where the CPU is during the sector read process
 } FDC_t;
 
-uint8_t fdc_fiforead(FDC_t* fdc);
-void fdc_fifoadd(FDC_t* fdc, uint8_t value);
-void fdc_fifoclear(FDC_t* fdc);
-void fdc_reset(FDC_t* fdc);
-int fdc_insert(FDC_t* fdc, uint8_t num, char* dfile);
-int fdc_init(FDC_t* fdc, CPU_t* cpu, I8259_t* i8259, I8237_t* i8237);
+// uint8_t fdc_fiforead(FDC_t* fdc);
+// void fdc_fifoadd(FDC_t* fdc, uint8_t value);
+// void fdc_fifoclear(FDC_t* fdc);
+// void fdc_reset(FDC_t* fdc);
+// int fdc_insert(FDC_t* fdc, uint8_t num, char* dfile);
+// int fdc_init(FDC_t* fdc, CPU_t* cpu, I8259_t* i8259, I8237_t* i8237);
+
+extern uint8_t fdc_fiforead(FDC_t* fdc);
+extern void fdc_fifoadd(FDC_t* fdc, uint8_t value);
+extern void fdc_fifoclear(FDC_t* fdc);
+extern void fdc_reset(FDC_t* fdc);
+extern int fdc_insert(FDC_t* fdc, uint8_t num, char* dfile);
+extern int fdc_init(FDC_t* fdc, CPU_t* cpu, I8259_t* i8259, I8237_t* i8237);
 
 #endif
