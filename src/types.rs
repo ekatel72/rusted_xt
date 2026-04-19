@@ -14,6 +14,8 @@ use core::ffi::{
 };
 use core::option::Option;
 
+pub const MOUSE_NEITHER: c_uint = 2;
+pub const MOUSE_UNPRESSED: c_uint = 1;
 pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
 pub const PC_SPEAKER_USE_DIRECT: c_uchar = 0;
 pub const PC_SPEAKER_GATE_DIRECT: c_uchar = 0;
@@ -57,6 +59,8 @@ pub struct __BindgenBitfieldUnit<Storage> {
     storage: Storage,
 }
 
+pub type Sint32 = i32;
+pub type SDL_Keycode = Sint32;
 pub type __off_t = c_long;
 pub type _IO_lock_t = c_void;
 pub type __off64_t = c_long;
