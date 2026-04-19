@@ -208,14 +208,24 @@ pub struct CPU_t {
     pub int_callback: [Option<CbFunc>; 256usize],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub union pthread_attr_t {
+    pub __size: [c_char; 64usize],
+    pub __align: c_long,
+}
+
 pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
 pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
 pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
+pub type pthread_t = c_ulong;
+pub type StartRoutine = unsafe extern "C" fn(arg1: *mut c_void) -> *mut c_void;
 unsafe extern "C" {
     //global variables
     pub static mut videocard: c_uchar;
+    pub static mut running: c_uchar;
 
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
@@ -252,4 +262,19 @@ unsafe extern "C" {
     pub fn fwrite(__ptr: *const c_void, __size: c_ulong, __n: c_ulong, __s: *mut FILE) -> c_ulong;
     pub fn ftell(__stream: *mut FILE) -> c_long;
     pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
+
+    pub fn utility_loadFile(dst: *mut c_uchar, len: usize, srcfile: *mut c_char) -> c_int;
+    pub fn utility_sleep(ms: c_uint);
+
+    pub fn malloc(__size: c_ulong) -> *mut c_void;
+
+    pub fn pthread_create(
+        __newthread: *mut pthread_t,
+        __attr: *const pthread_attr_t,
+        __start_routine: *mut StartRoutine,
+        __arg: *mut c_void,
+    ) -> c_int;
+
+    pub fn memory_mapCallbackRegister(start: c_uint, count: c_uint,
+        readb: *mut ReadB, writeb: *mut WriteB, udata: *mut c_void);
 }
