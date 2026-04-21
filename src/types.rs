@@ -219,12 +219,29 @@ pub union pthread_attr_t {
 }
 
 pub type __time_t = c_long;
+pub type time_t = __time_t;
 pub type __syscall_slong_t = c_long;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct timespec {
     pub tv_sec: __time_t,
     pub tv_nsec: __syscall_slong_t,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct tm {
+    pub tm_sec: c_int,
+    pub tm_min: c_int,
+    pub tm_hour: c_int,
+    pub tm_mday: c_int,
+    pub tm_mon: c_int,
+    pub tm_year: c_int,
+    pub tm_wday: c_int,
+    pub tm_yday: c_int,
+    pub tm_isdst: c_int,
+    pub tm_gmtoff: c_long,
+    pub tm_zone: *const c_char,
 }
 
 pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
@@ -304,6 +321,8 @@ unsafe extern "C" {
     );
 
     pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
+    pub fn localtime(__timer: *const time_t) -> *mut tm;
+    pub fn time(__timer: *mut time_t) -> time_t;
 
     pub fn printf(__format: *const c_char, ...) -> c_int;
 }
