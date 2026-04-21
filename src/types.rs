@@ -9,6 +9,8 @@ use crate::modules::audio::nukedopl;
 use crate::modules::audio::opl2;
 use crate::modules::audio::pcspeaker;
 use crate::modules::disk::fdc;
+use crate::utility::utility_sleep;
+
 use core::ffi::{
     CStr, c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort,
     c_void,
@@ -216,6 +218,15 @@ pub union pthread_attr_t {
     pub __align: c_long,
 }
 
+pub type __time_t = c_long;
+pub type __syscall_slong_t = c_long;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct timespec {
+    pub tv_sec: __time_t,
+    pub tv_nsec: __syscall_slong_t,
+}
+
 pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
 pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
@@ -265,9 +276,6 @@ unsafe extern "C" {
     pub fn ftell(__stream: *mut FILE) -> c_long;
     pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
 
-    pub fn utility_loadFile(dst: *mut c_uchar, len: usize, srcfile: *mut c_char) -> c_int;
-    pub fn utility_sleep(ms: c_uint);
-
     pub fn malloc(__size: c_ulong) -> *mut c_void;
     pub fn free(__ptr: *mut c_void);
 
@@ -294,6 +302,8 @@ unsafe extern "C" {
         readb: *mut c_uchar,
         writeb: *mut c_uchar,
     );
+
+    pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
 
     pub fn printf(__format: *const c_char, ...) -> c_int;
 }

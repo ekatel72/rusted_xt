@@ -8,8 +8,9 @@ use crate::types::{
     ReadB, StartRoutine, TIMING_ENABLED, WriteB, free, malloc, memory_mapCallbackRegister,
     memory_mapRegister, ports_cbRegister, pthread_create, pthread_exit, pthread_t, running,
     timing_addTimer, timing_timerDisable, timing_timerEnable, timing_updateInterval,
-    timing_updateIntervalFreq, utility_loadFile, utility_sleep,
+    timing_updateIntervalFreq,
 };
+use crate::utility::{utility_loadFile, utility_sleep};
 
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
@@ -1012,4 +1013,4 @@ pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: c_uint) -> c_u
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_dumpregs() { }
+pub unsafe extern "C" fn vga_dumpregs() {}
