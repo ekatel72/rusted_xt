@@ -7,7 +7,7 @@ use crate::modules::video::sdlconsole::sdlconsole_blit;
 use crate::types::{
     ReadB, StartRoutine, TIMING_ENABLED, WriteB, malloc, memory_mapCallbackRegister,
     ports_cbRegister, pthread_create, pthread_t, running, timing_addTimer, utility_loadFile,
-    utility_sleep,
+    utility_sleep, pthread_exit,
 };
 
 use core::cmp::min;
@@ -85,10 +85,6 @@ static mut cga_RAM: *mut c_uchar = null_mut();
 static mut cga_doDraw: c_uchar = 1;
 static mut cga_renderThreadID: pthread_t = 0;
 
-unsafe extern "C" {
-    pub fn pthread_exit(__retval: *mut c_void) -> !;
-}
-
 fn cga_color(c: c_uchar) -> c_uint {
     if c >= 16 {
         return 0;
@@ -106,8 +102,8 @@ pub unsafe extern "C" fn cga_init() -> c_int {
             return -1;
         }
 
-        for y in 0..min(cga_framebuffer.len(), HEIGHT_2 as usize) {
-            for x in 0..min(cga_framebuffer[y].len(), WIDTH as usize) {
+        for y in 0..cga_framebuffer.len() {
+            for x in 0..cga_framebuffer[y].len() {
                 cga_framebuffer[y][x] = cga_color(CGA_BLACK);
             }
         }

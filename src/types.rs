@@ -10,7 +10,8 @@ use crate::modules::audio::opl2;
 use crate::modules::audio::pcspeaker;
 use crate::modules::disk::fdc;
 use core::ffi::{
-    c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort, c_void,
+    CStr, c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort,
+    c_void,
 };
 use core::option::Option;
 
@@ -233,6 +234,7 @@ unsafe extern "C" {
     pub fn timing_timerEnable(tnum: c_uint);
     pub fn blaster_getSample(blaster: *mut blaster::BLASTER_t) -> c_short;
     pub fn timing_updateIntervalFreq(tnum: c_uint, frequency: c_double);
+    pub fn timing_updateInterval(tnum: c_uint, interval: c_ulong);
 
     pub fn ports_cbRegister(
         start: c_uint,
@@ -267,6 +269,7 @@ unsafe extern "C" {
     pub fn utility_sleep(ms: c_uint);
 
     pub fn malloc(__size: c_ulong) -> *mut c_void;
+    pub fn free(__ptr: *mut c_void);
 
     pub fn pthread_create(
         __newthread: *mut pthread_t,
@@ -275,6 +278,29 @@ unsafe extern "C" {
         __arg: *mut c_void,
     ) -> c_int;
 
-    pub fn memory_mapCallbackRegister(start: c_uint, count: c_uint,
-        readb: *mut ReadB, writeb: *mut WriteB, udata: *mut c_void);
+    pub fn pthread_exit(__retval: *mut c_void) -> !;
+
+    pub fn memory_mapCallbackRegister(
+        start: c_uint,
+        count: c_uint,
+        readb: *mut ReadB,
+        writeb: *mut WriteB,
+        udata: *mut c_void,
+    );
+
+    pub fn memory_mapRegister(
+        start: c_uint,
+        len: c_uint,
+        readb: *mut c_uchar,
+        writeb: *mut c_uchar,
+    );
+
+    pub fn printf(__format: *const c_char, ...) -> c_int;
+}
+
+pub fn c_println(cs: &CStr) {
+    unsafe {
+        printf(cs.as_ptr() as *mut c_uchar);
+        utility_sleep(5);
+    }
 }
