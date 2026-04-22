@@ -5,9 +5,11 @@
 
 use crate::modules::video::sdlconsole::sdlconsole_blit;
 use crate::types::{
-    ReadB, StartRoutine, TIMING_ENABLED, WriteB, malloc, memory_mapCallbackRegister,
+    ReadB, StartRoutine, TIMING_ENABLED, WriteB, malloc,
     ports_cbRegister, pthread_create, pthread_exit, pthread_t, running, timing_addTimer,
 };
+
+use crate::memory::memory_mapCallbackRegister;
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::min;
 use core::ffi::{CStr, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};

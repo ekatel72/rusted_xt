@@ -5,13 +5,13 @@
 
 use crate::modules::video::sdlconsole::{sdlconsole_blit, timing_getFreq};
 use crate::types::{
-    ReadB, StartRoutine, TIMING_ENABLED, WriteB, free, malloc, memory_mapCallbackRegister,
-    memory_mapRegister, ports_cbRegister, pthread_create, pthread_exit, pthread_t, running,
-    timing_addTimer, timing_timerDisable, timing_timerEnable, timing_updateInterval,
-    timing_updateIntervalFreq,
+    ReadB, StartRoutine, TIMING_ENABLED, WriteB, free, malloc, ports_cbRegister, pthread_create,
+    pthread_exit, pthread_t, running, timing_addTimer, timing_timerDisable, timing_timerEnable,
+    timing_updateInterval, timing_updateIntervalFreq,
 };
-use crate::utility::{utility_loadFile, utility_sleep};
 
+use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
+use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
 use core::mem::size_of;

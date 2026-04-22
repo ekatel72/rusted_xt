@@ -5,6 +5,7 @@ mod modules;
 mod types;
 mod utility;
 mod rtc;
+mod memory;
 
 extern crate mish;
 use core::panic::PanicInfo;

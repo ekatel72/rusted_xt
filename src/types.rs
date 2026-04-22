@@ -305,21 +305,6 @@ unsafe extern "C" {
 
     pub fn pthread_exit(__retval: *mut c_void) -> !;
 
-    pub fn memory_mapCallbackRegister(
-        start: c_uint,
-        count: c_uint,
-        readb: *mut ReadB,
-        writeb: *mut WriteB,
-        udata: *mut c_void,
-    );
-
-    pub fn memory_mapRegister(
-        start: c_uint,
-        len: c_uint,
-        readb: *mut c_uchar,
-        writeb: *mut c_uchar,
-    );
-
     pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
     pub fn localtime(__timer: *const time_t) -> *mut tm;
     pub fn time(__timer: *mut time_t) -> time_t;
@@ -330,6 +315,6 @@ unsafe extern "C" {
 pub fn c_println(cs: &CStr) {
     unsafe {
         printf(cs.as_ptr() as *mut c_uchar);
-        utility_sleep(5);
+        utility_sleep(1);
     }
 }
