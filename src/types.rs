@@ -264,15 +264,6 @@ unsafe extern "C" {
     pub fn timing_updateIntervalFreq(tnum: c_uint, frequency: c_double);
     pub fn timing_updateInterval(tnum: c_uint, interval: c_ulong);
 
-    pub fn ports_cbRegister(
-        start: c_uint,
-        count: c_uint,
-        readb: *mut ReadB,
-        readw: *mut ReadW,
-        writeb: *mut WriteB,
-        writew: *mut WriteW,
-        udata: *mut c_void,
-    );
     pub fn timing_addTimer(
         callback: *mut c_void,
         data: *mut c_void,

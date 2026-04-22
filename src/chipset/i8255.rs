@@ -4,13 +4,14 @@ use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
 use core::ptr::null_mut;
 
+use crate::ports::ports_cbRegister;
 use crate::modules::audio::pcspeaker:: {
     PCSPEAKER_t,
     pcspeaker_selectGate,
     pcspeaker_setGateState,
 };
 use crate::types::{
-    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, TIMING_ENABLED, WriteB, memset, ports_cbRegister, timing_addTimer, videocard
+    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, TIMING_ENABLED, WriteB, memset, timing_addTimer, videocard
 };
 
 const VIDEO_CARD_CGA: c_uchar = 1;

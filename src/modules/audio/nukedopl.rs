@@ -11,7 +11,8 @@ use core::mem::size_of;
 use core::ptr::null_mut;
 use core::slice::from_raw_parts_mut;
 
-use crate::types::{ReadB, SAMPLE_RATE, WriteB, memset, ports_cbRegister};
+use crate::types::{ReadB, SAMPLE_RATE, WriteB, memset};
+use crate::ports::ports_cbRegister;
 
 pub type Bitu = usize;
 pub type Bits = isize;

@@ -13,8 +13,9 @@ use crate::modules::audio::pcspeaker::{
     pcspeaker_setGateState,
 };
 use crate::types::{
-    PC_SPEAKER_GATE_TIMER2, ReadB, TIMING_ENABLED, WriteB, memset, ports_cbRegister, timing_addTimer
+    PC_SPEAKER_GATE_TIMER2, ReadB, TIMING_ENABLED, WriteB, memset, timing_addTimer
 };
+use crate::ports::ports_cbRegister;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

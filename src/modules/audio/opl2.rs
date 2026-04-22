@@ -7,9 +7,10 @@ use mish::{powf, sin};
 use core::mem::size_of;
 
 use crate::types::{
-	ReadB, SAMPLE_RATE, WriteB, memset, ports_cbRegister, timing_timerDisable, timing_timerEnable,
+	ReadB, SAMPLE_RATE, WriteB, memset, timing_timerDisable, timing_timerEnable,
 	timing_addTimer, TIMING_DISABLED,
 };
+use crate::ports::ports_cbRegister;
 
 const chanopnum: [[c_uchar; 2]; 9] = [
 	[ 0x00, 0x03 ],

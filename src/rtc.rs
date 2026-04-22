@@ -2,7 +2,8 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::types::{ReadB, WriteB, localtime, ports_cbRegister, time, time_t, tm};
+use crate::types::{ReadB, WriteB, localtime, time, time_t, tm};
+use crate::ports::ports_cbRegister;
 use core::ffi::{c_uchar, c_ushort, c_void};
 use core::ptr::null_mut;
 

@@ -4,8 +4,9 @@ use core::ffi::{c_void, c_uchar, c_uint};
 use core::mem::size_of;
 use core::ptr::null_mut;
 
+use crate::ports::ports_cbRegister;
 use crate::types::{
-    ReadB, WriteB, memset, ports_cbRegister
+    ReadB, WriteB, memset,
 };
 
 #[repr(C)]

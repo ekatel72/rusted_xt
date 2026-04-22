@@ -4,9 +4,11 @@
 
 use crate::chipset::{i8237, i8259};
 use crate::types::{
-    ReadB, TIMING_DISABLED, WriteB, memmove, memset, ports_cbRegister, timing_addTimer,
+    ReadB, TIMING_DISABLED, WriteB, memmove, memset, timing_addTimer,
     timing_timerDisable, timing_timerEnable, timing_updateIntervalFreq,
 };
+use crate::ports::ports_cbRegister;
+
 use core::ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;

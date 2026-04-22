@@ -8,8 +8,9 @@ use crate::chipset::i8259::{
     I8259_t,
     i8259_doirq,
 };
+use crate::ports::ports_cbRegister;
 use crate::types::{
-    ReadB, WriteB, memset, ports_cbRegister
+    ReadB, WriteB, memset,
 };
 
 const UART_IRQ_TX_ENABLE: c_uchar = 2;

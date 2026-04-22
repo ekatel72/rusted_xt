@@ -5,8 +5,10 @@
 use crate::chipset::{i8237, i8259};
 use crate::types::{
     CPU_t, FILE, ReadB, SEEK_END, SEEK_SET, TIMING_ENABLED, WriteB, fclose, fopen, fread, fseek,
-    ftell, memset, ports_cbRegister, timing_addTimer,
+    ftell, memset, timing_addTimer,
 };
+use crate::ports::ports_cbRegister;
+
 use core::cmp::min;
 use core::ffi::{c_char, c_int, c_long, c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;

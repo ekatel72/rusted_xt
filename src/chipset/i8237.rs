@@ -7,8 +7,9 @@ use core::mem::size_of;
 use core::ptr::null_mut;
 
 use crate::types::{
-    CPU_t, ReadB, WriteB, cpu_read, cpu_write, memset, ports_cbRegister
+    CPU_t, ReadB, WriteB, cpu_read, cpu_write, memset
 };
+use crate::ports::ports_cbRegister;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
