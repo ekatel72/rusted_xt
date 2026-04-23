@@ -11,8 +11,8 @@ use core::mem::size_of;
 use core::ptr::null_mut;
 use core::slice::from_raw_parts_mut;
 
-use crate::types::{ReadB, SAMPLE_RATE, WriteB, memset};
 use crate::ports::ports_cbRegister;
+use crate::types::{ReadB, SAMPLE_RATE, WriteB, memset};
 
 pub type Bitu = usize;
 pub type Bits = isize;
@@ -184,7 +184,7 @@ pub struct _opl3_chip {
     pub writebuf_cur: Bit32u,
     pub writebuf_last: Bit32u,
     pub writebuf_lasttime: Bit64u,
-    pub writebuf: [opl3_writebuf; 1024usize],
+    pub writebuf: [opl3_writebuf; OPL_WRITEBUF_SIZE as usize],
     pub data4: Bit8u,
 }
 pub type opl3_chip = _opl3_chip;
@@ -994,10 +994,8 @@ unsafe extern "C" fn OPL3_SlotGenerate(slot: *mut opl3_slot) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_Generate(chip: *mut opl3_chip, buf: *mut Bit16s, size: Bit32u) {
     unsafe {
-        let buf = from_raw_parts_mut(buf, size as usize);
-        if size as usize >= buf.len() {
-            return;
-        }
+        let buf_slice = from_raw_parts_mut(buf, 2);
+        let buf: &mut [Bit16s; 2] = buf_slice.try_into().unwrap();
         buf[1] = OPL3_ClipSample((*chip).mixbuff[1]);
 
         for i in 0usize..15 {
@@ -1088,17 +1086,18 @@ pub unsafe extern "C" fn OPL3_Generate(chip: *mut opl3_chip, buf: *mut Bit16s, s
 
         (*chip).eg_state ^= 1;
 
-        while (*chip).writebuf[(*chip).writebuf_cur as usize].time <= (*chip).writebuf_samplecnt {
-            if ((*chip).writebuf[(*chip).writebuf_cur as usize].reg & 0x200) == 0 {
+        let idx = min(
+            (*chip).writebuf_cur as usize,
+            OPL_WRITEBUF_SIZE as usize - 1,
+        );
+        while (*chip).writebuf[idx].time <= (*chip).writebuf_samplecnt {
+            if ((*chip).writebuf[idx].reg & 0x200) == 0 {
                 break;
             }
-            (*chip).writebuf[(*chip).writebuf_cur as usize].reg &= 0x1ff;
-            OPL3_WriteReg(
-                chip,
-                (*chip).writebuf[(*chip).writebuf_cur as usize].reg,
-                (*chip).writebuf[(*chip).writebuf_cur as usize].data,
-            );
-            (*chip).writebuf_cur = ((*chip).writebuf_cur + 1) % OPL_WRITEBUF_SIZE;
+            (*chip).writebuf[idx].reg &= 0x1ff;
+            OPL3_WriteReg(chip, (*chip).writebuf[idx].reg, (*chip).writebuf[idx].data);
+            let idx = min(idx as Bit32u + 1, OPL_WRITEBUF_SIZE - 1);
+            (*chip).writebuf_cur = idx % OPL_WRITEBUF_SIZE;
         }
         (*chip).writebuf_samplecnt += 1;
     }
@@ -1111,6 +1110,10 @@ pub unsafe extern "C" fn OPL3_GenerateResampled(
     len: Bit32u,
 ) {
     unsafe {
+        if len != 2 {
+            return;
+        }
+
         while (*chip).samplecnt >= (*chip).rateratio {
             (*chip).oldsamples[0] = (*chip).samples[0];
             (*chip).oldsamples[1] = (*chip).samples[1];
@@ -1121,12 +1124,10 @@ pub unsafe extern "C" fn OPL3_GenerateResampled(
             );
             (*chip).samplecnt -= (*chip).rateratio;
         }
-        let buf = from_raw_parts_mut(buf, len as usize);
-        if len as usize >= buf.len() {
-            return;
-        }
+        let buf_slice = from_raw_parts_mut(buf, 2);
+        let buf: &mut [Bit16s; 2] = buf_slice.try_into().unwrap();
         let ratio = (*chip).rateratio as Bit16s;
-        if ratio != 0 {
+        if ratio > 0 {
             buf[0] = (((*chip).oldsamples[0] as i32
                 * ((*chip).rateratio - (*chip).samplecnt) as i32
                 + (*chip).samples[0] as i32 * (*chip).samplecnt as i32)
