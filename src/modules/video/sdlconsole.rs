@@ -10,10 +10,11 @@ use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
 };
 use crate::modules::video::sdlevent::*;
-use crate::types::{
-    MOUSE_NEITHER, MOUSE_UNPRESSED, SDL_Keycode, TIMING_DISABLED, timing_addTimer,
-    timing_timerDisable, timing_timerEnable, timing_updateIntervalFreq,
+use crate::timing::{
+    TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
+    timing_updateIntervalFreq,
 };
+use crate::types::{MOUSE_NEITHER, MOUSE_UNPRESSED, SDL_Keycode};
 
 use core::cmp::{max, min};
 use core::ffi::{c_char, c_int, c_uchar, c_uint, c_ulong, c_void};

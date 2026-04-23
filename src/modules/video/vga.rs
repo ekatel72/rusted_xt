@@ -4,14 +4,16 @@
 #![allow(rust_2024_compatibility)]
 
 use crate::modules::video::sdlconsole::{sdlconsole_blit, timing_getFreq};
-use crate::types::{
-    ReadB, StartRoutine, TIMING_ENABLED, WriteB, free, malloc, pthread_create,
-    pthread_exit, pthread_t, running, timing_addTimer, timing_timerDisable, timing_timerEnable,
+use crate::timing::{
+    TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
     timing_updateInterval, timing_updateIntervalFreq,
 };
+use crate::types::{
+    ReadB, StartRoutine, WriteB, free, malloc, pthread_create, pthread_exit, pthread_t, running,
+};
 
-use crate::ports::ports_cbRegister;
 use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
+use crate::ports::ports_cbRegister;
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};

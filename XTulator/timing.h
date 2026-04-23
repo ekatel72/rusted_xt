@@ -17,16 +17,27 @@ typedef struct TIMER_s {
 
 #define TIMING_RINGSIZE	1024
 
-int timing_init();
-void timing_loop();
-uint32_t timing_addTimer(void* callback, void* data, double frequency, uint8_t enabled);
-void timing_updateIntervalFreq(uint32_t tnum, double frequency);
-void timing_updateInterval(uint32_t tnum, uint64_t interval);
-void timing_speedTest();
-void timing_timerEnable(uint32_t tnum);
-void timing_timerDisable(uint32_t tnum);
-uint64_t timing_getFreq();
-uint64_t timing_getCur();
+// int timing_init();
+// void timing_loop();
+// uint32_t timing_addTimer(void* callback, void* data, double frequency, uint8_t enabled);
+// void timing_updateIntervalFreq(uint32_t tnum, double frequency);
+// void timing_updateInterval(uint32_t tnum, uint64_t interval);
+// void timing_speedTest();
+// void timing_timerEnable(uint32_t tnum);
+// void timing_timerDisable(uint32_t tnum);
+// uint64_t timing_getFreq();
+// uint64_t timing_getCur();
+
+extern int timing_init();
+extern void timing_loop();
+extern uint32_t timing_addTimer(void* callback, void* data, double frequency, uint8_t enabled);
+extern void timing_updateIntervalFreq(uint32_t tnum, double frequency);
+extern void timing_updateInterval(uint32_t tnum, uint64_t interval);
+extern void timing_speedTest();
+extern void timing_timerEnable(uint32_t tnum);
+extern void timing_timerDisable(uint32_t tnum);
+extern uint64_t timing_getFreq();
+extern uint64_t timing_getCur();
 
 extern uint64_t timing_cur;
 extern uint64_t timing_freq;

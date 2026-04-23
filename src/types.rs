@@ -23,9 +23,7 @@ pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
 pub const PC_SPEAKER_USE_DIRECT: c_uchar = 0;
 pub const PC_SPEAKER_GATE_DIRECT: c_uchar = 0;
 pub const PC_SPEAKER_GATE_TIMER2: c_uchar = 1;
-pub const TIMING_ENABLED: c_uchar = 1;
 pub const SAMPLE_RATE: c_double = 48000.0;
-pub const TIMING_DISABLED: c_uchar = 0;
 pub const SEEK_SET: c_int = 0;
 pub const SEEK_CUR: c_int = 1;
 pub const SEEK_END: c_int = 2;
@@ -244,6 +242,14 @@ pub struct tm {
     pub tm_zone: *const c_char,
 }
 
+pub type __suseconds_t = c_long;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct timeval {
+    pub tv_sec: __time_t,
+    pub tv_usec: __suseconds_t,
+}
+
 pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
 pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
@@ -258,18 +264,7 @@ unsafe extern "C" {
 
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
-    pub fn timing_timerDisable(tnum: c_uint);
-    pub fn timing_timerEnable(tnum: c_uint);
     pub fn blaster_getSample(blaster: *mut blaster::BLASTER_t) -> c_short;
-    pub fn timing_updateIntervalFreq(tnum: c_uint, frequency: c_double);
-    pub fn timing_updateInterval(tnum: c_uint, interval: c_ulong);
-
-    pub fn timing_addTimer(
-        callback: *mut c_void,
-        data: *mut c_void,
-        frequency: c_double,
-        enabled: c_uchar,
-    ) -> c_uint;
 
     pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
 
@@ -299,7 +294,8 @@ unsafe extern "C" {
     pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
     pub fn localtime(__timer: *const time_t) -> *mut tm;
     pub fn time(__timer: *mut time_t) -> time_t;
-
+    pub fn gettimeofday(__tv: *mut timeval, __tz: *mut c_void) -> c_int;
+    pub fn realloc(__ptr: *mut c_void, __size: c_ulong) -> *mut c_void;
     pub fn printf(__format: *const c_char, ...) -> c_int;
 }
 

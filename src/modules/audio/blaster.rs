@@ -3,11 +3,12 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::{i8237, i8259};
-use crate::types::{
-    ReadB, TIMING_DISABLED, WriteB, memmove, memset, timing_addTimer,
-    timing_timerDisable, timing_timerEnable, timing_updateIntervalFreq,
-};
 use crate::ports::ports_cbRegister;
+use crate::timing::{
+    TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
+    timing_updateIntervalFreq,
+};
+use crate::types::{ReadB, WriteB, memmove, memset};
 
 use core::ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;
