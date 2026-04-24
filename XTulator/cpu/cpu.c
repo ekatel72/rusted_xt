@@ -17,11 +17,12 @@
   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
+#include<stdio.h>
 #include <stdint.h>
 #include <stddef.h>
 #include "cpu.h"
 #include "../config.h"
-#include "../debuglog.h"
+// #include "../debuglog.h"
 
 const uint8_t byteregtable[8] = { regal, regcl, regdl, regbl, regah, regch, regdh, regbh };
 
@@ -3261,7 +3262,7 @@ void cpu_exec(CPU_t* cpu, uint32_t execloops) {
 #ifdef CPU_ALLOW_ILLEGAL_OP_EXCEPTION
 			cpu_intcall(cpu, 6); /* trip invalid opcode exception. this occurs on the 80186+, 8086/8088 CPUs treat them as NOPs. */
 						   /* technically they aren't exactly like NOPs in most cases, but for our pursoses, that's accurate enough. */
-			debug_log(DEBUG_INFO, "[CPU] Invalid opcode exception at %04X:%04X\r\n", cpu->segregs[regcs], firstip);
+			printf("[CPU] Invalid opcode exception at %04X:%04X\r\n", cpu->segregs[regcs], firstip);
 #endif
 			break;
 		}

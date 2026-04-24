@@ -28,7 +28,7 @@
 #include "machine.h"
 #include "menus.h"
 #include "utility.h"
-#include "debuglog.h"
+// #include "debuglog.h"
 #include "cpu/cpu.h"
 #include "chipset/i8259.h"
 #include "modules/disk/biosdisk.h"
@@ -55,7 +55,7 @@ MACHINE_t machine;
 void optimer(void* dummy) {
 	ops /= 10000;
 	if (showMIPS) {
-		debug_log(DEBUG_INFO, "%llu.%llu MIPS          \r", ops / 10, ops % 10);
+		printf("%llu.%llu MIPS          \r", ops / 10, ops % 10);
 	}
 	ops = 0;
 }
@@ -69,7 +69,7 @@ void setspeed(double mhz) {
 		speed = mhz;
 		instructionsperloop = (uint32_t)((speed * 1000000.0) / 140000.0);
 		limitCPU = 1;
-		debug_log(DEBUG_INFO, "[MACHINE] Throttling speed to approximately a %.02f MHz 8088 (%lu instructions/sec)\r\n", speed, instructionsperloop * 10000);
+		printf("[MACHINE] Throttling speed to approximately a %.02f MHz 8088 (%lu instructions/sec)\r\n", speed, instructionsperloop * 10000);
 		timing_timerEnable(cpuLimitTimer);
 	}
 	else {
@@ -100,16 +100,16 @@ int main(int argc, char *argv[]) {
 	}
 
 	if (sdlconsole_init(title)) {
-		debug_log(DEBUG_ERROR, "[ERROR] SDL initialization failure\r\n");
+		printf("[ERROR] SDL initialization failure\r\n");
 		return -1;
 	}
 
 	if (sdlaudio_init(&machine)) {
-		debug_log(DEBUG_INFO, "[WARNING] SDL audio initialization failure\r\n");
+		printf("[WARNING] SDL audio initialization failure\r\n");
 	}
 
 	if (machine_init(&machine, usemachine) < 0) {
-		debug_log(DEBUG_ERROR, "[ERROR] Machine initialization failure\r\n");
+		printf("[ERROR] Machine initialization failure\r\n");
 		return -1;
 	}
 

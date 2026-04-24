@@ -255,14 +255,14 @@ int args_parse(MACHINE_t* machine, int argc, char* argv[]) {
 				printf("Parameter required for -debug. Use -h for help.\r\n");
 				return -1;
 			}
-			if (args_isMatch(argv[i + 1], "none")) debug_setLevel(DEBUG_NONE);
-			else if (args_isMatch(argv[i + 1], "error")) debug_setLevel(DEBUG_ERROR);
-			else if (args_isMatch(argv[i + 1], "info")) debug_setLevel(DEBUG_INFO);
-			else if (args_isMatch(argv[i + 1], "detail")) debug_setLevel(DEBUG_DETAIL);
-			else {
-				printf("%s is an invalid debug option\r\n", argv[i + 1]);
-				return -1;
-			}
+			// if (args_isMatch(argv[i + 1], "none")) debug_setLevel(DEBUG_NONE);
+			// else if (args_isMatch(argv[i + 1], "error")) debug_setLevel(DEBUG_ERROR);
+			// else if (args_isMatch(argv[i + 1], "info")) debug_setLevel(DEBUG_INFO);
+			// else if (args_isMatch(argv[i + 1], "detail")) debug_setLevel(DEBUG_DETAIL);
+			// else {
+			// 	printf("%s is an invalid debug option\r\n", argv[i + 1]);
+			// 	return -1;
+			// }
 			i++;
 		}
 		else if (args_isMatch(argv[i], "-mips")) {
