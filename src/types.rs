@@ -17,6 +17,7 @@ use core::ffi::{
 };
 use core::option::Option;
 
+pub const STR_TITLE: &[c_uchar; 9] = b"XTulator\0";
 pub const MOUSE_NEITHER: c_uint = 2;
 pub const MOUSE_UNPRESSED: c_uint = 1;
 pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
@@ -114,27 +115,6 @@ pub struct _IO_FILE {
     pub _unused2: [c_char; 20usize],
 }
 pub type FILE = _IO_FILE;
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct MACHINE_t {
-    pub CPU: CPU_t,
-    pub i8259: i8259::I8259_t,
-    pub i8253: i8253::I8253_t,
-    pub i8237: i8237::I8237_t,
-    pub i8255: i8255::I8255_t,
-    pub UART: [uart::UART_t; 2usize],
-    pub OPL2: opl2::OPL2_t,
-    pub OPL3: nukedopl::opl3_chip,
-    pub mixOPL: c_uchar,
-    pub blaster: blaster::BLASTER_t,
-    pub mixBlaster: c_uchar,
-    pub pcspeaker: pcspeaker::PCSPEAKER_t,
-    pub KeyState: KEYSTATE_t,
-    pub fdc: fdc::FDC_t,
-    pub hwflags: c_ulong,
-    pub pcap_if: c_int,
-}
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -261,13 +241,17 @@ unsafe extern "C" {
     //global variables
     pub static mut videocard: c_uchar;
     pub static mut running: c_uchar;
+    pub static mut speedarg: c_double;
+    pub static mut speed: c_double;
+    pub static mut baudrate: c_uint;
 
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
     pub fn blaster_getSample(blaster: *mut blaster::BLASTER_t) -> c_short;
 
+    pub fn biosdisk_init(cpu: *mut CPU_t);
     pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
-
+    pub fn cpu_reset(cpu: *mut CPU_t);
     pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;
     pub fn cpu_write(cpu: *mut CPU_t, addr32: c_uint, value: c_uchar);
 
@@ -297,6 +281,7 @@ unsafe extern "C" {
     pub fn gettimeofday(__tv: *mut timeval, __tz: *mut c_void) -> c_int;
     pub fn realloc(__ptr: *mut c_void, __size: c_ulong) -> *mut c_void;
     pub fn printf(__format: *const c_char, ...) -> c_int;
+    pub fn strcasecmp(__s1: *const c_char, __s2: *const c_char) -> c_int;
 }
 
 pub fn c_println(cs: &CStr) {

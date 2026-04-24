@@ -1,7 +1,6 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
-#![allow(rust_2024_compatibility)]
 
 use crate::types::{
     CPU_t, CpuRegIntCb, FILE, SEEK_END, SEEK_SET, cpu_read, cpu_registerIntCallback, cpu_write,

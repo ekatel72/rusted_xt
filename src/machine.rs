@@ -1,0 +1,220 @@
+#![allow(non_snake_case)]
+#![allow(non_camel_case_types)]
+#![allow(non_upper_case_globals)]
+
+use crate::chipset::uart::UART_t;
+use crate::machine_defines::*;
+use crate::memory::memory_mapRegister;
+use crate::timing::{
+    TIMING_ENABLED, timing_addTimer,
+ 
+};
+use crate::types::{
+	baudrate, cpu_reset, biosdisk_init,
+	CPU_t, KEYSTATE_t, STR_TITLE, malloc, printf,
+	speed, speedarg, strcasecmp, videocard,
+};
+use crate::utility::utility_loadFile;
+use crate::rtc::rtc_init;
+use crate::chipset::{
+	i8259::I8259_t,
+	i8253::I8253_t,
+	i8255::I8255_t,
+	i8237::I8237_t,
+	i8259::i8259_init,
+	i8253::i8253_init,
+	i8237::i8237_init,
+	i8255::i8255_init,
+	uart::uart_init,
+};
+use crate::modules::{
+	video::cga::cga_init,
+	video::vga::vga_init,
+	audio::pcspeaker::{PCSPEAKER_t, pcspeaker_init},
+	audio::blaster::{blaster_init, BLASTER_t},
+	audio::nukedopl::{OPL3_init, opl3_chip},
+	input::mouse::{mouse_togglereset, mouse_init, mouse_rxpoll},
+};
+
+use core::ffi::{
+    c_char, c_double, c_int, c_uchar, c_ulong, c_void,
+};
+use core::mem::transmute;
+use core::ptr::null_mut;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_int {
+unsafe {
+	if machine.is_null() {
+		return -1;
+	}
+
+	let i8259 = (&mut (*machine).i8259) as *mut I8259_t;
+	let i8253 = (&mut (*machine).i8253) as *mut I8253_t;
+	let i8255 = (&mut (*machine).i8255) as *mut I8255_t;
+	let i8237 = (&mut (*machine).i8237) as *mut I8237_t;
+	let pcspeaker = (&mut (*machine).pcspeaker) as *mut PCSPEAKER_t;
+	let CPU = (&mut (*machine).CPU) as *mut CPU_t;
+	let KeyState = (&mut (*machine).KeyState) as *mut KEYSTATE_t;
+	let blaster = (&mut (*machine).blaster) as *mut BLASTER_t;
+	let OPL3 = (&mut (*machine).OPL3) as *mut opl3_chip;
+	let uart0 = (&mut (*machine).UART[0]) as *mut UART_t;
+	let uart1 = (&mut (*machine).UART[1]) as *mut UART_t;
+	let hwflags = (*machine).hwflags;
+	i8259_init(i8259);
+	i8253_init(i8253, i8259, pcspeaker);
+	i8237_init(i8237, CPU);
+	i8255_init(i8255, KeyState, pcspeaker);
+	pcspeaker_init(pcspeaker);
+
+	//check machine HW flags and init devices accordingly
+	if ((*machine).hwflags & MACHINE_HW_BLASTER) != 0 && ((*machine).hwflags & MACHINE_HW_SKIP_BLASTER) == 0 {
+		blaster_init(blaster, i8237, i8259, 0x220, 1, 5);
+		OPL3_init(OPL3);
+		(*machine).mixBlaster = 1;
+		(*machine).mixOPL = 1;
+	}
+	else if (hwflags & MACHINE_HW_OPL) != 0 &&
+			 (hwflags & MACHINE_HW_SKIP_OPL as c_ulong) == 0 { //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
+		//opl2_init(&(*machine).OPL2);
+		OPL3_init(OPL3);
+		(*machine).mixOPL = 1;
+	}
+	if (hwflags & MACHINE_HW_RTC) != 0 &&
+		(hwflags & MACHINE_HW_SKIP_RTC) == 0 {
+		rtc_init();
+	}
+
+	if (hwflags & MACHINE_HW_UART0_NONE) != 0 &&
+		(hwflags & MACHINE_HW_SKIP_UART0) == 0 {
+		uart_init(uart0, i8259, 0x3F8, 4,
+				None, null_mut(), None, null_mut());
+	}
+	else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 &&
+			(hwflags & MACHINE_HW_SKIP_UART0) == 0 {
+		uart_init(uart0, i8259, 0x3F8, 4, None, null_mut(),
+			Some(mouse_togglereset), null_mut());
+		mouse_init(uart0);
+		timing_addTimer(mouse_rxpoll as *mut c_void, null_mut(),
+			(baudrate / 9) as c_double, TIMING_ENABLED);
+	}
+
+	if (hwflags & MACHINE_HW_UART1_NONE) != 0 &&
+		(hwflags & MACHINE_HW_SKIP_UART1) == 0 {
+		uart_init(uart1, i8259, 0x2F8, 3, None,
+				null_mut(), None, null_mut());
+	}
+	else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 &&
+		(hwflags & MACHINE_HW_SKIP_UART1) == 0 {
+		uart_init(uart1, i8259, 0x2F8, 3, None,
+				null_mut(), Some(mouse_togglereset), null_mut());
+		mouse_init(uart1);
+		timing_addTimer(mouse_rxpoll as *mut c_void, null_mut(),
+			(baudrate / 9) as c_double, TIMING_ENABLED);
+	}
+
+
+	cpu_reset(CPU);
+	biosdisk_init(CPU);
+
+	match videocard {
+	VIDEO_CARD_CGA => {
+		if cga_init() != 0 { return -1 };
+	}
+	VIDEO_CARD_VGA => {
+		if vga_init() != 0 { return -1 };
+	}
+	_ => {}
+	}
+	0
+}
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: *mut c_char) -> c_int {
+    unsafe {
+        let mut arr: Option<&[MACHINEMEM_t; 5]> = None;
+        let mut def: Option<&MACHINEDEF_t> = None;
+        let mut ret: c_int = 0;
+
+        for (i, md) in machine_defs.iter().enumerate() {
+            if md.id.is_null() {
+                return -1;
+            }
+            if strcasecmp(id, md.id) == 0 {
+                arr = Some(machine_mem.get_unchecked(i));
+                def = Some(md);
+                ret = i as c_int;
+                break;
+            }
+        }
+        //Initialize machine memory map
+        let arr = arr.unwrap_unchecked();
+        let def = def.unwrap_unchecked();
+        for mem in arr.iter() {
+            if mem.memtype == MACHINE_MEM_ENDLIST {
+                break;
+            }
+            let temp = malloc(mem.size as c_ulong);
+            if temp.is_null()
+                && (mem.required == MACHINE_ROM_REQUIRED || mem.required == MACHINE_ROM_ISNOTROM)
+            {
+                return -1;
+            }
+            if mem.memtype == MACHINE_MEM_RAM {
+                memory_mapRegister(
+                    mem.start,
+                    mem.size,
+                    temp as *mut c_uchar,
+                    temp as *mut c_uchar,
+                );
+            } else if mem.memtype == MACHINE_MEM_ROM {
+                let ret = utility_loadFile(temp as *mut c_uchar, mem.size as usize, mem.filename);
+                if (mem.required == MACHINE_ROM_REQUIRED) && ret != 0 {
+                    return -1;
+                }
+                memory_mapRegister(mem.start, mem.size, temp as *mut c_uchar, null_mut());
+            }
+        }
+
+        (*machine).hwflags |= def.hwflags;
+        if videocard == 0xFF {
+            videocard = def.video;
+        }
+        speed = if speedarg > 0.0 {
+            speedarg
+        } else if speedarg < 0.0 {
+            -1.0
+        } else {
+            def.speed
+        };
+
+        let init: MachInit = transmute(def.init);
+        if init(machine) != 0 {
+            //call machine-specific init routine
+            return -1;
+        }
+        return ret;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn machine_list() {
+    unsafe {
+        printf(
+            c"Valid ".as_ptr() as *mut c_uchar,
+            STR_TITLE,
+            c" machines:\n".as_ptr() as *mut c_uchar,
+        );
+
+        for mach in machine_defs {
+            if !mach.id.is_null() {
+                printf(
+                    c"%s: \"%s\"\r\n".as_ptr() as *mut c_uchar,
+                    mach.id,
+                    mach.description,
+                );
+            }
+        }
+    }
+}

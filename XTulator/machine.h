@@ -88,8 +88,12 @@ typedef struct {
 	uint64_t hwflags;
 } MACHINEDEF_t;
 
-int machine_init_generic_xt(MACHINE_t* machine);
-int machine_init(MACHINE_t* machine, char* id);
-void machine_list();
+// int machine_init_generic_xt(MACHINE_t* machine);
+// int machine_init(MACHINE_t* machine, char* id);
+// void machine_list();
+
+extern int machine_init_generic_xt(MACHINE_t* machine);
+extern int machine_init(MACHINE_t* machine, char* id);
+extern void machine_list();
 
 #endif

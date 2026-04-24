@@ -5,11 +5,12 @@ use core::ffi::{c_double, c_int, c_short, c_uchar, c_uint, c_ushort, c_void};
 use core::ptr::null_mut;
 use core::slice::from_raw_parts_mut;
 
+use crate::machine_defines::MACHINE_t;
 use crate::timing::{
     TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
     timing_updateIntervalFreq,
 };
-use crate::types::{MACHINE_t, SAMPLE_RATE, blaster_getSample, memset};
+use crate::types::{SAMPLE_RATE, blaster_getSample, memset};
 
 const SAMPLE_BUFFER: c_ushort = 4800;
 const AUDIO_S16: c_ushort = 32784;
