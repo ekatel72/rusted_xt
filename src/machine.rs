@@ -12,8 +12,9 @@ use crate::timing::{
 use crate::types::{
 	baudrate, cpu_reset, biosdisk_init,
 	CPU_t, KEYSTATE_t, STR_TITLE, malloc, printf,
-	speed, speedarg, strcasecmp, videocard,
+	speed, strcasecmp, videocard,
 };
+use crate::args::speedarg;
 use crate::utility::utility_loadFile;
 use crate::rtc::rtc_init;
 use crate::chipset::{

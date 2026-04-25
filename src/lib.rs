@@ -10,5 +10,6 @@ mod ports;
 mod timing;
 mod machine;
 mod machine_defines;
+mod args;
 
 extern crate mish;

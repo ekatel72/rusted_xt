@@ -241,9 +241,12 @@ unsafe extern "C" {
     //global variables
     pub static mut videocard: c_uchar;
     pub static mut running: c_uchar;
-    pub static mut speedarg: c_double;
     pub static mut speed: c_double;
     pub static mut baudrate: c_uint;
+    pub static mut usemachine: *mut c_char;
+    pub static mut ramsize: c_uint;
+    pub static mut showMIPS: c_uchar;
+    pub static mut bootdrive: c_uchar;
 
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
@@ -282,11 +285,29 @@ unsafe extern "C" {
     pub fn realloc(__ptr: *mut c_void, __size: c_ulong) -> *mut c_void;
     pub fn printf(__format: *const c_char, ...) -> c_int;
     pub fn strcasecmp(__s1: *const c_char, __s2: *const c_char) -> c_int;
+    pub fn atof(__nptr: *const c_char) -> c_double;
+    pub fn atol(__nptr: *const c_char) -> c_long;
 }
 
-pub fn c_println(cs: &CStr) {
+pub fn debug_print(cs: &CStr) {
     unsafe {
         printf(cs.as_ptr() as *mut c_uchar);
         utility_sleep(1);
     }
+}
+
+pub fn c_print(cs: &CStr) {
+    unsafe {
+        printf(cs.as_ptr() as *mut c_uchar);
+    }
+}
+
+pub fn c_print2(fmt: &CStr, val: *mut c_uchar) {
+    unsafe {
+        printf(fmt.as_ptr() as *mut c_uchar, val);
+    }
+}
+
+pub fn to_cstr(cs: &CStr) -> *mut c_uchar {
+    unsafe { cs.as_ptr() as *mut c_uchar }
 }
