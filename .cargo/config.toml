@@ -5,7 +5,4 @@ crate-type = ["staticlib"]
 target = "aarch64-unknown-linux-gnu"
 
 [target.aarch64-unknown-linux-gnu]
-rustflags = ["-C", "panic=abort", "--emit=obj"]
-
-[unstable]
-build-std = ["core", "alloc"]
+rustflags = ["-C", "panic=abort"]

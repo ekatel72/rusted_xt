@@ -22,13 +22,15 @@ libs.extend(res.split())
 
 RUSTC='cargo'
 RUST_LIB_NAME='rusted_xt'
-RUST_FLAGS=['rustc', '--release']
-# RUST_FLAGS=['rustc', '--release', '-Z', 'build-std=core,alloc', '--target',
-# 'aarch64-unknown-linux-gnu', '--', '-C', 'panic=abort',
-# '--emit=obj', '--crate-type', 'staticlib',
+RUST_FLAGS=['build', '--release']
+# RUST_FLAGS=['rustc', '--release',
+# '--target', 'aarch64-unknown-linux-gnu',
+# '-Z', 'build-std=core,alloc',
+# '--', '-C', 'panic=abort',
+# '--crate-type', 'staticlib',
 # ]
-RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/release/deps/*.o'
-# RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/debug/deps/*.o'
+RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/release/deps/*.rlib'
+# RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/debug/deps/*.rlib'
 rust_objects=[]
 
 def build():
