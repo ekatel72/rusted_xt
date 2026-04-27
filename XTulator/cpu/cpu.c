@@ -37,16 +37,16 @@ const uint8_t parity[0x100] = {
 	0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1
 };
 
-FUNC_INLINE void cpu_writew(CPU_t* cpu, uint32_t addr32, uint16_t value) {
+void cpu_writew(CPU_t* cpu, uint32_t addr32, uint16_t value) {
 	cpu_write(cpu, addr32, (uint8_t)value);
 	cpu_write(cpu, addr32 + 1, (uint8_t)(value >> 8));
 }
 
-FUNC_INLINE uint16_t cpu_readw(CPU_t* cpu, uint32_t addr32) {
+uint16_t cpu_readw(CPU_t* cpu, uint32_t addr32) {
 	return ((uint16_t)cpu_read(cpu, addr32) | (uint16_t)(cpu_read(cpu, addr32 + 1) << 8));
 }
 
-FUNC_INLINE void flag_szp8(CPU_t* cpu, uint8_t value) {
+void flag_szp8(CPU_t* cpu, uint8_t value) {
 	if (!value) {
 		cpu->zf = 1;
 	}
@@ -64,7 +64,7 @@ FUNC_INLINE void flag_szp8(CPU_t* cpu, uint8_t value) {
 	cpu->pf = parity[value]; /* retrieve parity state from lookup table */
 }
 
-FUNC_INLINE void flag_szp16(CPU_t* cpu, uint16_t value) {
+void flag_szp16(CPU_t* cpu, uint16_t value) {
 	if (!value) {
 		cpu->zf = 1;
 	}
@@ -82,19 +82,19 @@ FUNC_INLINE void flag_szp16(CPU_t* cpu, uint16_t value) {
 	cpu->pf = parity[value & 255];	/* retrieve parity state from lookup table */
 }
 
-FUNC_INLINE void flag_log8(CPU_t* cpu, uint8_t value) {
+void flag_log8(CPU_t* cpu, uint8_t value) {
 	flag_szp8(cpu, value);
 	cpu->cf = 0;
 	cpu->of = 0; /* bitwise logic ops always clear carry and overflow */
 }
 
-FUNC_INLINE void flag_log16(CPU_t* cpu, uint16_t value) {
+void flag_log16(CPU_t* cpu, uint16_t value) {
 	flag_szp16(cpu, value);
 	cpu->cf = 0;
 	cpu->of = 0; /* bitwise logic ops always clear carry and overflow */
 }
 
-FUNC_INLINE void flag_adc8(CPU_t* cpu, uint8_t v1, uint8_t v2, uint8_t v3) {
+void flag_adc8(CPU_t* cpu, uint8_t v1, uint8_t v2, uint8_t v3) {
 
 	/* v1 = destination operand, v2 = source operand, v3 = carry flag */
 	uint16_t	dst;
@@ -123,7 +123,7 @@ FUNC_INLINE void flag_adc8(CPU_t* cpu, uint8_t v1, uint8_t v2, uint8_t v3) {
 	}
 }
 
-FUNC_INLINE void flag_adc16(CPU_t* cpu, uint16_t v1, uint16_t v2, uint16_t v3) {
+void flag_adc16(CPU_t* cpu, uint16_t v1, uint16_t v2, uint16_t v3) {
 
 	uint32_t	dst;
 
@@ -151,7 +151,7 @@ FUNC_INLINE void flag_adc16(CPU_t* cpu, uint16_t v1, uint16_t v2, uint16_t v3) {
 	}
 }
 
-FUNC_INLINE void flag_add8(CPU_t* cpu, uint8_t v1, uint8_t v2) {
+void flag_add8(CPU_t* cpu, uint8_t v1, uint8_t v2) {
 	/* v1 = destination operand, v2 = source operand */
 	uint16_t	dst;
 
@@ -179,7 +179,7 @@ FUNC_INLINE void flag_add8(CPU_t* cpu, uint8_t v1, uint8_t v2) {
 	}
 }
 
-FUNC_INLINE void flag_add16(CPU_t* cpu, uint16_t v1, uint16_t v2) {
+void flag_add16(CPU_t* cpu, uint16_t v1, uint16_t v2) {
 	/* v1 = destination operand, v2 = source operand */
 	uint32_t	dst;
 
@@ -207,7 +207,7 @@ FUNC_INLINE void flag_add16(CPU_t* cpu, uint16_t v1, uint16_t v2) {
 	}
 }
 
-FUNC_INLINE void flag_sbb8(CPU_t* cpu, uint8_t v1, uint8_t v2, uint8_t v3) {
+void flag_sbb8(CPU_t* cpu, uint8_t v1, uint8_t v2, uint8_t v3) {
 
 	/* v1 = destination operand, v2 = source operand, v3 = carry flag */
 	uint16_t	dst;
@@ -237,7 +237,7 @@ FUNC_INLINE void flag_sbb8(CPU_t* cpu, uint8_t v1, uint8_t v2, uint8_t v3) {
 	}
 }
 
-FUNC_INLINE void flag_sbb16(CPU_t* cpu, uint16_t v1, uint16_t v2, uint16_t v3) {
+void flag_sbb16(CPU_t* cpu, uint16_t v1, uint16_t v2, uint16_t v3) {
 
 	/* v1 = destination operand, v2 = source operand, v3 = carry flag */
 	uint32_t	dst;
@@ -267,7 +267,7 @@ FUNC_INLINE void flag_sbb16(CPU_t* cpu, uint16_t v1, uint16_t v2, uint16_t v3) {
 	}
 }
 
-FUNC_INLINE void flag_sub8(CPU_t* cpu, uint8_t v1, uint8_t v2) {
+void flag_sub8(CPU_t* cpu, uint8_t v1, uint8_t v2) {
 
 	/* v1 = destination operand, v2 = source operand */
 	uint16_t	dst;
@@ -296,7 +296,7 @@ FUNC_INLINE void flag_sub8(CPU_t* cpu, uint8_t v1, uint8_t v2) {
 	}
 }
 
-FUNC_INLINE void flag_sub16(CPU_t* cpu, uint16_t v1, uint16_t v2) {
+void flag_sub16(CPU_t* cpu, uint16_t v1, uint16_t v2) {
 
 	/* v1 = destination operand, v2 = source operand */
 	uint32_t	dst;
@@ -325,77 +325,77 @@ FUNC_INLINE void flag_sub16(CPU_t* cpu, uint16_t v1, uint16_t v2) {
 	}
 }
 
-FUNC_INLINE void op_adc8(CPU_t* cpu) {
+void op_adc8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b + cpu->oper2b + cpu->cf;
 	flag_adc8(cpu, cpu->oper1b, cpu->oper2b, cpu->cf);
 }
 
-FUNC_INLINE void op_adc16(CPU_t* cpu) {
+void op_adc16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 + cpu->oper2 + cpu->cf;
 	flag_adc16(cpu, cpu->oper1, cpu->oper2, cpu->cf);
 }
 
-FUNC_INLINE void op_add8(CPU_t* cpu) {
+void op_add8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b + cpu->oper2b;
 	flag_add8(cpu, cpu->oper1b, cpu->oper2b);
 }
 
-FUNC_INLINE void op_add16(CPU_t* cpu) {
+void op_add16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 + cpu->oper2;
 	flag_add16(cpu, cpu->oper1, cpu->oper2);
 }
 
-FUNC_INLINE void op_and8(CPU_t* cpu) {
+void op_and8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b & cpu->oper2b;
 	flag_log8(cpu, cpu->res8);
 }
 
-FUNC_INLINE void op_and16(CPU_t* cpu) {
+void op_and16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 & cpu->oper2;
 	flag_log16(cpu, cpu->res16);
 }
 
-FUNC_INLINE void op_or8(CPU_t* cpu) {
+void op_or8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b | cpu->oper2b;
 	flag_log8(cpu, cpu->res8);
 }
 
-FUNC_INLINE void op_or16(CPU_t* cpu) {
+void op_or16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 | cpu->oper2;
 	flag_log16(cpu, cpu->res16);
 }
 
-FUNC_INLINE void op_xor8(CPU_t* cpu) {
+void op_xor8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b ^ cpu->oper2b;
 	flag_log8(cpu, cpu->res8);
 }
 
-FUNC_INLINE void op_xor16(CPU_t* cpu) {
+void op_xor16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 ^ cpu->oper2;
 	flag_log16(cpu, cpu->res16);
 }
 
-FUNC_INLINE void op_sub8(CPU_t* cpu) {
+void op_sub8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b - cpu->oper2b;
 	flag_sub8(cpu, cpu->oper1b, cpu->oper2b);
 }
 
-FUNC_INLINE void op_sub16(CPU_t* cpu) {
+void op_sub16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 - cpu->oper2;
 	flag_sub16(cpu, cpu->oper1, cpu->oper2);
 }
 
-FUNC_INLINE void op_sbb8(CPU_t* cpu) {
+void op_sbb8(CPU_t* cpu) {
 	cpu->res8 = cpu->oper1b - (cpu->oper2b + cpu->cf);
 	flag_sbb8(cpu, cpu->oper1b, cpu->oper2b, cpu->cf);
 }
 
-FUNC_INLINE void op_sbb16(CPU_t* cpu) {
+void op_sbb16(CPU_t* cpu) {
 	cpu->res16 = cpu->oper1 - (cpu->oper2 + cpu->cf);
 	flag_sbb16(cpu, cpu->oper1, cpu->oper2, cpu->cf);
 }
 
-FUNC_INLINE void getea(CPU_t* cpu, uint8_t rmval) {
+void getea(CPU_t* cpu, uint8_t rmval) {
 	uint32_t	tempea;
 
 	tempea = 0;
@@ -463,12 +463,12 @@ FUNC_INLINE void getea(CPU_t* cpu, uint8_t rmval) {
 	cpu->ea = (tempea & 0xFFFF) + (cpu->useseg << 4);
 }
 
-FUNC_INLINE void push(CPU_t* cpu, uint16_t pushval) {
+void push(CPU_t* cpu, uint16_t pushval) {
 	cpu->regs.wordregs[regsp] = cpu->regs.wordregs[regsp] - 2;
 	putmem16(cpu, cpu->segregs[regss], cpu->regs.wordregs[regsp], pushval);
 }
 
-FUNC_INLINE uint16_t pop(CPU_t* cpu) {
+uint16_t pop(CPU_t* cpu) {
 
 	uint16_t	tempval;
 
@@ -488,7 +488,7 @@ void cpu_reset(CPU_t* cpu) {
 	cpu->trap_toggle = 0;
 }
 
-FUNC_INLINE uint16_t readrm16(CPU_t* cpu, uint8_t rmval) {
+uint16_t readrm16(CPU_t* cpu, uint8_t rmval) {
 	if (cpu->mode < 3) {
 		getea(cpu, rmval);
 		return cpu_read(cpu, cpu->ea) | ((uint16_t)cpu_read(cpu, cpu->ea + 1) << 8);
@@ -498,7 +498,7 @@ FUNC_INLINE uint16_t readrm16(CPU_t* cpu, uint8_t rmval) {
 	}
 }
 
-FUNC_INLINE uint8_t readrm8(CPU_t* cpu, uint8_t rmval) {
+uint8_t readrm8(CPU_t* cpu, uint8_t rmval) {
 	if (cpu->mode < 3) {
 		getea(cpu, rmval);
 		return cpu_read(cpu, cpu->ea);
@@ -508,7 +508,7 @@ FUNC_INLINE uint8_t readrm8(CPU_t* cpu, uint8_t rmval) {
 	}
 }
 
-FUNC_INLINE void writerm16(CPU_t* cpu, uint8_t rmval, uint16_t value) {
+void writerm16(CPU_t* cpu, uint8_t rmval, uint16_t value) {
 	if (cpu->mode < 3) {
 		getea(cpu, rmval);
 		cpu_write(cpu, cpu->ea, value & 0xFF);
@@ -519,7 +519,7 @@ FUNC_INLINE void writerm16(CPU_t* cpu, uint8_t rmval, uint16_t value) {
 	}
 }
 
-FUNC_INLINE void writerm8(CPU_t* cpu, uint8_t rmval, uint8_t value) {
+void writerm8(CPU_t* cpu, uint8_t rmval, uint8_t value) {
 	if (cpu->mode < 3) {
 		getea(cpu, rmval);
 		cpu_write(cpu, cpu->ea, value);
@@ -529,7 +529,7 @@ FUNC_INLINE void writerm8(CPU_t* cpu, uint8_t rmval, uint8_t value) {
 	}
 }
 
-FUNC_INLINE uint8_t op_grp2_8(CPU_t* cpu, uint8_t cnt) {
+uint8_t op_grp2_8(CPU_t* cpu, uint8_t cnt) {
 
 	uint16_t	s;
 	uint16_t	shift;
@@ -658,7 +658,7 @@ FUNC_INLINE uint8_t op_grp2_8(CPU_t* cpu, uint8_t cnt) {
 	return s & 0xFF;
 }
 
-FUNC_INLINE uint16_t op_grp2_16(CPU_t* cpu, uint8_t cnt) {
+uint16_t op_grp2_16(CPU_t* cpu, uint8_t cnt) {
 
 	uint32_t	s;
 	uint32_t	shift;
@@ -785,7 +785,7 @@ FUNC_INLINE uint16_t op_grp2_16(CPU_t* cpu, uint8_t cnt) {
 	return (uint16_t)s & 0xFFFF;
 }
 
-FUNC_INLINE void op_div8(CPU_t* cpu, uint16_t valdiv, uint8_t divisor) {
+void op_div8(CPU_t* cpu, uint16_t valdiv, uint8_t divisor) {
 	if (divisor == 0) {
 		cpu_intcall(cpu, 0);
 		return;
@@ -800,7 +800,7 @@ FUNC_INLINE void op_div8(CPU_t* cpu, uint16_t valdiv, uint8_t divisor) {
 	cpu->regs.byteregs[regal] = valdiv / (uint16_t)divisor;
 }
 
-FUNC_INLINE void op_idiv8(CPU_t* cpu, uint16_t valdiv, uint8_t divisor) {
+void op_idiv8(CPU_t* cpu, uint16_t valdiv, uint8_t divisor) {
 	//TODO: Rewrite IDIV code, I wrote this in 2011. It can be made far more efficient.
 	uint16_t	s1;
 	uint16_t	s2;
@@ -834,7 +834,7 @@ FUNC_INLINE void op_idiv8(CPU_t* cpu, uint16_t valdiv, uint8_t divisor) {
 	cpu->regs.byteregs[regal] = (uint8_t)d1;
 }
 
-FUNC_INLINE void op_grp3_8(CPU_t* cpu) {
+void op_grp3_8(CPU_t* cpu) {
 	cpu->oper1 = signext(cpu->oper1b);
 	cpu->oper2 = signext(cpu->oper2b);
 	switch (cpu->reg) {
@@ -913,7 +913,7 @@ FUNC_INLINE void op_grp3_8(CPU_t* cpu) {
 	}
 }
 
-FUNC_INLINE void op_div16(CPU_t* cpu, uint32_t valdiv, uint16_t divisor) {
+void op_div16(CPU_t* cpu, uint32_t valdiv, uint16_t divisor) {
 	if (divisor == 0) {
 		cpu_intcall(cpu, 0);
 		return;
@@ -928,7 +928,7 @@ FUNC_INLINE void op_div16(CPU_t* cpu, uint32_t valdiv, uint16_t divisor) {
 	cpu->regs.wordregs[regax] = valdiv / (uint32_t)divisor;
 }
 
-FUNC_INLINE void op_idiv16(CPU_t* cpu, uint32_t valdiv, uint16_t divisor) {
+void op_idiv16(CPU_t* cpu, uint32_t valdiv, uint16_t divisor) {
 	//TODO: Rewrite IDIV code, I wrote this in 2011. It can be made far more efficient.
 	uint32_t	d1;
 	uint32_t	d2;
@@ -963,7 +963,7 @@ FUNC_INLINE void op_idiv16(CPU_t* cpu, uint32_t valdiv, uint16_t divisor) {
 	cpu->regs.wordregs[regdx] = d2;
 }
 
-FUNC_INLINE void op_grp3_16(CPU_t* cpu) {
+void op_grp3_16(CPU_t* cpu) {
 	switch (cpu->reg) {
 	case 0:
 	case 1: /* TEST */
@@ -1041,7 +1041,7 @@ FUNC_INLINE void op_grp3_16(CPU_t* cpu) {
 	}
 }
 
-FUNC_INLINE void op_grp5(CPU_t* cpu) {
+void op_grp5(CPU_t* cpu) {
 	switch (cpu->reg) {
 	case 0: /* INC Ev */
 		cpu->oper2 = 1;
@@ -1088,7 +1088,7 @@ FUNC_INLINE void op_grp5(CPU_t* cpu) {
 	}
 }
 
-FUNC_INLINE void cpu_intcall(CPU_t* cpu, uint8_t intnum) {
+void cpu_intcall(CPU_t* cpu, uint8_t intnum) {
 	if (cpu->int_callback[intnum] != NULL) {
 		(*cpu->int_callback[intnum])(cpu, intnum);
 		return;

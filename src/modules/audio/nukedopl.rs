@@ -630,9 +630,13 @@ unsafe extern "C" fn OPL3_ChannelWriteC0(channel: *mut opl3_channel, data: Bit8u
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn OPL3_EnvelopeCalcExp(level: Bit32u) -> Bit16s {
-    let level = min(level, 0x1fff);
-    return ((exprom[(level & 0xff) as usize] << 1) >> (level >> 8)) as Bit16s;
+unsafe extern "C" fn OPL3_EnvelopeCalcExp(level: u32) -> i16 {
+    unsafe {
+        let shift = ((min(level, 0x1fff)) >> 8) as u8;
+        let idx = (level & 0xff) as usize;
+        let l_trimed = (exprom[idx] << 1) as u32;
+        return (l_trimed >> shift) as i16;
+    }
 }
 
 #[unsafe(no_mangle)]

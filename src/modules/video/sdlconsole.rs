@@ -37,7 +37,7 @@ pub const SDLCONSOLE_EVENT_KEY: c_int = 1;
 pub const SDLCONSOLE_EVENT_NONE: c_int = 0;
 pub const SDLCONSOLE_EVENT_DEBUG_1: c_int = 3;
 pub const SDLCONSOLE_EVENT_DEBUG_2: c_int = 4;
-pub const SDLCONSOLE_EVENT_QUIT: c_uint = 2;
+pub const SDLCONSOLE_EVENT_QUIT: c_int = 2;
 
 pub const SDL_MOUSEBUTTONDOWN: c_uint = 1025;
 pub const SDL_MOUSEBUTTONUP: c_uint = 1026;

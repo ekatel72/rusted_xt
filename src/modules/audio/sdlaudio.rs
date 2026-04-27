@@ -6,11 +6,12 @@ use core::ptr::null_mut;
 use core::slice::from_raw_parts_mut;
 
 use crate::machine_defines::MACHINE_t;
+use crate::modules::audio::blaster::blaster_getSample;
 use crate::timing::{
     TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
     timing_updateIntervalFreq,
 };
-use crate::types::{SAMPLE_RATE, blaster_getSample, memset};
+use crate::types::{SAMPLE_RATE, memset};
 
 const SAMPLE_BUFFER: c_ushort = 4800;
 const AUDIO_S16: c_ushort = 32784;

@@ -2,17 +2,17 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
 use crate::modules::video::sdlconsole::{sdlconsole_blit, timing_getFreq};
+use crate::ports::ports_cbRegister;
+use crate::running;
 use crate::timing::{
     TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
     timing_updateInterval, timing_updateIntervalFreq,
 };
 use crate::types::{
-    ReadB, StartRoutine, WriteB, free, malloc, pthread_create, pthread_exit, pthread_t, running,
+    ReadB, StartRoutine, WriteB, free, malloc, pthread_create, pthread_exit, pthread_t,
 };
-
-use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
-use crate::ports::ports_cbRegister;
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
@@ -129,7 +129,10 @@ fn vga_color(c: c_uint) -> c_uint {
 }
 
 fn vga_dorotate(v: c_uchar) -> c_uchar {
-    unsafe { ((v >> vga_rotate) | (v << (8 - vga_rotate))) as c_uchar }
+    unsafe {
+        let v = v as u32;
+        ((v >> vga_rotate) | (v << (8 - vga_rotate))) as c_uchar
+    }
 }
 
 fn vga_calcmemorymap() {
@@ -416,7 +419,7 @@ fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c
                 if dup9 != 0 && (charcolumn == 0) && (cc >= 0xC0) && (cc <= 0xDF) {
                     charcolumn = 1;
                 }
-                fontdata = (fontdata >> ((vga_dots - 1) - charcolumn)) & 1;
+                fontdata = (fontdata.wrapping_shr((vga_dots - 1) - charcolumn)) & 1;
                 if (y == cursor_y)
                     && (x == cursor_x)
                     && ((scy % 16) as c_uchar
@@ -666,14 +669,12 @@ pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: c_ushort, value: c_
                 }
                 vga_DAC.step += 1;
                 if vga_DAC.step == 3 {
-                    vga_palette[vga_DAC.index as usize][0] =
-                        vga_DAC.pal[vga_DAC.index as usize][0] << 2;
-                    vga_palette[vga_DAC.index as usize][1] =
-                        vga_DAC.pal[vga_DAC.index as usize][1] << 2;
-                    vga_palette[vga_DAC.index as usize][2] =
-                        vga_DAC.pal[vga_DAC.index as usize][2] << 2;
+                    let idx = vga_DAC.index as usize;
+                    vga_palette[idx][0] = vga_DAC.pal[idx][0] << 2;
+                    vga_palette[idx][1] = vga_DAC.pal[idx][1] << 2;
+                    vga_palette[idx][2] = vga_DAC.pal[idx][2] << 2;
                     vga_DAC.step = 0;
-                    vga_DAC.index += 1;
+                    vga_DAC.index = vga_DAC.index.wrapping_add(1);
                 }
             }
             0x3C2 => {

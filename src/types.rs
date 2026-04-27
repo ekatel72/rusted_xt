@@ -18,6 +18,7 @@ use core::ffi::{
 use core::option::Option;
 
 pub const STR_TITLE: &[c_uchar; 9] = b"XTulator\0";
+pub const STR_VERSION: &[c_uchar; 10] = b"0.24.5.24\0";
 pub const MOUSE_NEITHER: c_uint = 2;
 pub const MOUSE_UNPRESSED: c_uint = 1;
 pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
@@ -238,21 +239,9 @@ pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
 pub type pthread_t = c_ulong;
 pub type StartRoutine = unsafe extern "C" fn(arg1: *mut c_void) -> *mut c_void;
 unsafe extern "C" {
-    //global variables
-    pub static mut videocard: c_uchar;
-    pub static mut running: c_uchar;
-    pub static mut speed: c_double;
-    pub static mut baudrate: c_uint;
-    pub static mut usemachine: *mut c_char;
-    pub static mut ramsize: c_uint;
-    pub static mut showMIPS: c_uchar;
-    pub static mut bootdrive: c_uchar;
-
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
-    pub fn blaster_getSample(blaster: *mut blaster::BLASTER_t) -> c_short;
 
-    pub fn biosdisk_init(cpu: *mut CPU_t);
     pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
     pub fn cpu_reset(cpu: *mut CPU_t);
     pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;

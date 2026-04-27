@@ -9,8 +9,9 @@ use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{
     KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB,
-    WriteB, memset, videocard,
+    WriteB, memset,
 };
+use crate::videocard;
 
 const VIDEO_CARD_CGA: c_uchar = 1;
 const VIDEO_CARD_VGA: c_uchar = 3;

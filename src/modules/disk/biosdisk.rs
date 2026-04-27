@@ -44,7 +44,7 @@ pub static mut biosdisk_sectbuf: [c_uchar; 512] = [0; 512];
 pub unsafe extern "C" fn biosdisk_insert(
     cpu: *mut CPU_t,
     drivenum: c_uchar,
-    filename: *mut c_char,
+    filename: *const c_char,
 ) -> c_uchar {
     unsafe {
         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
