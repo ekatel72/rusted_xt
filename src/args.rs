@@ -8,12 +8,13 @@ use crate::machine::machine_list;
 use crate::machine_defines::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
-    MACHINE_t, VIDEO_CARD_CGA, VIDEO_CARD_VGA,
+    MACHINE_t,
 };
 use crate::modules::disk::biosdisk::biosdisk_insert;
 use crate::modules::input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset};
 use crate::modules::video::vga::vga_lockFPS;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
+use crate::types::VideoType;
 use crate::{baudrate, bootdrive, ramsize, showMIPS, usemachine, videocard};
 use clap::{Parser, ValueEnum};
 use core::ffi::{c_double, c_ulong, c_void};
@@ -57,22 +58,6 @@ enum BootDrive {
     Fd1 = 0x01,
     Hd0 = 0x80,
     Hd1 = 0x81,
-}
-
-#[derive(Debug, Clone, ValueEnum)]
-#[clap(rename_all = "lowercase")]
-enum VideoType {
-    CGA,
-    VGA,
-}
-impl std::fmt::Display for VideoType {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let s = match self {
-            Self::CGA => "cga",
-            Self::VGA => "vga",
-        };
-        write!(f, "{}", s)
-    }
 }
 
 #[derive(Debug, Clone, ValueEnum)]
@@ -253,10 +238,7 @@ pub unsafe fn apply_args(args: &Args, machine: *mut MACHINE_t) {
             args.boot.clone().unwrap() as u8
         };
 
-        videocard = match args.video {
-            VideoType::CGA => VIDEO_CARD_CGA,
-            VideoType::VGA => VIDEO_CARD_VGA,
-        };
+        videocard = Some(args.video);
         if let Some(v) = args.fpslock {
             if (1.0..=144.0).contains(&v) {
                 vga_lockFPS = v;

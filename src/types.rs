@@ -11,6 +11,7 @@ use crate::modules::audio::pcspeaker;
 use crate::modules::disk::fdc;
 use crate::utility::utility_sleep;
 
+use clap::ValueEnum;
 use core::ffi::{
     CStr, c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort,
     c_void,
@@ -49,6 +50,22 @@ pub const regdl: usize = 4;
 pub const regdh: usize = 5;
 pub const regbl: usize = 6;
 pub const regbh: usize = 7;
+
+#[derive(Debug, Copy, Clone, ValueEnum)]
+#[clap(rename_all = "lowercase")]
+pub enum VideoType {
+    CGA,
+    VGA,
+}
+impl std::fmt::Display for VideoType {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let s = match self {
+            Self::CGA => "cga",
+            Self::VGA => "vga",
+        };
+        write!(f, "{}", s)
+    }
+}
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

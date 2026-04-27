@@ -31,7 +31,7 @@ use crate::modules::video::sdlconsole::{sdlconsole_getScancode, sdlconsole_init,
 use crate::ports::ports_init;
 use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
 use crate::timing::{timing_loop, timing_timerDisable, timing_timerEnable};
-use crate::types::{CPU_t, STR_TITLE, STR_VERSION};
+use crate::types::{CPU_t, STR_TITLE, STR_VERSION, VideoType};
 use clap::Parser;
 use core::mem::zeroed;
 use std::ffi::{CStr, c_char, c_double, c_uchar, c_uint, c_ulong, c_void};
@@ -44,7 +44,7 @@ pub static mut baudrate: c_uint = 115200;
 pub static mut ramsize: c_uint = 640;
 pub static mut instructionsperloop: c_uint = 100;
 pub static mut cpuLimitTimer: c_uint = 0;
-pub static mut videocard: c_uchar = 0xFF;
+pub static mut videocard: Option<VideoType> = None;
 pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
 pub static mut limitCPU: c_uchar = 0;

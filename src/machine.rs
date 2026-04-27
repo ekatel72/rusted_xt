@@ -21,7 +21,7 @@ use crate::modules::{
 };
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, cpu_reset, malloc, printf};
+use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType, cpu_reset, malloc, printf};
 use crate::utility::utility_loadFile;
 use crate::{baudrate, speed, videocard};
 
@@ -123,18 +123,17 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
         cpu_reset(CPU);
         biosdisk_init(CPU);
 
-        match videocard {
-            VIDEO_CARD_CGA => {
+        match videocard.unwrap() {
+            VideoType::CGA => {
                 if cga_init() != 0 {
                     return -1;
                 };
             }
-            VIDEO_CARD_VGA => {
+            VideoType::VGA => {
                 if vga_init() != 0 {
                     return -1;
                 };
             }
-            _ => {}
         }
         0
     }
@@ -191,8 +190,8 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
         }
 
         (*machine).hwflags |= def.hwflags;
-        if videocard == 0xFF {
-            videocard = def.video;
+        if videocard.is_none() {
+            videocard = Some(def.video);
         }
         speed = if speedarg > 0.0 {
             speedarg

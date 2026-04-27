@@ -9,14 +9,10 @@ use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{
     KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB,
-    WriteB, memset,
+    VideoType, WriteB, memset,
 };
 use crate::videocard;
 
-const VIDEO_CARD_CGA: c_uchar = 1;
-const VIDEO_CARD_VGA: c_uchar = 3;
-
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8255_t {
     pub sw2: c_uchar,
@@ -27,7 +23,6 @@ pub struct I8255_t {
     pub pcspeaker: *mut PCSPEAKER_t,
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8255_readport(i8255: *mut c_void, portnum: c_uint) -> c_uchar {
     unsafe {
         let i8255 = i8255 as *mut I8255_t;
@@ -84,21 +79,15 @@ pub unsafe extern "C" fn i8255_refreshToggle(i8255: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8255_init(
-    i8255: *mut I8255_t,
-    keystate: *mut KEYSTATE_t,
-    pcspeaker: *mut PCSPEAKER_t,
-) {
+pub fn i8255_init(i8255: *mut I8255_t, keystate: *mut KEYSTATE_t, pcspeaker: *mut PCSPEAKER_t) {
     unsafe {
         memset(i8255 as *mut c_void, 0, size_of::<I8255_t>());
         (*i8255).keystate = keystate;
         (*i8255).pcspeaker = pcspeaker;
 
-        if videocard == VIDEO_CARD_VGA {
-            (*i8255).sw2 = 0x46;
-        } else if videocard == VIDEO_CARD_CGA {
-            (*i8255).sw2 = 0x66;
+        match videocard.unwrap() {
+            VideoType::VGA => (*i8255).sw2 = 0x46,
+            VideoType::CGA => (*i8255).sw2 = 0x66,
         }
         ports_cbRegister(
             0x60,
