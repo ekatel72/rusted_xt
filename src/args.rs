@@ -15,13 +15,13 @@ use crate::modules::input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset};
 use crate::modules::video::vga::vga_lockFPS;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::VideoType;
-use crate::{baudrate, bootdrive, ramsize, showMIPS, usemachine, videocard};
+use crate::{bootdrive, showMIPS};
 use clap::{Parser, ValueEnum};
 use core::ffi::{c_double, c_ulong, c_void};
 use core::ptr::null_mut;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, ValueEnum)]
+#[derive(Debug, Clone, PartialEq, ValueEnum)]
 #[clap(rename_all = "snake_case")]
 pub enum MachineId {
     GenericXt,
@@ -91,7 +91,7 @@ enum HardwareOption {
 pub struct Args {
     #[arg(long, default_value_t = MachineId::GenericXt, help=r#"Emulate machine definition defined by <id>. (Default is generic_xt)
 Use -machine list to display <id> options."#)]
-    machine: MachineId,
+    pub machine: MachineId,
 
     #[arg(
         long,
@@ -118,8 +118,8 @@ There will be more accurate speed-throttling at some point in the future."#
     #[arg(long, help = "Use <disk> (fd0, fd1, hd0 or hd1) as boot disk.")]
     boot: Option<BootDrive>,
 
-    #[arg(long, default_value_t = VideoType::VGA, help="Use <type> (CGA or VGA) video card emulation.")]
-    video: VideoType,
+    #[arg(long, help = "Use <type> (CGA or VGA) video card emulation.")]
+    video: Option<VideoType>,
 
     #[arg(
         long,
@@ -142,13 +142,6 @@ Specify [port] to listen on if using tcpmodem type."#
     )]
     uart1: Option<UartType>,
 
-    #[arg(long, default_value_t = 640,
-        value_parser = clap::value_parser!(u32).range(128..=736),
-        help=r#"Initialize emulator with only <size> KB of base memory.
-The maximum size is 736 KB, but this can only work with CGA video and a   
-system BIOS that will test beyond 640 KB."#)]
-    mem: u32,
-
     #[arg(long, help = "Display live MIPS being emulated.")]
     mips: bool,
 
@@ -161,10 +154,14 @@ system BIOS that will test beyond 640 KB."#)]
     hw: Option<Vec<HardwareOption>>,
 }
 
-#[unsafe(no_mangle)]
-pub static mut speedarg: c_double = 0.0;
-
-fn init_uart(uart: *mut UART_t, i8259: *mut I8259_t, base: u16, irq: u8, type_: &UartType) {
+fn init_uart(
+    uart: *mut UART_t,
+    i8259: *mut I8259_t,
+    base: u16,
+    irq: u8,
+    baudrate: u32,
+    type_: &UartType,
+) {
     unsafe {
         match type_ {
             UartType::Mouse => {
@@ -195,13 +192,12 @@ fn init_uart(uart: *mut UART_t, i8259: *mut I8259_t, base: u16, irq: u8, type_: 
 
 pub unsafe fn apply_args(args: &Args, machine: *mut MACHINE_t) {
     unsafe {
-        match args.machine {
-            MachineId::List => machine_list(),
-            _ => {
-                usemachine = args.machine.clone();
-            }
+        if args.machine == MachineId::List {
+            machine_list();
+            return;
         }
-        speedarg = args.speed;
+
+        (*machine).speed = args.speed;
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
@@ -238,26 +234,25 @@ pub unsafe fn apply_args(args: &Args, machine: *mut MACHINE_t) {
             args.boot.clone().unwrap() as u8
         };
 
-        videocard = Some(args.video);
+        (*machine).videocard = args.video;
         if let Some(v) = args.fpslock {
             if (1.0..=144.0).contains(&v) {
                 vga_lockFPS = v;
             }
         }
-        ramsize = args.mem;
         showMIPS = args.mips;
-        baudrate = args.baud;
+        (*machine).baudrate = args.baud;
 
         let i8259 = &mut (*machine).i8259;
         if let Some(uart0) = &args.uart0 {
             (*machine).hwflags |= MACHINE_HW_SKIP_UART0;
             let uart = (*machine).UART.get_unchecked_mut(0);
-            init_uart(uart, i8259, 0x3f8, 4, uart0);
+            init_uart(uart, i8259, 0x3f8, 4, args.baud, uart0);
         }
         if let Some(uart1) = &args.uart1 {
             (*machine).hwflags |= MACHINE_HW_SKIP_UART1;
             let uart = (*machine).UART.get_unchecked_mut(1);
-            init_uart(uart, i8259, 0x2F8, 3, uart1);
+            init_uart(uart, i8259, 0x2F8, 3, args.baud, uart1);
         }
         if let Some(opts) = &args.hw {
             for opt in opts {

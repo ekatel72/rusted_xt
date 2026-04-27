@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::args::{MachineId, speedarg};
+use crate::args::MachineId;
 use crate::chipset::uart::UART_t;
 use crate::chipset::{
     i8237::I8237_t, i8237::i8237_init, i8253::I8253_t, i8253::i8253_init, i8255::I8255_t,
@@ -23,7 +23,6 @@ use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType, cpu_reset, malloc, printf};
 use crate::utility::utility_loadFile;
-use crate::{baudrate, speed, videocard};
 
 use core::ffi::{c_double, c_int, c_uchar, c_ulong, c_void};
 use core::mem::transmute;
@@ -52,7 +51,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
         i8259_init(i8259);
         i8253_init(i8253, i8259, pcspeaker);
         i8237_init(i8237, CPU);
-        i8255_init(i8255, KeyState, pcspeaker);
+        i8255_init(i8255, &(*machine).videocard.unwrap(), KeyState, pcspeaker);
         pcspeaker_init(pcspeaker);
 
         //check machine HW flags and init devices accordingly
@@ -92,7 +91,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
             timing_addTimer(
                 mouse_rxpoll as *mut c_void,
                 null_mut(),
-                (baudrate / 9) as c_double,
+                ((*machine).baudrate / 9) as c_double,
                 TIMING_ENABLED,
             );
         }
@@ -115,7 +114,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
             timing_addTimer(
                 mouse_rxpoll as *mut c_void,
                 null_mut(),
-                (baudrate / 9) as c_double,
+                ((*machine).baudrate / 9) as c_double,
                 TIMING_ENABLED,
             );
         }
@@ -123,7 +122,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
         cpu_reset(CPU);
         biosdisk_init(CPU);
 
-        match videocard.unwrap() {
+        match &(*machine).videocard.unwrap() {
             VideoType::CGA => {
                 if cga_init() != 0 {
                     return -1;
@@ -190,16 +189,15 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
         }
 
         (*machine).hwflags |= def.hwflags;
-        if videocard.is_none() {
-            videocard = Some(def.video);
+        if (*machine).videocard.is_none() {
+            (*machine).videocard = Some(def.video);
         }
-        speed = if speedarg > 0.0 {
-            speedarg
-        } else if speedarg < 0.0 {
-            -1.0
-        } else {
-            def.speed
-        };
+
+        if (*machine).speed == 0.0 {
+            (*machine).speed = def.speed;
+        } else if (*machine).speed < 0.0 {
+            (*machine).speed = -1.0;
+        }
 
         let init: MachInit = transmute(def.init);
         if init(machine) != 0 {

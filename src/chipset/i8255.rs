@@ -11,7 +11,6 @@ use crate::types::{
     KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB,
     VideoType, WriteB, memset,
 };
-use crate::videocard;
 
 #[derive(Debug, Copy, Clone)]
 pub struct I8255_t {
@@ -79,13 +78,18 @@ pub unsafe extern "C" fn i8255_refreshToggle(i8255: *mut c_void) {
     }
 }
 
-pub fn i8255_init(i8255: *mut I8255_t, keystate: *mut KEYSTATE_t, pcspeaker: *mut PCSPEAKER_t) {
+pub fn i8255_init(
+    i8255: *mut I8255_t,
+    vt: &VideoType,
+    keystate: *mut KEYSTATE_t,
+    pcspeaker: *mut PCSPEAKER_t,
+) {
     unsafe {
         memset(i8255 as *mut c_void, 0, size_of::<I8255_t>());
         (*i8255).keystate = keystate;
         (*i8255).pcspeaker = pcspeaker;
 
-        match videocard.unwrap() {
+        match vt {
             VideoType::VGA => (*i8255).sw2 = 0x46,
             VideoType::CGA => (*i8255).sw2 = 0x66,
         }

@@ -64,6 +64,9 @@ pub struct MACHINE_t {
     pub fdc: FDC_t,
     pub hwflags: c_ulong,
     pub pcap_if: c_int,
+    pub baudrate: u32,
+    pub speed: f64,
+    pub videocard: Option<VideoType>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

@@ -17,7 +17,7 @@ mod utility;
 
 extern crate mish;
 
-use crate::args::{MachineId, apply_args};
+use crate::args::apply_args;
 use crate::chipset::i8259::{I8259_t, i8259_doirq};
 use crate::machine::machine_init;
 use crate::machine_defines::MACHINE_t;
@@ -30,27 +30,19 @@ use crate::modules::video::sdlconsole::{
 use crate::modules::video::sdlconsole::{sdlconsole_getScancode, sdlconsole_init, sdlconsole_loop};
 use crate::ports::ports_init;
 use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
-use crate::timing::{timing_loop, timing_timerDisable, timing_timerEnable};
-use crate::types::{CPU_t, STR_TITLE, STR_VERSION, VideoType};
+use crate::timing::{timing_loop, timing_timerEnable};
+use crate::types::{CPU_t, STR_TITLE, STR_VERSION};
 use clap::Parser;
 use core::mem::zeroed;
-use std::ffi::{CStr, c_char, c_double, c_uchar, c_uint, c_ulong, c_void};
+use std::ffi::{CStr, c_uchar, c_uint, c_ulong, c_void};
 use std::ptr::null_mut;
 
-pub static mut usemachine: MachineId = MachineId::GenericXt;
-pub static mut title: [c_char; 64] = [0; 64]; //assuming 64 isn't safe if somebody starts messing with STR_TITLE and STR_VERSION
 pub static mut ops: c_ulong = 0;
-pub static mut baudrate: c_uint = 115200;
-pub static mut ramsize: c_uint = 640;
 pub static mut instructionsperloop: c_uint = 100;
 pub static mut cpuLimitTimer: c_uint = 0;
-pub static mut videocard: Option<VideoType> = None;
 pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
-pub static mut limitCPU: c_uchar = 0;
-pub static mut speed: c_double = 0.0;
 pub static mut running: c_uchar = 1;
-pub static mut machine: MACHINE_t = unsafe { zeroed::<MACHINE_t>() };
 
 unsafe extern "C" {
     pub fn cpu_read(cpu: *mut CPU_t, addr: u32) -> u8;
@@ -82,30 +74,26 @@ fn cputimer(_: *mut c_void) {
     }
 }
 
-fn setspeed(mhz: c_double) {
+fn set_speed(mach: *mut MACHINE_t) -> bool {
     unsafe {
-        if mhz > 0.0 {
-            speed = mhz;
-            instructionsperloop = ((speed * 1000000.0) / 140000.0) as c_uint;
-            limitCPU = 1;
+        let spd = (*mach).speed;
+        if spd > 0.0 {
+            instructionsperloop = ((spd * 1000000.0) / 140000.0) as c_uint;
             println!(
                 "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
-                speed,
+                spd,
                 instructionsperloop * 10000
             );
             timing_timerEnable(cpuLimitTimer);
-        } else {
-            speed = 0.0;
-            instructionsperloop = 100;
-            limitCPU = 0;
-            timing_timerDisable(cpuLimitTimer);
+            return true;
         }
+        false
     }
 }
 
 fn main() {
     unsafe {
-        let mut curloop: c_uint = 0;
+        let mut machine: MACHINE_t = zeroed::<MACHINE_t>();
         let ttl = CStr::from_bytes_with_nul(STR_TITLE).unwrap();
         let ver = CStr::from_bytes_with_nul(STR_VERSION).unwrap();
         let mut ttl = format!(
@@ -113,7 +101,6 @@ fn main() {
             ttl.to_str().unwrap(),
             ver.to_str().unwrap()
         );
-        title = *(ttl.as_mut_ptr() as *mut [c_uchar; 64]);
 
         println!("{} (c)2020 Mike Chambers\n", ttl);
         println!("[A portable, open source 80186 PC emulator]\n\n");
@@ -132,7 +119,7 @@ fn main() {
         if sdlaudio_init(&mut machine) != 0 {
             panic!("[WARNING] SDL audio initialization failure");
         }
-        if machine_init(&mut machine, &usemachine) < 0 {
+        if machine_init(&mut machine, &args.machine) < 0 {
             panic!("[ERROR] Machine initialization failure");
         }
 
@@ -151,11 +138,11 @@ fn main() {
             10000.0,
             TIMING_DISABLED,
         );
-        if speed > 0.0 {
-            setspeed(speed);
-        }
+        let limitCPU: bool = set_speed(&mut machine);
+        let mut curloop: c_uint = 0;
+
         while running != 0 {
-            if limitCPU == 0 {
+            if !limitCPU {
                 goCPU = true;
             }
             if goCPU {
