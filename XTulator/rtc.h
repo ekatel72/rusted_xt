@@ -4,12 +4,8 @@
 #include <stdint.h>
 #include "cpu/cpu.h"
 
-// uint8_t rtc_read(void* dummy, uint16_t addr);
-// void rtc_write(void* dummy, uint16_t addr, uint8_t value);
-// void rtc_init();
-
-extern uint8_t rtc_read(void* dummy, uint16_t addr);
-extern void rtc_write(void* dummy, uint16_t addr, uint8_t value);
-extern void rtc_init();
+uint8_t rtc_read(void* dummy, uint16_t addr);
+void rtc_write(void* dummy, uint16_t addr, uint8_t value);
+void rtc_init();
 
 #endif

@@ -19,14 +19,9 @@ typedef struct {
 	uint8_t right;
 } MOUSE_t;
 
-// void mouse_togglereset(void* dummy, uint8_t value);
-// void mouse_action(uint8_t action, uint8_t state, int32_t xrel, int32_t yrel);
-// void mouse_rxpoll(void* dummy);
-// void mouse_init(UART_t* uart);
-
-extern void mouse_togglereset(void* dummy, uint8_t value);
-extern void mouse_action(uint8_t action, uint8_t state, int32_t xrel, int32_t yrel);
-extern void mouse_rxpoll(void* dummy);
-extern void mouse_init(UART_t* uart);
+void mouse_togglereset(void* dummy, uint8_t value);
+void mouse_action(uint8_t action, uint8_t state, int32_t xrel, int32_t yrel);
+void mouse_rxpoll(void* dummy);
+void mouse_init(UART_t* uart);
 
 #endif

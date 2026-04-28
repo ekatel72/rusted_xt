@@ -13,20 +13,12 @@
 #define SDLCONSOLE_EVENT_DEBUG_1	3
 #define SDLCONSOLE_EVENT_DEBUG_2	4
 
-// int sdlconsole_init(char *title);
-// void sdlconsole_blit(uint32_t* pixels, int w, int h, int stride);
-// int sdlconsole_loop();
-// uint8_t sdlconsole_getScancode();
-// uint8_t sdlconsole_translateScancode(SDL_Keycode keyval);
-// int sdlconsole_setWindow(int w, int h);
-// void sdlconsole_setTitle(char* title);
-
-extern int sdlconsole_init(char *title);
-extern void sdlconsole_blit(uint32_t* pixels, int w, int h, int stride);
-extern int sdlconsole_loop();
-extern uint8_t sdlconsole_getScancode();
-extern uint8_t sdlconsole_translateScancode(SDL_Keycode keyval);
-extern int sdlconsole_setWindow(int w, int h);
-extern void sdlconsole_setTitle(char* title);
+int sdlconsole_init(char *title);
+void sdlconsole_blit(uint32_t* pixels, int w, int h, int stride);
+int sdlconsole_loop();
+uint8_t sdlconsole_getScancode();
+uint8_t sdlconsole_translateScancode(SDL_Keycode keyval);
+int sdlconsole_setWindow(int w, int h);
+void sdlconsole_setTitle(char* title);
 
 #endif

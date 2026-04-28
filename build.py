@@ -20,26 +20,26 @@ libs = ['-lm', '-lpthread']
 res = check_output(["sdl2-config", "--libs"], encoding='UTF-8')
 libs.extend(res.split())
 
-RUSTC='cargo'
-RUST_LIB_NAME='rusted_xt'
-RUST_FLAGS=['build', '--release']
+# RUSTC='cargo'
+# RUST_LIB_NAME='rusted_xt'
+# RUST_FLAGS=['build', '--release']
 # RUST_FLAGS=['rustc', '--release',
 # '--target', 'aarch64-unknown-linux-gnu',
 # '-Z', 'build-std=core,alloc',
 # '--', '-C', 'panic=abort',
 # '--crate-type', 'staticlib',
 # ]
-RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/release/deps/*.rlib'
+# RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/release/deps/*.rlib'
 # RUST_OBJS_PTN='target/aarch64-unknown-linux-gnu/debug/deps/*.rlib'
-rust_objects=[]
+# rust_objects=[]
 
 def build():
     for cpath, opath in zip(C_SOURCES, C_OBJECTS):
         call([CC, *cflags, '-c', cpath, '-o', opath])
-    call([RUSTC, *RUST_FLAGS])
-    rust_objects = list(Path('.').glob(RUST_OBJS_PTN))
-    rust_obj=[p for p in rust_objects if RUST_LIB_NAME in p.name][0]
-    objects = C_OBJECTS + [rust_obj]
+    # call([RUSTC, *RUST_FLAGS])
+    # rust_objects = list(Path('.').glob(RUST_OBJS_PTN))
+    # rust_obj=[p for p in rust_objects if RUST_LIB_NAME in p.name][0]
+    objects = C_OBJECTS# + [rust_obj]
 
     call([CC, *cflags, '-o', f'{BINDIR}/{TARGET}', *objects, *libs])
 

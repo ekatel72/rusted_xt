@@ -6,27 +6,17 @@
 
 extern const uint8_t cga_palette[16][3];
 
-// int cga_init();
-// void cga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
-// void cga_writeport(void* dummy, uint16_t port, uint8_t value);
-// uint8_t cga_readport(void* dummy, uint16_t port);
-// void cga_blinkCallback(void* dummy);
-// void cga_scanlineCallback(void* dummy);
-// void* cga_renderThread(void* cpu);
-// void cga_writememory(void* dummy, uint32_t addr, uint8_t value);
-// uint8_t cga_readmemory(void* dummy, uint32_t addr);
-// void cga_drawCallback(void* dummy);
+int cga_init();
+void cga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
+void cga_writeport(void* dummy, uint16_t port, uint8_t value);
+uint8_t cga_readport(void* dummy, uint16_t port);
+void cga_blinkCallback(void* dummy);
+void cga_scanlineCallback(void* dummy);
+void* cga_renderThread(void* cpu);
+void cga_writememory(void* dummy, uint32_t addr, uint8_t value);
+uint8_t cga_readmemory(void* dummy, uint32_t addr);
+void cga_drawCallback(void* dummy);
 
-extern int cga_init();
-extern void cga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
-extern void cga_writeport(void* dummy, uint16_t port, uint8_t value);
-extern uint8_t cga_readport(void* dummy, uint16_t port);
-extern void cga_blinkCallback(void* dummy);
-extern void cga_scanlineCallback(void* dummy);
-extern void* cga_renderThread(void* cpu);
-extern void cga_writememory(void* dummy, uint32_t addr, uint8_t value);
-extern uint8_t cga_readmemory(void* dummy, uint32_t addr);
-extern void cga_drawCallback(void* dummy);
 //#define cga_color(c) ((uint32_t)cga_palette[c][0] | ((uint32_t)cga_palette[c][1]<<8) | ((uint32_t)cga_palette[c][2]<<16))
 #define cga_color(c) ((uint32_t)cga_palette[c][2] | ((uint32_t)cga_palette[c][1]<<8) | ((uint32_t)cga_palette[c][0]<<16))
 

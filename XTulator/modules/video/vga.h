@@ -14,36 +14,22 @@ typedef struct {
 // extern uint8_t vga_palette[256][3];
 extern volatile double vga_lockFPS;
 
-// int vga_init();
-// void vga_updateScanlineTiming();
-// void vga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
-// void vga_writeport(void* dummy, uint16_t port, uint8_t value);
-// uint8_t vga_readport(void* dummy, uint16_t port);
-// void vga_blinkCallback(void* dummy);
-// void vga_hblankCallback(void* dummy);
-// void vga_hblankEndCallback(void* dummy);
-// void vga_drawCallback(void* dummy);
-// void* vga_renderThread(void* cpu);
-// void vga_writememory(void* dummy, uint32_t addr, uint8_t value);
-// uint8_t vga_readmemory(void* dummy, uint32_t addr);
-// void vga_dumpregs();
+int vga_init();
+void vga_updateScanlineTiming();
+void vga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
+void vga_writeport(void* dummy, uint16_t port, uint8_t value);
+uint8_t vga_readport(void* dummy, uint16_t port);
+void vga_blinkCallback(void* dummy);
+void vga_hblankCallback(void* dummy);
+void vga_hblankEndCallback(void* dummy);
+void vga_drawCallback(void* dummy);
+void* vga_renderThread(void* cpu);
+void vga_writememory(void* dummy, uint32_t addr, uint8_t value);
+uint8_t vga_readmemory(void* dummy, uint32_t addr);
+void vga_dumpregs();
 
-extern int vga_init();
-extern void vga_updateScanlineTiming();
-extern void vga_update(uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
-extern void vga_writeport(void* dummy, uint16_t port, uint8_t value);
-extern uint8_t vga_readport(void* dummy, uint16_t port);
-extern void vga_blinkCallback(void* dummy);
-extern void vga_hblankCallback(void* dummy);
-extern void vga_hblankEndCallback(void* dummy);
-extern void vga_drawCallback(void* dummy);
-extern void* vga_renderThread(void* cpu);
-extern void vga_writememory(void* dummy, uint32_t addr, uint8_t value);
-extern uint8_t vga_readmemory(void* dummy, uint32_t addr);
-extern void vga_dumpregs();
-
-// #define vga_color(c) ((uint32_t)vga_palette[c][2] | ((uint32_t)vga_palette[c][1]<<8) | ((uint32_t)vga_palette[c][0]<<16))
-// #define vga_dorotate(v) ((uint8_t)((v >> vga_rotate) | (v << (8 - vga_rotate))))
+#define vga_color(c) ((uint32_t)vga_palette[c][2] | ((uint32_t)vga_palette[c][1]<<8) | ((uint32_t)vga_palette[c][0]<<16))
+#define vga_dorotate(v) ((uint8_t)((v >> vga_rotate) | (v << (8 - vga_rotate))))
 
 #define VGA_DAC_MODE_READ	0x00
 #define VGA_DAC_MODE_WRITE	0x03

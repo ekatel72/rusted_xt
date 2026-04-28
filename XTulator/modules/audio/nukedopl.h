@@ -148,27 +148,16 @@ struct _opl3_chip {
     Bit8u data4;
 };
 
-// void OPL3_Generate(opl3_chip* chip, Bit16s* buf);
-// void OPL3_GenerateResampled(opl3_chip* chip, Bit16s* buf);
-// void OPL3_Reset(opl3_chip* chip, Bit32u samplerate);
-// void OPL3_WriteReg(opl3_chip* chip, Bit16u reg, Bit8u v);
-// void OPL3_WriteRegBuffered(opl3_chip* chip, Bit16u reg, Bit8u v);
-// void OPL3_GenerateStream(opl3_chip* chip, Bit16s* sndptr, Bit32u numsamples);
-
-extern void OPL3_Generate(opl3_chip* chip, Bit16s* buf, Bit32u len);
-extern void OPL3_GenerateResampled(opl3_chip* chip, Bit16s* buf, Bit32u len);
-extern void OPL3_Reset(opl3_chip* chip, Bit32u samplerate);
-extern void OPL3_WriteReg(opl3_chip* chip, Bit16u reg, Bit8u v);
-extern void OPL3_WriteRegBuffered(opl3_chip* chip, Bit16u reg, Bit8u v);
-extern void OPL3_GenerateStream(opl3_chip* chip, Bit16s* sndptr, Bit32u len, Bit32u numsamples);
+void OPL3_Generate(opl3_chip* chip, Bit16s* buf);
+void OPL3_GenerateResampled(opl3_chip* chip, Bit16s* buf);
+void OPL3_Reset(opl3_chip* chip, Bit32u samplerate);
+void OPL3_WriteReg(opl3_chip* chip, Bit16u reg, Bit8u v);
+void OPL3_WriteRegBuffered(opl3_chip* chip, Bit16u reg, Bit8u v);
+void OPL3_GenerateStream(opl3_chip* chip, Bit16s* sndptr, Bit32u numsamples);
 
 //added for interfacing with XTulator
-// int16_t OPL3_getSample(opl3_chip* chip);
-// void OPL3_write(opl3_chip* chip, uint32_t portnum, uint8_t value);
-// void OPL3_init(opl3_chip* chip);
-
-extern int16_t OPL3_getSample(opl3_chip* chip);
-extern void OPL3_write(opl3_chip* chip, uint32_t portnum, uint8_t value);
-extern void OPL3_init(opl3_chip* chip);
+int16_t OPL3_getSample(opl3_chip* chip);
+void OPL3_write(opl3_chip* chip, uint32_t portnum, uint8_t value);
+void OPL3_init(opl3_chip* chip);
 
 #endif

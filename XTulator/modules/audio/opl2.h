@@ -40,16 +40,10 @@ typedef struct {
 	} oper[22];
 } OPL2_t;
 
-// void opl2_write(OPL2_t* opl2, uint16_t portnum, uint8_t value);
-// uint8_t opl2_read(OPL2_t* opl2, uint16_t portnum);
-// int16_t opl2_generateSample(OPL2_t* opl2);
-// void opl2_tickOperator(OPL2CB_t* opl2cb);
-// void opl2_init(OPL2_t* opl2);
-
-extern void opl2_write(OPL2_t* opl2, uint16_t portnum, uint8_t value);
-extern uint8_t opl2_read(OPL2_t* opl2, uint16_t portnum);
-extern int16_t opl2_generateSample(OPL2_t* opl2);
-extern void opl2_tickOperator(OPL2CB_t* opl2cb);
-extern void opl2_init(OPL2_t* opl2);
+void opl2_write(OPL2_t* opl2, uint16_t portnum, uint8_t value);
+uint8_t opl2_read(OPL2_t* opl2, uint16_t portnum);
+int16_t opl2_generateSample(OPL2_t* opl2);
+void opl2_tickOperator(OPL2CB_t* opl2cb);
+void opl2_init(OPL2_t* opl2);
 
 #endif
