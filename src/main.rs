@@ -93,9 +93,9 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
 fn main() {
     unsafe {
         let mut machine = MACHINE_t::new();
-        let mut ttl = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION,);
+        let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
 
-        println!("{} (c)2020 Mike Chambers\n", ttl);
+        println!("{} (c)2020 Mike Chambers\n", &title);
         println!("[A portable, open source 80186 PC emulator]\n\n");
 
         ports_init();
@@ -106,7 +106,7 @@ fn main() {
         let args = crate::args::Args::parse();
         apply_args(&args, &mut machine);
 
-        if let Err(_) = machine.console.set(SdlConsole::build(ttl.as_mut_ptr())) {
+        if let Err(_) = machine.console.set(SdlConsole::build(title)) {
             panic!("SdlCosole::build failed");
         }
         if sdlaudio_init(&mut machine) != 0 {

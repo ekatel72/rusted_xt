@@ -10,8 +10,8 @@ use crate::modules::input::sdlkeys::{
 };
 use crate::modules::video::sdlevent::*;
 use crate::timing::{
-    TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
-    timing_updateIntervalFreq,
+    TIMING_DISABLED, timing_addTimer, timing_getCur, timing_getFreq, timing_timerDisable,
+    timing_timerEnable, timing_updateIntervalFreq,
 };
 use crate::types::{MOUSE_NEITHER, MOUSE_UNPRESSED, SDL_Keycode};
 
@@ -74,7 +74,6 @@ unsafe extern "C" {
         w: c_int,
         h: c_int,
     ) -> *mut SDL_Texture;
-    pub fn sprintf(__s: *mut c_char, __format: *const c_char, ...) -> c_int;
     pub fn SDL_SetWindowTitle(window: *mut SDL_Window, title: *const c_char);
 
     pub fn SDL_PollEvent(event: *mut SDL_Event) -> c_int;
@@ -93,8 +92,6 @@ unsafe extern "C" {
     ) -> c_int;
     pub fn SDL_RenderPresent(renderer: *mut SDL_Renderer);
     pub fn SDL_SetRelativeMouseMode(enabled: SDL_bool) -> c_int;
-    pub fn timing_getCur() -> c_ulong;
-    pub fn timing_getFreq() -> c_ulong;
 }
 
 const WIN_WIDTH: i32 = 640;
@@ -126,7 +123,7 @@ pub struct SDL_Texture {
     _unused: [u8; 0],
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 pub struct SdlConsole {
     pub window: *mut SDL_Window,
     pub renderer: *mut SDL_Renderer,
@@ -140,19 +137,19 @@ pub struct SdlConsole {
     pub alt: u8,
     pub curw: i32,
     pub curh: i32,
-    pub title: *mut c_uchar,
+    pub title: String,
     pub lasttime: u64,
 }
 
 impl SdlConsole {
-    pub fn build(title: *mut c_char) -> Arc<Mutex<SdlConsole>> {
+    pub fn build(title: String) -> Arc<Mutex<SdlConsole>> {
         unsafe {
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 panic!("SDL_Init failed");
             };
 
             let window = SDL_CreateWindow(
-                title,
+                title.as_ptr(),
                 SDL_WINDOWPOS_UNDEFINED as c_int,
                 SDL_WINDOWPOS_UNDEFINED as c_int,
                 WIN_WIDTH,
@@ -286,11 +283,10 @@ impl SdlConsole {
                         }
                     }
                     curavg /= max(1, avgcount);
-                    let mut tmp: [c_char; 64] = ['\0' as c_char; 64];
 
                     let v = ((timing_getFreq() * 10) / max(1, curavg)) / 10;
-                    sprintf(tmp.as_mut_ptr(), "%.2f FPS".as_ptr(), v);
-                    self.set_title(tmp.as_mut_ptr());
+                    let s = format!("{:.2} FPS", v);
+                    self.set_title(&s);
                 }
             }
             self.lasttime = curtime;
@@ -419,11 +415,10 @@ impl SdlConsole {
         }
     }
 
-    fn set_title(&mut self, title: *mut c_char) {
+    fn set_title(&mut self, title: &String) {
         unsafe {
-            let mut tmp: [c_char; 1024] = ['\0' as c_char; 1024];
-            sprintf(tmp.as_mut_ptr(), "%s - %s".as_ptr(), self.title, title);
-            SDL_SetWindowTitle(self.window, tmp.as_mut_ptr());
+            let s = format!("{} - {}", self.title, title);
+            SDL_SetWindowTitle(self.window, s.as_ptr());
         }
     }
 }
