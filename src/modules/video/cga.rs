@@ -7,13 +7,12 @@ use crate::modules::video::sdlconsole::SdlConsole;
 use crate::ports::ports_cbRegister;
 use crate::running;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{ReadB, WriteB, malloc};
+use crate::types::{ReadB, WriteB};
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::min;
-use core::ffi::{CStr, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
+use core::ffi::{CStr, c_int, c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;
-use core::slice::from_raw_parts_mut;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
@@ -40,7 +39,7 @@ pub const CGA_MODE_TEXT_80X25: c_uint = 1;
 pub const CGA_MODE_GRAPHICS_LO: c_uint = 2;
 pub const CGA_MODE_GRAPHICS_HI: c_uint = 3;
 
-const CGA_VRAM_SIZE: c_uint = 16384;
+const CGA_VRAM_SIZE: usize = 16384;
 const HEIGHT_2: c_uint = 400;
 const WIDTH: c_uint = 640;
 
@@ -82,7 +81,7 @@ static mut cga_indexreg: c_uchar = 0;
 static mut cga_datareg: [c_uchar; 256] = [0; 256];
 static mut cga_regs: [c_uchar; 16] = [0; 16];
 static mut cga_cursor_blink_state: c_uchar = 0;
-static mut cga_RAM: *mut c_uchar = null_mut();
+static mut cga_RAM: [c_uchar; CGA_VRAM_SIZE] = [0; CGA_VRAM_SIZE];
 static mut cga_doDraw: bool = true;
 static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 
@@ -144,11 +143,6 @@ pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
             See cga_scanlineCallback function for more details.
         */
 
-        cga_RAM = malloc(CGA_VRAM_SIZE as c_ulong) as *mut c_uchar;
-        if cga_RAM == null_mut() {
-            return false;
-        }
-
         thread::spawn(renderer());
 
         ports_cbRegister(
@@ -179,7 +173,6 @@ pub unsafe extern "C" fn cga_update(
     end_y: c_uint,
 ) {
     unsafe {
-        let ram = from_raw_parts_mut(cga_RAM, CGA_VRAM_SIZE as usize);
         let (mode, colorset, intensity, blinkenable): (c_uchar, c_uchar, c_uchar, c_uchar) =
             if (cga_regs[0x8] & 0x02) != 0 {
                 //graphics modes
@@ -218,10 +211,16 @@ pub unsafe extern "C" fn cga_update(
                     let scy = scy as usize;
                     for scx in start_x..=end_x {
                         let x = scx / 8;
-                        let addr = min(CGA_VRAM_SIZE - 1, startaddr as c_uint + ((y * 80) + x) * 2);
-                        let cc = ram[addr as usize];
-                        let addr = min(CGA_VRAM_SIZE - 2, startaddr as c_uint + ((y * 80) + x) * 2);
-                        let mut attr = ram[addr as usize + 1];
+                        let addr = min(
+                            CGA_VRAM_SIZE - 1,
+                            startaddr as usize + ((y as usize * 80) + x as usize) * 2,
+                        );
+                        let cc = cga_RAM[addr as usize];
+                        let addr = min(
+                            CGA_VRAM_SIZE - 2,
+                            startaddr as usize + ((y as usize * 80) + x as usize) * 2,
+                        );
+                        let mut attr = cga_RAM[addr as usize + 1];
                         let blink = attr >> 7;
                         if blinkenable != 0 {
                             //enabling text mode blink attribute limits background color selection
@@ -267,10 +266,16 @@ pub unsafe extern "C" fn cga_update(
                     let y = scy / 16;
                     for scx in (start_x..=end_x).step_by(2) {
                         let x = scx / 16;
-                        let addr = min(CGA_VRAM_SIZE - 1, startaddr + ((y * 40) + x) * 2);
-                        let cc = ram[addr as usize];
-                        let addr = min(CGA_VRAM_SIZE - 2, startaddr + ((y * 40) + x) * 2);
-                        let mut attr = ram[addr as usize + 1];
+                        let addr = min(
+                            CGA_VRAM_SIZE - 1,
+                            startaddr as usize + ((y as usize * 40) + x as usize) * 2,
+                        );
+                        let cc = cga_RAM[addr];
+                        let addr = min(
+                            CGA_VRAM_SIZE - 2,
+                            startaddr as usize + ((y as usize * 40) + x as usize) * 2,
+                        );
+                        let mut attr = cga_RAM[addr + 1];
                         let blink = attr >> 7;
                         if blinkenable != 0 {
                             //enabling text mode blink attribute limits background color selection
@@ -325,10 +330,10 @@ pub unsafe extern "C" fn cga_update(
                         let scx = scx as usize;
                         let x = scx >> 1;
                         let addr: usize = min(
-                            (CGA_VRAM_SIZE - 1) as usize,
+                            CGA_VRAM_SIZE - 1,
                             if isodd != 0 { 0x2000 } else { 0x0000 } + (y * 80) + (x >> 2),
                         );
-                        let mut cc = ram[addr];
+                        let mut cc = cga_RAM[addr];
                         let it_idx = min(cga_gfxpal.len() - 1, intensity as usize);
                         let cs_idx = min(cga_gfxpal[it_idx].len() - 1, colorset as usize);
                         let cc_idx = (cc >> ((3 - (x & 3)) << 1)) & 3;
@@ -372,10 +377,10 @@ pub unsafe extern "C" fn cga_update(
                         let scx = scx as usize;
                         let x = scx;
                         let addr = min(
-                            (CGA_VRAM_SIZE - 1) as usize,
+                            CGA_VRAM_SIZE - 1,
                             if isodd != 0 { 0x2000 } else { 0x0000 } + (y * 80) + (x >> 3),
                         );
-                        let mut cc = ram[addr];
+                        let mut cc = cga_RAM[addr];
                         cc = ((cc >> (7 - (x & 7))) & 1) * 15;
                         let scx = scx as usize;
                         let scy = scy as usize;
@@ -430,7 +435,7 @@ pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: c_uint) -> c_uchar {
                 return cga_indexreg;
             }
             0x3D5 => {
-                return cga_datareg[min(CGA_VRAM_SIZE - 1, cga_indexreg as c_uint) as usize];
+                return cga_datareg[min(CGA_VRAM_SIZE - 1, cga_indexreg as usize)];
             }
             0x3DA => {
                 return cga_regs[0xA]; //rand() & 0xF;
@@ -489,9 +494,8 @@ fn renderer() -> impl FnMut() {
 pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: c_uint, value: c_uchar) {
     unsafe {
         let addr = addr - 0xB8000;
-        if addr < CGA_VRAM_SIZE {
-            let arr: &mut [c_uchar] = from_raw_parts_mut(cga_RAM, CGA_VRAM_SIZE as usize);
-            arr[addr as usize] = value;
+        if addr < CGA_VRAM_SIZE as u32 {
+            cga_RAM[addr as usize] = value;
         }
     }
 }
@@ -499,11 +503,10 @@ pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: c_uint, value: c_
 pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: c_uint) -> c_uchar {
     unsafe {
         let addr = addr - 0xB8000;
-        let arr: &mut [c_uchar] = from_raw_parts_mut(cga_RAM, CGA_VRAM_SIZE as usize);
-        if addr >= CGA_VRAM_SIZE {
+        if addr >= CGA_VRAM_SIZE as u32 {
             0xFF
         } else {
-            arr[addr as usize]
+            cga_RAM[addr as usize]
         }
     }
 }

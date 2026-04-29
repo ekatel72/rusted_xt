@@ -10,7 +10,7 @@ use crate::timing::{
     TIMING_ENABLED, timing_addTimer, timing_getFreq, timing_timerDisable, timing_timerEnable,
     timing_updateInterval, timing_updateIntervalFreq,
 };
-use crate::types::{ReadB, WriteB, free, malloc};
+use crate::types::{ReadB, WriteB};
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
@@ -93,7 +93,7 @@ static mut vga_scandbl: c_uchar = 0;
 // static mut vga_hdbl: c_uchar = 0;
 // static mut vga_bpp: c_uchar = 0;
 static mut vga_latch: [c_uchar; 4] = [0; 4];
-static mut vga_RAM: [*mut c_uchar; 4] = [null_mut(); 4]; //4 planes
+static mut vga_RAM: [[c_uchar; 65536]; 4] = [[0; 65536]; 4]; //4 planes
 
 static mut vga_hblankstart: c_ulong = 0;
 static mut vga_hblankend: c_ulong = 0;
@@ -280,27 +280,6 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
         ); //same here
         vga_curScanline = 0;
 
-        let mut i: c_int = 0;
-        while i < 4 {
-            //4 planes of 64 KB (It's actually 64K addresses on a 32-bit data bus on real VGA hardware)
-            vga_RAM[i as usize] = malloc(65536) as *mut c_uchar;
-            if vga_RAM[i as usize].is_null() {
-                break;
-            }
-            i += 1;
-        }
-
-        if i < 4 {
-            //If there was an allocation error
-            i -= 1;
-            while i >= 0 {
-                //step back through any successfully allocated chunks
-                free(vga_RAM[i as usize] as *mut c_void); //and free them
-                i -= 1;
-            }
-            return false;
-        }
-
         thread::spawn(renderer());
 
         ports_cbRegister(
@@ -405,11 +384,11 @@ fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c
             for scx in start_x..=end_x {
                 let x = scx / divx;
                 let addr = startaddr + (y * hchars) + x;
-                let cc = *vga_RAM[0].offset(addr as isize);
-                let attr = *vga_RAM[1].offset(addr as isize);
+                let cc = vga_RAM[0][addr as usize];
+                let attr = vga_RAM[1][addr as usize];
                 let blink = (attr & 0x80) != 0;
-                let mut fontdata = *vga_RAM[2]
-                    .offset(fontbase as isize + (cc as isize * 32) + (scy % maxscan) as isize);
+                let mut fontdata =
+                    vga_RAM[2][fontbase as usize + (cc as usize * 32) + (scy % maxscan) as usize];
                 let dots = max(1, vga_dots);
                 let mut charcolumn: c_uint = (scx >> (if vga_dbl != 0 { 1 } else { 0 })) % dots;
                 if dup9 != 0 && (charcolumn == 0) && (cc >= 0xC0) && (cc <= 0xDF) {
@@ -513,7 +492,7 @@ pub unsafe extern "C" fn vga_update(
                         let mut addr = ((y * xstride) + x) & 0xFFFF;
                         let plane = (addr & 3) as usize;
                         addr = (addr >> 2) + startaddr;
-                        let cc = *vga_RAM[plane].offset((addr & 0xFFFF) as isize);
+                        let cc = vga_RAM[plane][(addr & 0xFFFF) as usize];
                         let color32 = vga_color(cc as c_uint);
                         for yadd in 0..yscanpixels {
                             for xadd in 0..xscanpixels {
@@ -535,11 +514,11 @@ pub unsafe extern "C" fn vga_update(
                         let mut addr = ((y * xstride) + (x / 8)) & 0xFFFF;
                         addr = addr + startaddr;
                         let shift = 7 - (x & 7);
-                        let cnt = (addr & 0xFFFF) as isize;
-                        let mut cc = (*vga_RAM[0].offset(cnt) >> shift) & 1;
-                        cc |= ((*vga_RAM[1].offset(cnt) >> shift) & 1) << 1;
-                        cc |= ((*vga_RAM[2].offset(cnt) >> shift) & 1) << 2;
-                        cc |= ((*vga_RAM[3].offset(cnt) >> shift) & 1) << 3;
+                        let cnt = (addr & 0xFFFF) as usize;
+                        let mut cc = (vga_RAM[0][cnt] >> shift) & 1;
+                        cc |= ((vga_RAM[1][cnt] >> shift) & 1) << 1;
+                        cc |= ((vga_RAM[2][cnt] >> shift) & 1) << 2;
+                        cc |= ((vga_RAM[3][cnt] >> shift) & 1) << 3;
                         //determine index into actual DAC palette
                         let mut color32: c_uint =
                             vga_attrd[cc as usize] as c_uint | (vga_attrd[0x14] as c_uint) << 4;
@@ -571,9 +550,7 @@ pub unsafe extern "C" fn vga_update(
                             ((8192 * isodd) + (y * xstride) + (x / pixelsperbyte)) & 0xFFFF;
                         addr = addr + startaddr;
                         let shift = (3 - (x & 3)) << 1;
-                        let cc = (*vga_RAM[(addr & 1) as usize].offset((addr >> 1) as isize)
-                            >> shift)
-                            & 3;
+                        let cc = (vga_RAM[(addr & 1) as usize][(addr >> 1) as usize] >> shift) & 3;
                         //determine index into actual DAC palette
                         let mut color32 =
                             vga_attrd[cc as usize] as c_uint | (vga_attrd[0x14] << 4) as c_uint;
@@ -605,7 +582,7 @@ pub unsafe extern "C" fn vga_update(
                             ((8192 * isodd) + (y * xstride) + (x / pixelsperbyte)) & 0xFFFF;
                         addr = addr + startaddr;
                         let shift = 7 - (x & 7);
-                        let cc = (*vga_RAM[0].offset(addr as isize) >> shift) & 1;
+                        let cc = (vga_RAM[0][addr as usize] >> shift) & 1;
                         let color32: c_uint = if cc != 0 { 0xFFFFFFFF } else { 0x00000000 };
                         for yadd in 0..yscanpixels {
                             for xadd in 0..xscanpixels {
@@ -892,13 +869,13 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: c_uint, value
 
         if (vga_gfxd[0x05] & 0x10) != 0 {
             //host odd/even mode (text)
-            (*vga_RAM[(addr & 1) as usize].offset((addr >> 1) as isize)) = value;
+            vga_RAM[(addr & 1) as usize][(addr >> 1) as usize] = value;
             return;
         }
 
         if (vga_seqd[0x04] & 0x08) != 0 {
             //chain-4
-            (*vga_RAM[(addr & 3) as usize].offset((addr >> 2) as isize)) = value;
+            vga_RAM[(addr & 3) as usize][(addr >> 2) as usize] = value;
             return;
         }
 
@@ -922,15 +899,14 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: c_uint, value
                         let temp = vga_dologic(temp, vga_latch[plane as usize]);
                         let temp = (temp & vga_gfxd[0x08])
                             | (vga_latch[plane as usize] & (!vga_gfxd[0x08]));
-                        (*vga_RAM[plane as usize].offset(addr as isize)) = temp;
+                        vga_RAM[plane as usize][addr as usize] = temp;
                     }
                 }
             }
             1 => {
                 for plane in 0..4 {
                     if (vga_enableplane & (1 << plane)) != 0 {
-                        (*vga_RAM[plane as usize].offset(addr as isize)) =
-                            vga_latch[plane as usize];
+                        vga_RAM[plane as usize][addr as usize] = vga_latch[plane as usize];
                     }
                 }
             }
@@ -945,7 +921,7 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: c_uint, value
                         let temp = vga_dologic(temp, vga_latch[plane as usize]);
                         let temp = (temp & vga_gfxd[0x08])
                             | (vga_latch[plane as usize] & (!vga_gfxd[0x08]));
-                        (*vga_RAM[plane as usize].offset(addr as isize)) = temp;
+                        vga_RAM[plane as usize][addr as usize] = temp;
                     }
                 }
             }
@@ -959,7 +935,7 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: c_uint, value
                         };
                         let temp =
                             (vga_dorotate(value) & vga_gfxd[0x08]) | (temp & (!vga_gfxd[0x08])); //bit mask logic
-                        (*vga_RAM[plane as usize].offset(addr as isize)) = temp;
+                        vga_RAM[plane as usize][addr as usize] = temp;
                     }
                 }
             }
@@ -976,31 +952,29 @@ pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: c_uint) -> c_u
 
         if (vga_gfxd[0x05] & 0x10) != 0 {
             //host odd/even mode (text)
-            return *vga_RAM[(addr & 1) as usize].offset((addr >> 1) as isize);
+            return vga_RAM[(addr & 1) as usize][(addr >> 1) as usize];
         }
 
         if (vga_seqd[0x04] & 0x08) != 0 {
             //chain-4
-            return *vga_RAM[(addr & 3) as usize].offset((addr >> 2) as isize);
+            return vga_RAM[(addr & 3) as usize][(addr >> 2) as usize];
         }
 
-        vga_latch[0] = *vga_RAM[0].offset(addr as isize);
-        vga_latch[1] = *vga_RAM[1].offset(addr as isize);
-        vga_latch[2] = *vga_RAM[2].offset(addr as isize);
-        vga_latch[3] = *vga_RAM[3].offset(addr as isize);
+        vga_latch[0] = vga_RAM[0][addr as usize];
+        vga_latch[1] = vga_RAM[1][addr as usize];
+        vga_latch[2] = vga_RAM[2][addr as usize];
+        vga_latch[3] = vga_RAM[3][addr as usize];
 
         if vga_rmode == 0 {
             if (vga_readmap as usize) < vga_RAM.len() {
-                return *vga_RAM[vga_readmap as usize].offset(addr as isize);
+                return vga_RAM[vga_readmap as usize][addr as usize];
             }
         }
         let mut ret: c_uchar = 0;
         for plane in 0..4 {
             if (vga_gfxd[0x07] & (1 << plane)) != 0 {
                 //color don't care bit check
-                if (*vga_RAM[plane as usize].offset(addr as isize) & 0x0F)
-                    == (vga_gfxd[0x02] & 0x0F)
-                {
+                if (vga_RAM[plane as usize][addr as usize] & 0x0F) == (vga_gfxd[0x02] & 0x0F) {
                     //compare RAM value with color compare register
                     ret |= 1 << plane; //set bit if true
                 }
