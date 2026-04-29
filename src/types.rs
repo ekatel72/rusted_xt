@@ -271,7 +271,6 @@ unsafe extern "C" {
     pub fn localtime(__timer: *const time_t) -> *mut tm;
     pub fn time(__timer: *mut time_t) -> time_t;
     pub fn gettimeofday(__tv: *mut timeval, __tz: *mut c_void) -> c_int;
-    pub fn realloc(__ptr: *mut c_void, __size: c_ulong) -> *mut c_void;
     pub fn printf(__format: *const c_char, ...) -> c_int;
     pub fn strcasecmp(__s1: *const c_char, __s2: *const c_char) -> c_int;
     pub fn atof(__nptr: *const c_char) -> c_double;
