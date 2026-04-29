@@ -21,13 +21,12 @@ use crate::modules::{
 };
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType, cpu_reset, malloc, printf};
+use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType, cpu_reset};
 use crate::utility::utility_loadFile;
 
-use core::ffi::{c_double, c_int, c_uchar, c_ulong, c_void};
+use core::ffi::{c_double, c_int, c_ulong, c_void};
 use core::mem::transmute;
 use core::ptr::null_mut;
-use std::ffi::CStr;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_int {
@@ -147,12 +146,10 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
         let id = id.to_string();
 
         for (i, md) in machine_defs.iter().enumerate() {
-            if md.id.is_null() {
+            if md.id.is_empty() {
                 return -1;
             }
-            let md_id = CStr::from_ptr(md.id);
-            let md_id = md_id.to_str().unwrap();
-            if md_id == id {
+            if md.id == id {
                 arr = Some(machine_mem.get(i).unwrap());
                 def = Some(md);
                 ret = i as c_int;
@@ -166,26 +163,17 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
             if mem.memtype == MACHINE_MEM_ENDLIST {
                 break;
             }
-            let temp = malloc(mem.size as c_ulong);
-            if temp.is_null()
-                && (mem.required == MACHINE_ROM_REQUIRED || mem.required == MACHINE_ROM_ISNOTROM)
-            {
-                return -1;
-            }
+            let mut temp: Vec<u8> = vec![0; mem.size as usize];
             if mem.memtype == MACHINE_MEM_RAM {
-                memory_mapRegister(
-                    mem.start,
-                    mem.size,
-                    temp as *mut c_uchar,
-                    temp as *mut c_uchar,
-                );
+                memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), temp.as_mut_ptr());
             } else if mem.memtype == MACHINE_MEM_ROM {
-                let ret = utility_loadFile(temp as *mut c_uchar, mem.size as usize, mem.filename);
+                let ret = utility_loadFile(temp.as_mut_ptr(), mem.size as usize, mem.filename);
                 if (mem.required == MACHINE_ROM_REQUIRED) && ret != 0 {
                     return -1;
                 }
-                memory_mapRegister(mem.start, mem.size, temp as *mut c_uchar, null_mut());
+                memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
             }
+            (*machine).memory.push(temp);
         }
 
         (*machine).hwflags |= def.hwflags;
@@ -211,19 +199,11 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn machine_list() {
     unsafe {
-        printf(
-            c"Valid ".as_ptr() as *mut c_uchar,
-            STR_TITLE,
-            c" machines:\n".as_ptr() as *mut c_uchar,
-        );
+        println!("Valid {} machines:", STR_TITLE);
 
         for mach in machine_defs {
-            if !mach.id.is_null() {
-                printf(
-                    c"%s: \"%s\"\r\n".as_ptr() as *mut c_uchar,
-                    mach.id,
-                    mach.description,
-                );
+            if !mach.id.is_empty() {
+                println!("{}: \"{}\"", mach.id, mach.description);
             }
         }
     }

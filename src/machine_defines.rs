@@ -7,6 +7,7 @@ use crate::chipset::{
     i8237::I8237_t, i8253::I8253_t, i8255::I8255_t, i8259::I8259_t, uart::UART_t,
 };
 use crate::machine::machine_init_generic_xt;
+use crate::memory::MEMORY_RANGE;
 use crate::modules::audio::{
     blaster::BLASTER_t, nukedopl::opl3_chip, opl2::OPL2_t, pcspeaker::PCSPEAKER_t,
 };
@@ -71,6 +72,7 @@ pub struct MACHINE_t {
     pub speed: f64,
     pub videocard: Option<VideoType>,
     pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
+    pub memory: Vec<Vec<u8>>,
 }
 impl MACHINE_t {
     pub fn new() -> MACHINE_t {
@@ -96,6 +98,7 @@ impl MACHINE_t {
                 speed: 0.0,
                 videocard: None,
                 console: OnceLock::new(),
+                memory: Vec::new(),
             }
         }
     }
@@ -114,9 +117,9 @@ pub struct MACHINEMEM_t {
 pub type MachInit = unsafe extern "C" fn(machine: *mut MACHINE_t) -> c_int;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct MACHINEDEF_t {
-    pub id: *mut c_char,
-    pub description: *mut c_char,
+pub struct MACHINEDEF_t<'a> {
+    pub id: &'a str,
+    pub description: &'a str,
     pub init: *mut MachInit,
     pub video: VideoType,
     pub speed: c_double,
@@ -128,64 +131,64 @@ pub const mac: [c_uchar; 6] = [0xac, 0xde, 0x48, 0x88, 0xbb, 0xab];
 #[unsafe(no_mangle)]
 pub static mut machine_defs: [MACHINEDEF_t; 8] = [
     MACHINEDEF_t {
-        id: c"generic_xt".as_ptr() as *mut c_char,
-        description: c"Generic XT clone with VGA, speed unlimited".as_ptr() as *mut c_char,
+        id: "generic_xt",
+        description: "Generic XT clone with VGA, speed unlimited",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::VGA,
         speed: -1.0,
         hwflags: MACHINE_HW_BLASTER | MACHINE_HW_UART1_MOUSE | MACHINE_HW_DISK_HLE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: c"ibm_xt".as_ptr() as *mut c_char,
-        description: c"IBM XT".as_ptr() as *mut c_char,
+        id: "ibm_xt",
+        description: "IBM XT",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::CGA,
         speed: 4.77,
         hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: c"ami_xt".as_ptr() as *mut c_char,
-        description: c"AMI XT clone".as_ptr() as *mut c_char,
+        id: "ami_xt",
+        description: "AMI XT clone",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::CGA,
         speed: 4.77,
         hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: c"phoenix_xt".as_ptr() as *mut c_char,
-        description: c"Pheonix XT clone".as_ptr() as *mut c_char,
+        id: "phoenix_xt",
+        description: "Pheonix XT clone",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::CGA,
         speed: 4.77,
         hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: c"xi8088".as_ptr() as *mut c_char,
-        description: c"Xi 8088".as_ptr() as *mut c_char,
+        id: "xi8088",
+        description: "Xi 8088",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::CGA,
         speed: 4.77,
         hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: c"zenithss".as_ptr() as *mut c_char,
-        description: c"Zenith SuperSport 8088".as_ptr() as *mut c_char,
+        id: "zenithss",
+        description: "Zenith SuperSport 8088",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::CGA,
         speed: 4.77,
         hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: c"landmark".as_ptr() as *mut c_char,
-        description: c"Supersoft/Landmark diagnostic ROM".as_ptr() as *mut c_char,
+        id: "landmark",
+        description: "Supersoft/Landmark diagnostic ROM",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::CGA,
         speed: 4.77,
         hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
     },
     MACHINEDEF_t {
-        id: null_mut() as *mut c_char,
-        description: null_mut() as *mut c_char,
+        id: "",
+        description: "",
         init: machine_init_generic_xt as *mut MachInit,
         video: VideoType::VGA,
         speed: 0.0,

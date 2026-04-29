@@ -18,8 +18,8 @@ use core::ffi::{
 };
 use core::option::Option;
 
-pub const STR_TITLE: &[c_uchar; 9] = b"XTulator\0";
-pub const STR_VERSION: &[c_uchar; 10] = b"0.24.5.24\0";
+pub const STR_TITLE: &str = "XTulator";
+pub const STR_VERSION: &str = "0.24.5.24";
 pub const MOUSE_NEITHER: c_uint = 2;
 pub const MOUSE_UNPRESSED: c_uint = 1;
 pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
@@ -264,38 +264,13 @@ unsafe extern "C" {
     pub fn ftell(__stream: *mut FILE) -> c_long;
     pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
 
-    pub fn malloc(__size: c_ulong) -> *mut c_void;
     pub fn free(__ptr: *mut c_void);
 
     pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
     pub fn localtime(__timer: *const time_t) -> *mut tm;
     pub fn time(__timer: *mut time_t) -> time_t;
     pub fn gettimeofday(__tv: *mut timeval, __tz: *mut c_void) -> c_int;
-    pub fn printf(__format: *const c_char, ...) -> c_int;
     pub fn strcasecmp(__s1: *const c_char, __s2: *const c_char) -> c_int;
     pub fn atof(__nptr: *const c_char) -> c_double;
     pub fn atol(__nptr: *const c_char) -> c_long;
-}
-
-pub fn debug_print(cs: &CStr) {
-    unsafe {
-        printf(cs.as_ptr() as *mut c_uchar);
-        utility_sleep(1);
-    }
-}
-
-pub fn c_print(cs: &CStr) {
-    unsafe {
-        printf(cs.as_ptr() as *mut c_uchar);
-    }
-}
-
-pub fn c_print2(fmt: &CStr, val: *mut c_uchar) {
-    unsafe {
-        printf(fmt.as_ptr() as *mut c_uchar, val);
-    }
-}
-
-pub fn to_cstr(cs: &CStr) -> *mut c_uchar {
-    unsafe { cs.as_ptr() as *mut c_uchar }
 }

@@ -33,7 +33,7 @@ use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_ini
 use crate::timing::{timing_loop, timing_timerEnable};
 use crate::types::{CPU_t, STR_TITLE, STR_VERSION};
 use clap::Parser;
-use std::ffi::{CStr, c_uint, c_ulong, c_void};
+use std::ffi::{c_uint, c_ulong, c_void};
 use std::ptr::null_mut;
 
 pub static mut ops: c_ulong = 0;
@@ -93,13 +93,7 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
 fn main() {
     unsafe {
         let mut machine = MACHINE_t::new();
-        let ttl = CStr::from_bytes_with_nul(STR_TITLE).unwrap();
-        let ver = CStr::from_bytes_with_nul(STR_VERSION).unwrap();
-        let mut ttl = format!(
-            "{} v{} pre alpha",
-            ttl.to_str().unwrap(),
-            ver.to_str().unwrap()
-        );
+        let mut ttl = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION,);
 
         println!("{} (c)2020 Mike Chambers\n", ttl);
         println!("[A portable, open source 80186 PC emulator]\n\n");
