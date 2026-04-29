@@ -124,12 +124,12 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
 
         match &(*machine).videocard.unwrap() {
             VideoType::CGA => {
-                if cga_init() != 0 {
+                if !cga_init((*machine).console.get_mut().unwrap().clone()) {
                     return -1;
                 };
             }
             VideoType::VGA => {
-                if vga_init() != 0 {
+                if !vga_init((*machine).console.get_mut().unwrap().clone()) {
                     return -1;
                 };
             }

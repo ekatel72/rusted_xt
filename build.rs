@@ -1,6 +1,5 @@
 fn main() {
     println!("cargo:rustc-link-arg=-lSDL2");
-    println!("cargo:rustc-link-arg=-lpthread");
 
     cc::Build::new()
         .file("./XTulator/cpu/cpu.c")

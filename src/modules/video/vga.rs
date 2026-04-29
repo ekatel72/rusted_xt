@@ -3,22 +3,22 @@
 #![allow(non_upper_case_globals)]
 
 use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
-use crate::modules::video::sdlconsole::{sdlconsole_blit, timing_getFreq};
+use crate::modules::video::sdlconsole::SdlConsole;
 use crate::ports::ports_cbRegister;
 use crate::running;
 use crate::timing::{
-    TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
+    TIMING_ENABLED, timing_addTimer, timing_getFreq, timing_timerDisable, timing_timerEnable,
     timing_updateInterval, timing_updateIntervalFreq,
 };
-use crate::types::{
-    ReadB, StartRoutine, WriteB, free, malloc, pthread_create, pthread_exit, pthread_t,
-};
+use crate::types::{ReadB, WriteB, free, malloc};
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;
-// use core::slice::from_raw_parts_mut;
+use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
+use std::thread;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -45,8 +45,6 @@ const VGA_REG_DATA_CURSOR_END: u32 = 11;
 
 #[unsafe(no_mangle)]
 pub static mut vga_lockFPS: f64 = 0.0;
-
-static mut vga_renderThreadID: pthread_t = 0;
 
 static vga_fontbases: [c_uint; 8] = [
     0x0000, 0x4000, 0x8000, 0xC000, 0x2000, 0x6000, 0xA000, 0xE000,
@@ -108,14 +106,15 @@ static mut vga_vblankend: c_ulong = 0;
 static mut vga_vblanklen: c_ulong = 0;
 static mut vga_vblankinterval: c_ulong = 0;
 static mut vga_frameinterval: c_ulong = 0;
-static mut vga_doRender: c_uchar = 0;
-static mut vga_doBlit: c_uchar = 0;
+static mut vga_doRender: bool = false;
+static mut vga_doBlit: bool = false;
 static mut vga_targetFPS: c_double = 60.0;
 
 static mut vga_hblankTimer: c_uint = 0;
 static mut vga_hblankEndTimer: c_uint = 0;
 static mut vga_drawTimer: c_uint = 0;
 static mut vga_curScanline: c_ushort = 0;
+static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 
 fn vga_color(c: c_uint) -> c_uint {
     unsafe {
@@ -235,15 +234,17 @@ fn vga_dologic(value: c_uchar, latch: c_uchar) -> c_uchar {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_init() -> c_int {
+pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     unsafe {
+        if let Err(_) = sdl_console.set(console.clone()) {
+            panic!("OnceLock.set() failed.");
+        }
         for y in 0..400 {
             for x in 0..640 {
                 vga_framebuffer[y][x] = vga_color(0);
             }
         }
-        sdlconsole_blit(
+        console.lock().unwrap().blit(
             vga_framebuffer.as_mut_ptr() as *mut c_uint,
             640,
             400,
@@ -297,15 +298,10 @@ pub unsafe extern "C" fn vga_init() -> c_int {
                 free(vga_RAM[i as usize] as *mut c_void); //and free them
                 i -= 1;
             }
-            return -1;
+            return false;
         }
 
-        pthread_create(
-            &mut vga_renderThreadID,
-            null_mut(),
-            vga_renderThread as *mut StartRoutine,
-            null_mut(),
-        );
+        thread::spawn(renderer());
 
         ports_cbRegister(
             0x3B4,
@@ -326,11 +322,11 @@ pub unsafe extern "C" fn vga_init() -> c_int {
 
         let cs: &CStr = c"roms/video/et4000.bin";
         if utility_loadFile(VBIOS.as_mut_ptr(), 32768, cs.as_ptr() as *mut c_uchar) != 0 {
-            return -1;
+            return false;
         }
         memory_mapRegister(0xC0000, 32768, VBIOS.as_mut_ptr(), null_mut());
 
-        0
+        true
     }
 }
 
@@ -855,33 +851,32 @@ pub unsafe extern "C" fn vga_hblankEndCallback(_: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_drawCallback(_: *mut c_void) {
     unsafe {
-        vga_doRender = 1;
-        vga_doBlit = 1;
+        vga_doRender = true;
+        vga_doBlit = true;
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_renderThread(_cpu: *mut c_void) -> *mut c_void {
-    unsafe {
-        while running != 0 {
-            if vga_doRender == 1 {
+fn renderer() -> impl FnMut() {
+    || unsafe {
+        while running {
+            if vga_doRender {
                 vga_update(0, 0, vga_w - 1, vga_h - 1);
-                vga_doRender = 0;
+                vga_doRender = false;
             }
 
-            if vga_doBlit == 1 {
-                sdlconsole_blit(
+            if vga_doBlit {
+                let con = sdl_console.get_mut().unwrap();
+                con.lock().unwrap().blit(
                     vga_framebuffer.as_mut_ptr() as *mut c_uint,
                     vga_w as c_int,
                     vga_h as c_int,
                     (1024 * size_of::<c_uint>()) as c_int,
                 );
-                vga_doBlit = 0;
+                vga_doBlit = false;
             } else {
                 utility_sleep(1);
             }
         }
-        pthread_exit(null_mut())
     }
 }
 

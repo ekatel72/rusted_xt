@@ -12,6 +12,7 @@ use crate::types::{
     VideoType, WriteB, memset,
 };
 
+#[allow(unused)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8255_t {
     pub sw2: c_uchar,

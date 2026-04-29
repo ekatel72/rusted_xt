@@ -138,8 +138,6 @@ const envelope_sin: [envelope_sinfunc; 8] = [
     OPL3_EnvelopeCalcSin7_Ptr as envelope_sinfunc,
 ];
 
-static mut port: Bit16u = 0;
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _opl3_writebuf {
@@ -186,6 +184,7 @@ pub struct _opl3_chip {
     pub writebuf_lasttime: Bit64u,
     pub writebuf: [opl3_writebuf; OPL_WRITEBUF_SIZE as usize],
     pub data4: Bit8u,
+    pub port: u16,
 }
 pub type opl3_chip = _opl3_chip;
 
@@ -1187,6 +1186,7 @@ pub unsafe extern "C" fn OPL3_Reset(chip: *mut opl3_chip, samplerate: Bit32u) {
         (*chip).rateratio = ((samplerate << RSM_FRAC) / 49716) as Bit32s;
         (*chip).tremoloshift = 4;
         (*chip).vibshift = 1;
+        (*chip).port = 0;
     }
 }
 
@@ -1263,9 +1263,9 @@ pub unsafe extern "C" fn OPL3_WriteReg(chip: *mut opl3_chip, reg: Bit16u, v: Bit
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn OPL3_WriteRegBuffered(chip: *mut opl3_chip, reg: Bit16u, v: Bit8u) {
+fn OPL3_WriteRegBuffered(chip: *mut opl3_chip, v: Bit8u) {
     unsafe {
+        let reg = (*chip).port;
         let buf_last = (*chip).writebuf_last as usize;
         if buf_last >= (*chip).writebuf.len() {
             return;
@@ -1323,12 +1323,12 @@ pub unsafe extern "C" fn OPL3_getSample(chip: *mut opl3_chip) -> c_short {
 pub unsafe extern "C" fn OPL3_write(chip: *mut opl3_chip, portnum: u32, value: u8) {
     unsafe {
         match portnum {
-            0x388 => port = value as Bit16u,
+            0x388 => (*chip).port = value as u16,
             0x389 => {
-                if port == 0x04 {
+                if (*chip).port == 0x04 {
                     (*chip).data4 = value;
                 }
-                OPL3_WriteRegBuffered(chip, port, value);
+                OPL3_WriteRegBuffered(chip, value);
             }
             _ => {}
         }

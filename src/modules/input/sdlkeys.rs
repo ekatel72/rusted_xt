@@ -249,8 +249,7 @@ pub const SDLK_RSHIFT: c_uint = 1073742053;
 // pub const SDLK_CALL: c_uint = 1073742113;
 // pub const SDLK_ENDCALL: c_uint = 1073742114;
 
-#[unsafe(no_mangle)]
-pub static mut sdlconsole_translateMatrix: [[c_uint; 2usize]; 95usize] = [
+pub const sdlconsole_translateMatrix: [[c_uint; 2usize]; 95usize] = [
 	[ SDLK_ESCAPE, 0x01 ],
 	[ SDLK_1, 0x02 ],
 	[ SDLK_2, 0x03 ],

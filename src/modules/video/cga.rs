@@ -3,17 +3,19 @@
 #![allow(non_upper_case_globals)]
 
 use crate::memory::memory_mapCallbackRegister;
-use crate::modules::video::sdlconsole::sdlconsole_blit;
+use crate::modules::video::sdlconsole::SdlConsole;
 use crate::ports::ports_cbRegister;
 use crate::running;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{ReadB, StartRoutine, WriteB, malloc, pthread_create, pthread_exit, pthread_t};
+use crate::types::{ReadB, WriteB, malloc};
 use crate::utility::{utility_loadFile, utility_sleep};
 use core::cmp::min;
 use core::ffi::{CStr, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;
 use core::slice::from_raw_parts_mut;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
 
 pub const CGA_BLACK: c_uchar = 0;
 // pub const CGA_BLUE: c_uchar = 1;
@@ -81,8 +83,8 @@ static mut cga_datareg: [c_uchar; 256] = [0; 256];
 static mut cga_regs: [c_uchar; 16] = [0; 16];
 static mut cga_cursor_blink_state: c_uchar = 0;
 static mut cga_RAM: *mut c_uchar = null_mut();
-static mut cga_doDraw: c_uchar = 1;
-static mut cga_renderThreadID: pthread_t = 0;
+static mut cga_doDraw: bool = true;
+static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 
 fn cga_color(c: c_uchar) -> c_uint {
     if c >= 16 {
@@ -93,12 +95,14 @@ fn cga_color(c: c_uchar) -> c_uint {
         | ((cga_palette[c as usize][0] as c_uint) << 16)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_init() -> c_int {
+pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     unsafe {
         let cs: &CStr = c"roms/video/cgachar.bin";
         if utility_loadFile(cga_font.as_mut_ptr(), 4096, cs.as_ptr() as *mut c_uchar) != 0 {
-            return -1;
+            return false;
+        }
+        if let Err(_) = sdl_console.set(console.clone()) {
+            panic!("OnceLock.set() failed.");
         }
 
         for y in 0..cga_framebuffer.len() {
@@ -106,7 +110,7 @@ pub unsafe extern "C" fn cga_init() -> c_int {
                 cga_framebuffer[y][x] = cga_color(CGA_BLACK);
             }
         }
-        sdlconsole_blit(
+        console.lock().unwrap().blit(
             cga_framebuffer.as_mut_ptr() as *mut c_uint,
             WIDTH as c_int,
             HEIGHT_2 as c_int,
@@ -142,15 +146,10 @@ pub unsafe extern "C" fn cga_init() -> c_int {
 
         cga_RAM = malloc(CGA_VRAM_SIZE as c_ulong) as *mut c_uchar;
         if cga_RAM == null_mut() {
-            return -1;
+            return false;
         }
 
-        pthread_create(
-            &mut cga_renderThreadID,
-            null_mut(),
-            cga_renderThread as *mut StartRoutine,
-            null_mut(),
-        );
+        thread::spawn(renderer());
 
         ports_cbRegister(
             0x3D0,
@@ -168,8 +167,7 @@ pub unsafe extern "C" fn cga_init() -> c_int {
             cga_writememory as *mut WriteB,
             null_mut(),
         );
-
-        return 0;
+        true
     }
 }
 
@@ -398,7 +396,8 @@ pub unsafe extern "C" fn cga_update(
             _ => {}
         }
 
-        sdlconsole_blit(
+        let con = sdl_console.get_mut().unwrap();
+        con.lock().unwrap().blit(
             cga_framebuffer.as_mut_ptr() as *mut c_uint,
             WIDTH as c_int,
             HEIGHT_2 as c_int,
@@ -474,18 +473,16 @@ pub unsafe extern "C" fn cga_scanlineCallback(_: *mut c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_renderThread(_: *mut c_void) -> *mut c_void {
-    unsafe {
-        while running != 0 {
-            if cga_doDraw == 1 {
+fn renderer() -> impl FnMut() {
+    || unsafe {
+        while running {
+            if cga_doDraw {
                 cga_update(0, 0, 639, 399);
-                cga_doDraw = 0;
+                cga_doDraw = false;
             } else {
                 utility_sleep(1);
             }
         }
-        pthread_exit(null_mut())
     }
 }
 #[unsafe(no_mangle)]
@@ -513,6 +510,6 @@ pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: c_uint) -> c_uchar
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_drawCallback(_: *mut c_void) {
     unsafe {
-        cga_doDraw = 1;
+        cga_doDraw = true;
     }
 }

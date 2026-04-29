@@ -24,17 +24,16 @@ use crate::machine_defines::MACHINE_t;
 use crate::memory::memory_init;
 use crate::modules::audio::sdlaudio::{sdlaudio_init, sdlaudio_updateSampleTiming};
 use crate::modules::disk::biosdisk::{biosdisk, bootdrive};
+use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
-use crate::modules::video::sdlconsole::{sdlconsole_getScancode, sdlconsole_init, sdlconsole_loop};
 use crate::ports::ports_init;
 use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
 use crate::timing::{timing_loop, timing_timerEnable};
 use crate::types::{CPU_t, STR_TITLE, STR_VERSION};
 use clap::Parser;
-use core::mem::zeroed;
-use std::ffi::{CStr, c_uchar, c_uint, c_ulong, c_void};
+use std::ffi::{CStr, c_uint, c_ulong, c_void};
 use std::ptr::null_mut;
 
 pub static mut ops: c_ulong = 0;
@@ -42,7 +41,7 @@ pub static mut instructionsperloop: c_uint = 100;
 pub static mut cpuLimitTimer: c_uint = 0;
 pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
-pub static mut running: c_uchar = 1;
+pub static mut running: bool = true;
 
 unsafe extern "C" {
     pub fn cpu_read(cpu: *mut CPU_t, addr: u32) -> u8;
@@ -93,7 +92,7 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
 
 fn main() {
     unsafe {
-        let mut machine: MACHINE_t = zeroed::<MACHINE_t>();
+        let mut machine = MACHINE_t::new();
         let ttl = CStr::from_bytes_with_nul(STR_TITLE).unwrap();
         let ver = CStr::from_bytes_with_nul(STR_VERSION).unwrap();
         let mut ttl = format!(
@@ -113,8 +112,8 @@ fn main() {
         let args = crate::args::Args::parse();
         apply_args(&args, &mut machine);
 
-        if sdlconsole_init(ttl.as_mut_ptr()) != 0 {
-            panic!("[ERROR] SDL initialization failure");
+        if let Err(_) = machine.console.set(SdlConsole::build(ttl.as_mut_ptr())) {
+            panic!("SdlCosole::build failed");
         }
         if sdlaudio_init(&mut machine) != 0 {
             panic!("[WARNING] SDL audio initialization failure");
@@ -140,8 +139,9 @@ fn main() {
         );
         let limitCPU: bool = set_speed(&mut machine);
         let mut curloop: c_uint = 0;
+        let con = machine.console.get_mut().unwrap();
 
-        while running != 0 {
+        while running {
             if !limitCPU {
                 goCPU = true;
             }
@@ -155,13 +155,14 @@ fn main() {
             sdlaudio_updateSampleTiming();
             curloop += 1;
             if curloop == 100 {
-                match sdlconsole_loop() {
+                let evt = con.lock().unwrap()._loop();
+                match evt {
                     SDLCONSOLE_EVENT_KEY => {
-                        machine.KeyState.scancode = sdlconsole_getScancode();
+                        machine.KeyState.scancode = con.lock().unwrap().scancode();
                         machine.KeyState.isNew = 1;
                         i8259_doirq(&mut machine.i8259, 1);
                     }
-                    SDLCONSOLE_EVENT_QUIT => running = 0,
+                    SDLCONSOLE_EVENT_QUIT => running = false,
                     SDLCONSOLE_EVENT_DEBUG_1 => {}
                     SDLCONSOLE_EVENT_DEBUG_2 => {}
                     _ => {}
@@ -169,5 +170,6 @@ fn main() {
                 curloop = 0;
             }
         }
+        con.lock().unwrap().destroy_all();
     }
 }

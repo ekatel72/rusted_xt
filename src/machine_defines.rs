@@ -11,9 +11,12 @@ use crate::modules::audio::{
     blaster::BLASTER_t, nukedopl::opl3_chip, opl2::OPL2_t, pcspeaker::PCSPEAKER_t,
 };
 use crate::modules::disk::fdc::FDC_t;
+use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::{CPU_t, KEYSTATE_t, VideoType};
 use core::ffi::{c_char, c_double, c_int, c_long, c_uchar, c_uint, c_ulong};
+use core::mem::zeroed;
 use core::ptr::null_mut;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const MACHINE_MEM_RAM: c_uchar = 0;
 pub const MACHINE_MEM_ROM: c_uchar = 1;
@@ -46,7 +49,7 @@ pub const VIDEO_CARD_VGA: u8 = 3;
 // const uint8_t mac[6] = { 0xac, 0xde, 0x48, 0x88, 0xbb, 0xab };
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub struct MACHINE_t {
     pub CPU: CPU_t,
     pub i8259: I8259_t,
@@ -67,7 +70,37 @@ pub struct MACHINE_t {
     pub baudrate: u32,
     pub speed: f64,
     pub videocard: Option<VideoType>,
+    pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
 }
+impl MACHINE_t {
+    pub fn new() -> MACHINE_t {
+        unsafe {
+            MACHINE_t {
+                CPU: zeroed::<CPU_t>(),
+                i8259: zeroed::<I8259_t>(),
+                i8253: zeroed::<I8253_t>(),
+                i8237: zeroed::<I8237_t>(),
+                i8255: zeroed::<I8255_t>(),
+                UART: zeroed::<[UART_t; 2usize]>(),
+                OPL2: zeroed::<OPL2_t>(),
+                OPL3: zeroed::<opl3_chip>(),
+                mixOPL: 0,
+                blaster: zeroed::<BLASTER_t>(),
+                mixBlaster: 0,
+                pcspeaker: zeroed::<PCSPEAKER_t>(),
+                KeyState: zeroed::<KEYSTATE_t>(),
+                fdc: zeroed::<FDC_t>(),
+                hwflags: 0,
+                pcap_if: 0,
+                baudrate: 0,
+                speed: 0.0,
+                videocard: None,
+                console: OnceLock::new(),
+            }
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct MACHINEMEM_t {

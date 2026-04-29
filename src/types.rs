@@ -207,13 +207,6 @@ pub struct CPU_t {
     pub int_callback: [Option<CbFunc>; 256usize],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union pthread_attr_t {
-    pub __size: [c_char; 64usize],
-    pub __align: c_long,
-}
-
 pub type __time_t = c_long;
 pub type time_t = __time_t;
 pub type __syscall_slong_t = c_long;
@@ -253,7 +246,6 @@ pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ush
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
 pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
-pub type pthread_t = c_ulong;
 pub type StartRoutine = unsafe extern "C" fn(arg1: *mut c_void) -> *mut c_void;
 unsafe extern "C" {
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
@@ -274,15 +266,6 @@ unsafe extern "C" {
 
     pub fn malloc(__size: c_ulong) -> *mut c_void;
     pub fn free(__ptr: *mut c_void);
-
-    pub fn pthread_create(
-        __newthread: *mut pthread_t,
-        __attr: *const pthread_attr_t,
-        __start_routine: *mut StartRoutine,
-        __arg: *mut c_void,
-    ) -> c_int;
-
-    pub fn pthread_exit(__retval: *mut c_void) -> !;
 
     pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
     pub fn localtime(__timer: *const time_t) -> *mut tm;

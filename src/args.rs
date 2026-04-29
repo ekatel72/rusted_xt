@@ -190,33 +190,33 @@ fn init_uart(
     }
 }
 
-pub unsafe fn apply_args(args: &Args, machine: *mut MACHINE_t) {
+pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
     unsafe {
         if args.machine == MachineId::List {
             machine_list();
             return;
         }
 
-        (*machine).speed = args.speed;
+        machine.speed = args.speed;
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut (*machine).CPU, 0, ptr);
+            biosdisk_insert(&mut machine.CPU, 0, ptr);
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.fd1 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut (*machine).CPU, 1, ptr);
+            biosdisk_insert(&mut machine.CPU, 1, ptr);
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd0 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut (*machine).CPU, 2, ptr);
+            biosdisk_insert(&mut machine.CPU, 2, ptr);
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd1 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut (*machine).CPU, 3, ptr);
+            biosdisk_insert(&mut machine.CPU, 3, ptr);
             dsk_inserted = true;
         }
         if !dsk_inserted {
@@ -234,35 +234,35 @@ pub unsafe fn apply_args(args: &Args, machine: *mut MACHINE_t) {
             args.boot.clone().unwrap() as u8
         };
 
-        (*machine).videocard = args.video;
+        machine.videocard = args.video;
         if let Some(v) = args.fpslock {
             if (1.0..=144.0).contains(&v) {
                 vga_lockFPS = v;
             }
         }
         showMIPS = args.mips;
-        (*machine).baudrate = args.baud;
+        machine.baudrate = args.baud;
 
-        let i8259 = &mut (*machine).i8259;
+        let i8259 = &mut machine.i8259;
         if let Some(uart0) = &args.uart0 {
-            (*machine).hwflags |= MACHINE_HW_SKIP_UART0;
-            let uart = (*machine).UART.get_unchecked_mut(0);
+            machine.hwflags |= MACHINE_HW_SKIP_UART0;
+            let uart = machine.UART.get_unchecked_mut(0);
             init_uart(uart, i8259, 0x3f8, 4, args.baud, uart0);
         }
         if let Some(uart1) = &args.uart1 {
-            (*machine).hwflags |= MACHINE_HW_SKIP_UART1;
-            let uart = (*machine).UART.get_unchecked_mut(1);
+            machine.hwflags |= MACHINE_HW_SKIP_UART1;
+            let uart = machine.UART.get_unchecked_mut(1);
             init_uart(uart, i8259, 0x2F8, 3, args.baud, uart1);
         }
         if let Some(opts) = &args.hw {
             for opt in opts {
                 match opt {
-                    HardwareOption::Opl => (*machine).hwflags |= MACHINE_HW_OPL,
-                    HardwareOption::NoOpl => (*machine).hwflags |= MACHINE_HW_SKIP_OPL as c_ulong,
-                    HardwareOption::Blaster => (*machine).hwflags |= MACHINE_HW_BLASTER,
-                    HardwareOption::NoBlaster => (*machine).hwflags |= MACHINE_HW_SKIP_BLASTER,
-                    HardwareOption::Rtc => (*machine).hwflags |= MACHINE_HW_RTC,
-                    HardwareOption::NoRtc => (*machine).hwflags |= MACHINE_HW_SKIP_RTC,
+                    HardwareOption::Opl => machine.hwflags |= MACHINE_HW_OPL,
+                    HardwareOption::NoOpl => machine.hwflags |= MACHINE_HW_SKIP_OPL as c_ulong,
+                    HardwareOption::Blaster => machine.hwflags |= MACHINE_HW_BLASTER,
+                    HardwareOption::NoBlaster => machine.hwflags |= MACHINE_HW_SKIP_BLASTER,
+                    HardwareOption::Rtc => machine.hwflags |= MACHINE_HW_RTC,
+                    HardwareOption::NoRtc => machine.hwflags |= MACHINE_HW_SKIP_RTC,
                 }
             }
         }
