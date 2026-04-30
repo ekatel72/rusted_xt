@@ -205,8 +205,6 @@ pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
 pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
 unsafe extern "C" {
-    pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
-
     pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
     pub fn cpu_reset(cpu: *mut CPU_t);
     pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;

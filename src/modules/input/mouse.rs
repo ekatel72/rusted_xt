@@ -3,9 +3,8 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::uart;
-use crate::types::memmove;
 use core::ffi::{c_int, c_uchar, c_void};
-use core::ptr::null_mut;
+use core::{ptr, ptr::null_mut};
 
 pub const MOUSE_BUFFER_LEN: usize = 60;
 pub const MOUSE_ACTION_MOVE: c_uchar = 0;
@@ -92,7 +91,7 @@ pub unsafe extern "C" fn mouse_rxpoll(_: *mut c_void) {
         uart::uart_rxdata(mouse_uart, mouse_buf[0]);
         let dst = mouse_buf.as_mut_ptr() as *mut c_void;
         let src = (mouse_buf.as_ptr() as *mut c_void).add(1);
-        memmove(dst, src, MOUSE_BUFFER_LEN - 1);
+        ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
         mouse_bufpos -= 1;
     }
 }
