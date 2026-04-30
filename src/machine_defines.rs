@@ -11,7 +11,6 @@ use crate::memory::MEMORY_RANGE;
 use crate::modules::audio::{
     blaster::BLASTER_t, nukedopl::opl3_chip, opl2::OPL2_t, pcspeaker::PCSPEAKER_t,
 };
-use crate::modules::disk::fdc::FDC_t;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::{CPU_t, KEYSTATE_t, VideoType};
 use core::ffi::{c_char, c_double, c_int, c_long, c_uchar, c_uint, c_ulong};
@@ -65,7 +64,6 @@ pub struct MACHINE_t {
     pub mixBlaster: c_uchar,
     pub pcspeaker: PCSPEAKER_t,
     pub KeyState: KEYSTATE_t,
-    pub fdc: FDC_t,
     pub hwflags: c_ulong,
     pub pcap_if: c_int,
     pub baudrate: u32,
@@ -91,7 +89,6 @@ impl MACHINE_t {
                 mixBlaster: 0,
                 pcspeaker: zeroed::<PCSPEAKER_t>(),
                 KeyState: zeroed::<KEYSTATE_t>(),
-                fdc: zeroed::<FDC_t>(),
                 hwflags: 0,
                 pcap_if: 0,
                 baudrate: 0,
