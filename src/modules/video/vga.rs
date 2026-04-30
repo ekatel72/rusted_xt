@@ -11,7 +11,7 @@ use crate::timing::{
     timing_updateInterval, timing_updateIntervalFreq,
 };
 use crate::types::{ReadB, WriteB};
-use crate::utility::{utility_loadFile, utility_sleep};
+use crate::utility::utility_loadFile;
 use core::cmp::{max, min};
 use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
 use core::mem::size_of;
@@ -19,6 +19,7 @@ use core::ptr::null_mut;
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -851,7 +852,7 @@ fn renderer() -> impl FnMut() {
                 );
                 vga_doBlit = false;
             } else {
-                utility_sleep(1);
+                thread::sleep(Duration::from_millis(1));
             }
         }
     }

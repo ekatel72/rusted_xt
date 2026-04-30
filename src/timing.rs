@@ -2,11 +2,9 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::types::{gettimeofday, timeval};
-
 use core::ffi::{c_double, c_int, c_uchar, c_uint, c_ulong, c_void};
-use core::mem::{transmute, zeroed};
-use core::ptr::null_mut;
+use core::mem::transmute;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TIMING_ENABLED: c_uchar = 1;
 pub const TIMING_DISABLED: c_uchar = 0;
@@ -31,15 +29,13 @@ pub unsafe extern "C" fn timing_getFreq() -> c_ulong {
     unsafe { timing_freq }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn timing_getCur() -> c_ulong {
-    unsafe {
-        let mut tv: timeval = zeroed::<timeval>();
-        gettimeofday(&mut tv, null_mut());
-        timing_cur = tv.tv_sec as c_ulong * 1000000 + tv.tv_usec as c_ulong;
+pub fn timing_getCur() -> c_ulong {
+    let now = SystemTime::now();
+    let dur = now
+        .duration_since(UNIX_EPOCH)
+        .expect("SystemTime before UNIX EPOCH!");
 
-        timing_cur
-    }
+    dur.as_secs() * 1000000 + dur.subsec_micros() as u64
 }
 
 pub fn timing_init() -> c_int {
@@ -51,9 +47,7 @@ pub fn timing_init() -> c_int {
 
 pub fn timing_loop() {
     unsafe {
-        let mut tv: timeval = zeroed::<timeval>();
-        gettimeofday(&mut tv, null_mut());
-        timing_cur = tv.tv_sec as c_ulong * 1000000 + tv.tv_usec as c_ulong;
+        timing_cur = timing_getCur();
         for tmr in timers.iter_mut() {
             if timing_cur >= (tmr.previous + tmr.interval) {
                 if tmr.enabled != TIMING_DISABLED {
@@ -127,9 +121,7 @@ fn timing_addTimerUsingInterval(
     enabled: c_uchar,
 ) -> c_uint {
     unsafe {
-        let mut tv: timeval = zeroed::<timeval>();
-        gettimeofday(&mut tv, null_mut());
-        timing_cur = tv.tv_sec as c_ulong * 1000000 + tv.tv_usec as c_ulong;
+        timing_cur = timing_getCur();
         let last = TIMER_s {
             interval: interval,
             previous: timing_cur,

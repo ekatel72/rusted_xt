@@ -2,9 +2,9 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::types::{fclose, fopen, fread, free, nanosleep, timespec};
+use crate::types::{fclose, fopen, fread, free};
 
-use core::ffi::{c_char, c_int, c_uchar, c_uint, c_ulong, c_void};
+use core::ffi::{c_char, c_int, c_uchar, c_ulong, c_void};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn utility_loadFile(
@@ -32,23 +32,5 @@ pub unsafe extern "C" fn utility_loadFile(
 
         fclose(file);
         0
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn utility_sleep(ms: c_uint) {
-    unsafe {
-        let mut ts = timespec {
-            tv_sec: 0,
-            tv_nsec: ms as i64 * 1000,
-        };
-
-        let mut res: c_int;
-        loop {
-            res = nanosleep(&ts, &mut ts);
-            if res == 0 {
-                break;
-            }
-        }
     }
 }

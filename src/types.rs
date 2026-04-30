@@ -3,17 +3,9 @@
 #![allow(non_upper_case_globals)]
 #![allow(unused)]
 
-use crate::chipset::{i8237, i8253, i8255, i8259, uart};
-use crate::modules::audio::blaster;
-use crate::modules::audio::nukedopl;
-use crate::modules::audio::opl2;
-use crate::modules::audio::pcspeaker;
-use crate::modules::disk::fdc;
-use crate::utility::utility_sleep;
-
 use clap::ValueEnum;
 use core::ffi::{
-    CStr, c_char, c_double, c_int, c_long, c_schar, c_short, c_uchar, c_uint, c_ulong, c_ushort,
+    c_char, c_double, c_int, c_long, c_schar, c_uchar, c_uint, c_ulong, c_ushort,
     c_void,
 };
 use core::option::Option;
@@ -207,46 +199,11 @@ pub struct CPU_t {
     pub int_callback: [Option<CbFunc>; 256usize],
 }
 
-pub type __time_t = c_long;
-pub type time_t = __time_t;
-pub type __syscall_slong_t = c_long;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct timespec {
-    pub tv_sec: __time_t,
-    pub tv_nsec: __syscall_slong_t,
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct tm {
-    pub tm_sec: c_int,
-    pub tm_min: c_int,
-    pub tm_hour: c_int,
-    pub tm_mday: c_int,
-    pub tm_mon: c_int,
-    pub tm_year: c_int,
-    pub tm_wday: c_int,
-    pub tm_yday: c_int,
-    pub tm_isdst: c_int,
-    pub tm_gmtoff: c_long,
-    pub tm_zone: *const c_char,
-}
-
-pub type __suseconds_t = c_long;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct timeval {
-    pub tv_sec: __time_t,
-    pub tv_usec: __suseconds_t,
-}
-
 pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
 pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
 pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
-pub type StartRoutine = unsafe extern "C" fn(arg1: *mut c_void) -> *mut c_void;
 unsafe extern "C" {
     pub fn memset(dest: *mut c_void, c: c_int, n: usize) -> *mut c_void;
     pub fn memmove(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
@@ -265,12 +222,4 @@ unsafe extern "C" {
     pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
 
     pub fn free(__ptr: *mut c_void);
-
-    pub fn nanosleep(__requested_time: *const timespec, __remaining: *mut timespec) -> c_int;
-    pub fn localtime(__timer: *const time_t) -> *mut tm;
-    pub fn time(__timer: *mut time_t) -> time_t;
-    pub fn gettimeofday(__tv: *mut timeval, __tz: *mut c_void) -> c_int;
-    pub fn strcasecmp(__s1: *const c_char, __s2: *const c_char) -> c_int;
-    pub fn atof(__nptr: *const c_char) -> c_double;
-    pub fn atol(__nptr: *const c_char) -> c_long;
 }

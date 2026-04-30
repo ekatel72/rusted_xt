@@ -8,13 +8,14 @@ use crate::ports::ports_cbRegister;
 use crate::running;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{ReadB, WriteB};
-use crate::utility::{utility_loadFile, utility_sleep};
+use crate::utility::utility_loadFile;
 use core::cmp::min;
 use core::ffi::{CStr, c_int, c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::Duration;
 
 pub const CGA_BLACK: c_uchar = 0;
 // pub const CGA_BLUE: c_uchar = 1;
@@ -485,7 +486,7 @@ fn renderer() -> impl FnMut() {
                 cga_update(0, 0, 639, 399);
                 cga_doDraw = false;
             } else {
-                utility_sleep(1);
+                thread::sleep(Duration::from_millis(1));
             }
         }
     }
