@@ -13,7 +13,6 @@ mod ports;
 mod rtc;
 mod timing;
 mod types;
-mod utility;
 
 extern crate mish;
 

@@ -11,11 +11,11 @@ use crate::timing::{
     timing_updateInterval, timing_updateIntervalFreq,
 };
 use crate::types::{ReadB, WriteB};
-use crate::utility::utility_loadFile;
 use core::cmp::{max, min};
-use core::ffi::{CStr, c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
+use core::ffi::{c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;
+use std::fs;
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -53,7 +53,7 @@ static vga_fontbases: [c_uint; 8] = [
 // const vga_fontbases: [c_uint; 8] = [ 0x0000, 0x4000, 0x8000, 0xC000, 0x2000, 0x6000, 0xA000, 0xE000 ];
 
 static mut vga_palette: [[c_uchar; 3usize]; 256usize] = [[0; 3usize]; 256usize];
-static mut VBIOS: [c_uchar; 32768] = [0; 32768];
+static mut VBIOS: Vec<u8> = Vec::new();
 
 static mut vga_DAC: VGADAC_t = VGADAC_t {
     state: 0,
@@ -300,14 +300,16 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
             null_mut(),
         );
 
-        let cs: &CStr = c"roms/video/et4000.bin";
-        if utility_loadFile(VBIOS.as_mut_ptr(), 32768, cs.as_ptr() as *mut c_uchar) != 0 {
-            return false;
+        if let Ok(buf) = fs::read("roms/video/et4000.bin") {
+            if buf.len() == 32768 {
+                VBIOS = buf;
+                memory_mapRegister(0xC0000, 32768, VBIOS.as_mut_ptr(), null_mut());
+                return true;
+            }
+            println!("VBIOS size mismatched: {}", buf.len());
         }
-        memory_mapRegister(0xC0000, 32768, VBIOS.as_mut_ptr(), null_mut());
-
-        true
     }
+    false
 }
 
 #[unsafe(no_mangle)]

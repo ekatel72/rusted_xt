@@ -8,11 +8,11 @@ use crate::ports::ports_cbRegister;
 use crate::running;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{ReadB, WriteB};
-use crate::utility::utility_loadFile;
 use core::cmp::min;
-use core::ffi::{CStr, c_int, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::{c_int, c_uchar, c_uint, c_ushort, c_void};
 use core::mem::size_of;
 use core::ptr::null_mut;
+use std::fs;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -75,7 +75,7 @@ const cga_gfxpal: [[[c_uchar; 4]; 2]; 2] = [
     ],
 ];
 
-static mut cga_font: [c_uchar; 4096] = [0; 4096];
+static mut cga_font: Vec<u8> = Vec::new();
 static mut cga_framebuffer: [[c_uint; HEIGHT_2 as usize]; WIDTH as usize] =
     [[0; HEIGHT_2 as usize]; WIDTH as usize];
 static mut cga_indexreg: c_uchar = 0;
@@ -97,8 +97,12 @@ fn cga_color(c: c_uchar) -> c_uint {
 
 pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     unsafe {
-        let cs: &CStr = c"roms/video/cgachar.bin";
-        if utility_loadFile(cga_font.as_mut_ptr(), 4096, cs.as_ptr() as *mut c_uchar) != 0 {
+        if let Ok(buf) = fs::read("roms/video/cgachar.bin") {
+            if buf.len() != 4096 {
+                return false;
+            }
+            cga_font = buf;
+        } else {
             return false;
         }
         if let Err(_) = sdl_console.set(console.clone()) {

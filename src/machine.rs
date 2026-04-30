@@ -22,11 +22,11 @@ use crate::modules::{
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType, cpu_reset};
-use crate::utility::utility_loadFile;
 
 use core::ffi::{c_double, c_int, c_ulong, c_void};
 use core::mem::transmute;
 use core::ptr::null_mut;
+use std::fs;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_int {
@@ -167,8 +167,12 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
             if mem.memtype == MACHINE_MEM_RAM {
                 memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), temp.as_mut_ptr());
             } else if mem.memtype == MACHINE_MEM_ROM {
-                let ret = utility_loadFile(temp.as_mut_ptr(), mem.size as usize, mem.filename);
-                if (mem.required == MACHINE_ROM_REQUIRED) && ret != 0 {
+                if let Ok(buf) = fs::read(mem.filename) {
+                    if buf.len() != mem.size as usize {
+                        panic!("readed size:{} memsize: {}", buf.len(), mem.size);
+                    }
+                    temp = buf;
+                } else if mem.required == MACHINE_ROM_REQUIRED {
                     return -1;
                 }
                 memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
