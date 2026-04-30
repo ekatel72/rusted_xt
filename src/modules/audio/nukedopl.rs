@@ -1061,7 +1061,7 @@ pub unsafe extern "C" fn OPL3_Generate(chip: *mut opl3_chip, buf: *mut Bit16s, s
             (*chip).vibpos = ((*chip).vibpos + 1) & 7;
         }
 
-        (*chip).timer += 1;
+        (*chip).timer = (*chip).timer.wrapping_add(1);
 
         (*chip).eg_add = 0;
         if (*chip).eg_timer != 0 {
@@ -1081,7 +1081,7 @@ pub unsafe extern "C" fn OPL3_Generate(chip: *mut opl3_chip, buf: *mut Bit16s, s
                 (*chip).eg_timer = 0;
                 (*chip).eg_timerrem = 1;
             } else {
-                (*chip).eg_timer += 1;
+                (*chip).eg_timer = (*chip).eg_timer.wrapping_add(1);
                 (*chip).eg_timerrem = 0;
             }
         }

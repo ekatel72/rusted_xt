@@ -133,8 +133,12 @@ pub unsafe extern "C" fn sdlaudio_moveBuffer(dst: *mut c_uchar, len: usize) {
 
         let size = SAMPLE_BUFFER as usize;
         let start = i;
+        let shift_amount = len >> 1;
         for i in start..(sdlaudio_bufferpos as usize) {
-            let idx = i - (len >> 1);
+            if i < shift_amount {
+                continue;
+            }
+            let idx = i - shift_amount;
             if idx >= size || i >= size {
                 break;
             }

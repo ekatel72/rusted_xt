@@ -764,7 +764,7 @@ pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: c_ushort) -> c_uchar
                 vga_DAC.step += 1;
                 if vga_DAC.step >= 3 {
                     vga_DAC.step = 0;
-                    vga_DAC.index += 1;
+                    vga_DAC.index = vga_DAC.index.wrapping_add(1);
                 }
                 value
             }

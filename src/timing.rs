@@ -56,7 +56,9 @@ pub fn timing_loop() {
                         func(tmr.data);
                     }
                     tmr.previous += tmr.interval;
-                    if (timing_cur - tmr.previous) >= (tmr.interval * 100) {
+                    if timing_cur > tmr.previous
+                        && (timing_cur - tmr.previous) >= (tmr.interval * 100)
+                    {
                         tmr.previous = timing_cur;
                     }
                 }
