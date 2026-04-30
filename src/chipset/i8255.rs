@@ -1,15 +1,14 @@
 #![allow(non_snake_case)]
 
 use core::ffi::{c_uchar, c_uint, c_void};
-use core::mem::size_of;
-use core::ptr::null_mut;
+use std::ptr::{null_mut, write_bytes};
 
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_selectGate, pcspeaker_setGateState};
 use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{
     KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB,
-    VideoType, WriteB, memset,
+    VideoType, WriteB,
 };
 
 #[allow(unused)]
@@ -86,7 +85,7 @@ pub fn i8255_init(
     pcspeaker: *mut PCSPEAKER_t,
 ) {
     unsafe {
-        memset(i8255 as *mut c_void, 0, size_of::<I8255_t>());
+        write_bytes(i8255, 0, 1);
         (*i8255).keystate = keystate;
         (*i8255).pcspeaker = pcspeaker;
 

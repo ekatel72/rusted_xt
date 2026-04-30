@@ -2,8 +2,8 @@
 #![allow(static_mut_refs)]
 
 use core::ffi::{c_double, c_int, c_short, c_uchar, c_uint, c_ushort, c_void};
-use core::ptr::null_mut;
 use core::slice::from_raw_parts_mut;
+use std::ptr::{null_mut, write_bytes};
 
 use crate::machine_defines::MACHINE_t;
 use crate::modules::audio::blaster::blaster_getSample;
@@ -11,7 +11,7 @@ use crate::timing::{
     TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
     timing_updateIntervalFreq,
 };
-use crate::types::{SAMPLE_RATE, memset};
+use crate::types::SAMPLE_RATE;
 
 const SAMPLE_BUFFER: c_ushort = 4800;
 const AUDIO_S16: c_ushort = 32784;
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sdlaudio_bufferSample(val: c_short) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_moveBuffer(dst: *mut c_uchar, len: usize) {
     unsafe {
-        memset(dst as *mut c_void, 0, len);
+        write_bytes(dst, 0, len);
         let dst: &mut [c_uchar] = from_raw_parts_mut(dst, len);
         if sdlaudio_bufferpos < (SAMPLE_BUFFER as c_double * 0.75) as c_short {
             timing_timerEnable(sdlaudio_timer);

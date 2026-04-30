@@ -1,14 +1,13 @@
 #![allow(non_snake_case)]
 
 use core::ffi::{c_float, c_int, c_uchar, c_uint, c_ushort, c_void};
-use core::mem::size_of;
-use core::ptr::null_mut;
+use std::ptr::{null_mut, write_bytes};
 
 use crate::chipset::{i8259::I8259_t, i8259::i8259_doirq};
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_setGateState};
 use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB, memset};
+use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -238,7 +237,7 @@ pub unsafe extern "C" fn i8253_init(
     pcspeaker: *mut PCSPEAKER_t,
 ) {
     unsafe {
-        memset(i8253 as *mut c_void, 0, size_of::<I8253_t>());
+        write_bytes(i8253, 0, 1);
 
         (*i8253).cbdata.i8253 = i8253 as *mut c_void;
         (*i8253).cbdata.i8259 = i8259;

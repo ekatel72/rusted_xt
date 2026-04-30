@@ -7,12 +7,11 @@ use core::arch::asm;
 use core::ffi::{c_char, c_int, c_long, c_short, c_uchar, c_uint, c_ulong, c_ushort, c_void};
 
 use core::cmp::{max, min};
-use core::mem::size_of;
-use core::ptr::null_mut;
+use core::ptr::{null_mut, write_bytes};
 use core::slice::from_raw_parts_mut;
 
 use crate::ports::ports_cbRegister;
-use crate::types::{ReadB, SAMPLE_RATE, WriteB, memset};
+use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
 pub type Bitu = usize;
 pub type Bits = isize;
@@ -1147,7 +1146,7 @@ pub unsafe extern "C" fn OPL3_GenerateResampled(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_Reset(chip: *mut opl3_chip, samplerate: Bit32u) {
     unsafe {
-        memset(chip as *mut c_void, 0, size_of::<opl3_chip>());
+        write_bytes(chip, 0, 1);
         for slotnum in 0..36 {
             (*chip).slot[slotnum].chip = chip;
             (*chip).slot[slotnum].mod_ = &mut (*chip).zeromod;

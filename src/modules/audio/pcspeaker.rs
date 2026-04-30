@@ -1,11 +1,11 @@
 #![allow(non_snake_case)]
 
 use core::ffi::{c_short, c_uchar, c_void};
-use core::mem::size_of;
+use std::ptr::write_bytes;
 
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{
-    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_GATE_TIMER2, PC_SPEAKER_USE_TIMER2, SAMPLE_RATE, memset,
+    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_GATE_TIMER2, PC_SPEAKER_USE_TIMER2, SAMPLE_RATE,
 };
 
 const PC_SPEAKER_MOVEMENT: c_short = 800;
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> c_short {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pcspeaker_init(spk: *mut PCSPEAKER_t) {
     unsafe {
-        memset(spk as *mut c_void, 0, size_of::<PCSPEAKER_t>());
+        write_bytes(spk, 0, 1);
         (*spk).pcspeaker_gateSelect = PC_SPEAKER_GATE_DIRECT;
         timing_addTimer(
             pcspeaker_callback as *mut c_void,

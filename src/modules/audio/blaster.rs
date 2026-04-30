@@ -8,11 +8,10 @@ use crate::timing::{
     TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
     timing_updateIntervalFreq,
 };
-use crate::types::{ReadB, WriteB, memmove, memset};
+use crate::types::{ReadB, WriteB, memmove};
 
 use core::ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void};
-use core::mem::size_of;
-use core::ptr::null_mut;
+use std::ptr::{null_mut, write_bytes};
 
 const cmd_E2_table: [c_short; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 
@@ -314,7 +313,7 @@ pub unsafe extern "C" fn blaster_init(
     irq: c_uchar,
 ) {
     unsafe {
-        memset(blaster as *mut c_void, 0, size_of::<BLASTER_t>());
+        write_bytes(blaster, 0, 1);
         (*blaster).i8237 = i8237;
         (*blaster).i8259 = i8259;
         (*blaster).dmachan = dma;

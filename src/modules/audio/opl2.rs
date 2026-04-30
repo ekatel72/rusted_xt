@@ -2,16 +2,13 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use core::mem::size_of;
-use core::{
-    ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void},
-    ptr::null_mut,
-};
+use core::ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void};
 use mish::{powf, sin};
+use std::ptr::{null_mut, write_bytes};
 
 use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable};
-use crate::types::{ReadB, SAMPLE_RATE, WriteB, memset};
+use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
 const chanopnum: [[c_uchar; 2]; 9] = [
     [0x00, 0x03],
@@ -271,7 +268,7 @@ pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_init(opl2: *mut OPL2_t) {
     unsafe {
-        memset(opl2 as *mut c_void, 0, size_of::<OPL2_t>());
+        write_bytes(opl2, 0, 1);
         ports_cbRegister(
             0x388,
             2,
