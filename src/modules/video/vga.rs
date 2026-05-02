@@ -810,7 +810,7 @@ pub unsafe extern "C" fn vga_hblankCallback(_: *mut c_void) {
     unsafe {
         timing_timerEnable(vga_hblankEndTimer);
         vga_status1 |= 0x01;
-        vga_curScanline += 1;
+        vga_curScanline = vga_curScanline.wrapping_add(1);
         if vga_curScanline as c_ulong == vga_vblankstart {
             vga_status1 |= 0x08;
         } else if vga_curScanline as c_ulong == vga_vblankend {

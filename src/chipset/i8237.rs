@@ -204,7 +204,7 @@ pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: c_uchar) -> c_uchar
             (*i8237).chan[ch].page + (*i8237).chan[ch].addr,
         );
         (*i8237).chan[ch].addr += (*i8237).chan[ch].addrinc;
-        (*i8237).chan[ch].count -= 1;
+        (*i8237).chan[ch].count = (*i8237).chan[ch].count.wrapping_sub(1);
         if (*i8237).chan[ch].count == 0xFFFF {
             if (*i8237).chan[ch].autoinit != 0 {
                 (*i8237).chan[ch].count = (*i8237).chan[ch].reloadcount;
