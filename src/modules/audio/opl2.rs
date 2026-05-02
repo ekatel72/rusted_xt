@@ -43,7 +43,6 @@ const opl2_suslevel: [f64; 16] = [
 
 pub const VOLUME_CONST: f64 = 1.2;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2CB_t {
     pub chan: u8,
@@ -51,7 +50,6 @@ pub struct OPL2CB_t {
     pub opl2: *mut c_void,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2_t__bindgen_ty_2 {
     pub timer: u32,
@@ -72,7 +70,6 @@ pub struct OPL2_t__bindgen_ty_2 {
     pub opdata: OPL2CB_t,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2_t__bindgen_ty_1 {
     pub fnum: u16,
@@ -81,7 +78,6 @@ pub struct OPL2_t__bindgen_ty_1 {
     pub on: u8,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2_t {
     pub addr: u8,
@@ -90,7 +86,6 @@ pub struct OPL2_t {
     pub oper: [OPL2_t__bindgen_ty_2; 22usize],
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: u8) {
     unsafe {
         if (*opl2).addr >= 0x20 && (*opl2).addr <= 0x35 {
@@ -138,7 +133,6 @@ pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: u16, value: u8) {
     unsafe {
         match portnum & 1 {
@@ -156,7 +150,6 @@ pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: u16, value: u8) 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         if (portnum & 1) == 0 {
@@ -179,7 +172,6 @@ pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> i16 {
     unsafe {
         let mut val = 0.0;
@@ -193,7 +185,6 @@ pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> i16 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
     unsafe {
         let mut chan: usize;
@@ -263,7 +254,6 @@ pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn opl2_init(opl2: *mut OPL2_t) {
     unsafe {
         write_bytes(opl2, 0, 1);

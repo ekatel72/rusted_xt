@@ -28,7 +28,6 @@ use core::mem::transmute;
 use core::ptr::null_mut;
 use std::fs;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
     unsafe {
         if machine.is_null() {
@@ -136,7 +135,6 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -> i32 {
     unsafe {
         let mut arr: Option<&[MACHINEMEM_t; 5]> = None;
@@ -199,7 +197,6 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn machine_list() {
     unsafe {
         println!("Valid {} machines:", STR_TITLE);

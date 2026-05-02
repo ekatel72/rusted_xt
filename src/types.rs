@@ -137,7 +137,6 @@ pub union _bytewordregs_ {
     pub byteregs: [u8; 8usize],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CPU_t {
     pub regs: _bytewordregs_,

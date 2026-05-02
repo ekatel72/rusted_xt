@@ -40,7 +40,6 @@ pub unsafe extern "C" fn i8255_readport(i8255: *mut c_void, portnum: u16) -> u8 
     return 0xFF;
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8255_writeport(i8255: *mut c_void, portnum: u16, value: u8) {
     unsafe {
         let i8255 = i8255 as *mut I8255_t;
@@ -69,7 +68,6 @@ pub unsafe extern "C" fn i8255_writeport(i8255: *mut c_void, portnum: u16, value
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8255_refreshToggle(i8255: *mut c_void) {
     unsafe {
         let i8255 = i8255 as *mut I8255_t;

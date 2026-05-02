@@ -17,7 +17,7 @@ const UART_IRQ_RX_ENABLE: u8 = 1;
 
 pub type TxCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: u8);
 pub type McrCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: u8);
-#[repr(C)]
+
 #[derive(Debug, Copy, Clone)]
 pub struct UART_t {
     pub rx: u8,
@@ -25,10 +25,8 @@ pub struct UART_t {
     pub rxnew: u8,
     pub dlab: u8,
     pub ien: u8,
-    pub iir: u8,
     pub lcr: u8,
     pub mcr: u8,
-    pub lsr: u8,
     pub msr: u8,
     pub lastmsr: u8,
     pub scratch: u8,
@@ -45,7 +43,6 @@ pub struct UART_t {
 //5, 6, 7, or 8 bit words based on bits 1-0 in LCR
 const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let uart = uart as *mut UART_t;
@@ -101,7 +98,6 @@ pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: u32, value: u8)
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let mut ret: u8 = 0; // xFF;
@@ -191,7 +187,6 @@ pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn uart_rxdata(uart: *mut UART_t, value: u8) {
     unsafe {
         (*uart).rx = value;
@@ -202,7 +197,7 @@ pub unsafe extern "C" fn uart_rxdata(uart: *mut UART_t, value: u8) {
         }
     }
 }
-#[unsafe(no_mangle)]
+
 pub unsafe extern "C" fn uart_init(
     uart: *mut UART_t,
     i8259: *mut I8259_t,

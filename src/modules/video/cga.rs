@@ -170,7 +170,6 @@ pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     unsafe {
         let (mode, colorset, intensity, blinkenable): (u8, u8, u8, u8) =
@@ -410,7 +409,6 @@ pub unsafe extern "C" fn cga_update(start_x: u32, start_y: u32, end_x: u32, end_
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: u32, value: u8) {
     unsafe {
         match port {
@@ -427,7 +425,6 @@ pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: u32, value: u8) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: u32) -> u8 {
     unsafe {
         match port {
@@ -445,13 +442,11 @@ pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: u32) -> u8 {
         return cga_regs[min(15, port as usize - 0x3D0)]; //0xFF;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_blinkCallback(_: *mut c_void) {
     unsafe {
         cga_cursor_blink_state ^= 1;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_scanlineCallback(_: *mut c_void) {
     unsafe {
         /*
@@ -490,7 +485,6 @@ fn renderer() -> impl FnMut() {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let addr = addr - 0xB8000;
@@ -499,7 +493,6 @@ pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: u32, value: u8) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let addr = addr - 0xB8000;
@@ -510,7 +503,6 @@ pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: u32) -> u8 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cga_drawCallback(_: *mut c_void) {
     unsafe {
         cga_doDraw = true;

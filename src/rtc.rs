@@ -28,10 +28,8 @@ fn rtc_read(_: *mut c_void, addr: u16) -> u8 {
     (rh << 4) | rl
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtc_write(_: *mut c_void, _: u16, _: u8) {}
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtc_init() {
     unsafe {
         ports_cbRegister(

@@ -10,14 +10,13 @@ use crate::types::{
 
 const PC_SPEAKER_MOVEMENT: i16 = 800;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct PCSPEAKER_t {
     pub pcspeaker_gateSelect: u8,
     pub pcspeaker_gate: [u8; 2usize],
     pub pcspeaker_amplitude: i16,
 }
-#[unsafe(no_mangle)]
+
 pub unsafe extern "C" fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
     unsafe {
         if (*spk).pcspeaker_gateSelect == PC_SPEAKER_USE_TIMER2 {
@@ -48,7 +47,6 @@ pub unsafe extern "C" fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn pcspeaker_setGateState(spk: *mut PCSPEAKER_t, gate: u8, value: u8) {
     unsafe {
         // assert!(gate < 2);
@@ -59,21 +57,18 @@ pub unsafe extern "C" fn pcspeaker_setGateState(spk: *mut PCSPEAKER_t, gate: u8,
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn pcspeaker_selectGate(spk: *mut PCSPEAKER_t, value: u8) {
     unsafe {
         (*spk).pcspeaker_gateSelect = value;
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> i16 {
     unsafe {
         return (*spk).pcspeaker_amplitude;
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn pcspeaker_init(spk: *mut PCSPEAKER_t) {
     unsafe {
         write_bytes(spk, 0, 1);

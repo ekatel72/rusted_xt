@@ -137,7 +137,6 @@ const envelope_sin: [envelope_sinfunc; 8] = [
     OPL3_EnvelopeCalcSin7_Ptr as envelope_sinfunc,
 ];
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _opl3_writebuf {
     pub time: Bit64u,
@@ -146,7 +145,6 @@ pub struct _opl3_writebuf {
 }
 pub type opl3_writebuf = _opl3_writebuf;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _opl3_chip {
     pub channel: [opl3_channel; 18usize],
@@ -187,7 +185,6 @@ pub struct _opl3_chip {
 }
 pub type opl3_chip = _opl3_chip;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _opl3_slot {
     pub channel: *mut opl3_channel,
@@ -222,7 +219,6 @@ pub struct _opl3_slot {
 }
 pub type opl3_slot = _opl3_slot;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _opl3_channel {
     pub slots: [*mut opl3_slot; 2usize],
@@ -242,7 +238,6 @@ pub struct _opl3_channel {
 }
 pub type opl3_channel = _opl3_channel;
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeUpdateKSL(slot: *mut opl3_slot) {
     unsafe {
         let idx = ((*(*slot).channel).f_num >> 6) as usize;
@@ -255,7 +250,6 @@ unsafe extern "C" fn OPL3_EnvelopeUpdateKSL(slot: *mut opl3_slot) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelSetupAlg(channel: *mut opl3_channel) {
     unsafe {
         if (*channel).chtype == ChType::Drum {
@@ -352,7 +346,6 @@ unsafe extern "C" fn OPL3_ChannelSetupAlg(channel: *mut opl3_channel) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelSet4Op(chip: *mut opl3_chip, data: Bit8u) {
     unsafe {
         for bit in 0u8..6 {
@@ -373,7 +366,6 @@ unsafe extern "C" fn OPL3_ChannelSet4Op(chip: *mut opl3_chip, data: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotWrite20(slot: *mut opl3_slot, data: Bit8u) {
     unsafe {
         if ((data >> 7) & 0x01) != 0 {
@@ -388,7 +380,6 @@ unsafe extern "C" fn OPL3_SlotWrite20(slot: *mut opl3_slot, data: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotWrite40(slot: *mut opl3_slot, data: Bit8u) {
     unsafe {
         (*slot).reg_ksl = (data >> 6) & 0x03;
@@ -397,7 +388,6 @@ unsafe extern "C" fn OPL3_SlotWrite40(slot: *mut opl3_slot, data: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotWrite60(slot: *mut opl3_slot, data: Bit8u) {
     unsafe {
         (*slot).reg_ar = (data >> 4) & 0x0f;
@@ -405,7 +395,6 @@ unsafe extern "C" fn OPL3_SlotWrite60(slot: *mut opl3_slot, data: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotWrite80(slot: *mut opl3_slot, data: Bit8u) {
     unsafe {
         (*slot).reg_sl = (data >> 4) & 0x0f;
@@ -416,7 +405,6 @@ unsafe extern "C" fn OPL3_SlotWrite80(slot: *mut opl3_slot, data: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotWriteE0(slot: *mut opl3_slot, data: Bit8u) {
     unsafe {
         (*slot).reg_wf = data & 0x07;
@@ -426,7 +414,6 @@ unsafe extern "C" fn OPL3_SlotWriteE0(slot: *mut opl3_slot, data: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelWriteA0(channel: *mut opl3_channel, data: Bit8u) {
     unsafe {
         if (*(*channel).chip).newm != 0 && (*channel).chtype == ChType::Op4_2 {
@@ -446,20 +433,17 @@ unsafe extern "C" fn OPL3_ChannelWriteA0(channel: *mut opl3_channel, data: Bit8u
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeKeyOn(slot: *mut opl3_slot, type_: Egk) {
     unsafe {
         (*slot).key |= type_ as Bit8u;
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeKeyOff(slot: *mut opl3_slot, type_: Egk) {
     unsafe {
         (*slot).key &= !(type_ as Bit8u);
     }
 }
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelUpdateRhythm(chip: *mut opl3_chip, data: Bit8u) {
     unsafe {
         let channel6: *mut opl3_channel;
@@ -533,7 +517,6 @@ unsafe extern "C" fn OPL3_ChannelUpdateRhythm(chip: *mut opl3_chip, data: Bit8u)
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelWriteB0(channel: *mut opl3_channel, data: Bit8u) {
     unsafe {
         if (*(*channel).chip).newm != 0 && (*channel).chtype == ChType::Op4_2 {
@@ -555,7 +538,6 @@ unsafe extern "C" fn OPL3_ChannelWriteB0(channel: *mut opl3_channel, data: Bit8u
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelKeyOn(channel: *mut opl3_channel) {
     unsafe {
         if (*(*channel).chip).newm != 0 {
@@ -575,7 +557,6 @@ unsafe extern "C" fn OPL3_ChannelKeyOn(channel: *mut opl3_channel) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelKeyOff(channel: *mut opl3_channel) {
     unsafe {
         if (*(*channel).chip).newm != 0 {
@@ -595,7 +576,6 @@ unsafe extern "C" fn OPL3_ChannelKeyOff(channel: *mut opl3_channel) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_ChannelWriteC0(channel: *mut opl3_channel, data: Bit8u) {
     unsafe {
         (*channel).fb = (data & 0x0e) >> 1;
@@ -627,7 +607,6 @@ unsafe extern "C" fn OPL3_ChannelWriteC0(channel: *mut opl3_channel, data: Bit8u
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcExp(level: u32) -> i16 {
     unsafe {
         let shift = ((min(level, 0x1fff)) >> 8) as u8;
@@ -637,7 +616,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcExp(level: u32) -> i16 {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin0(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -652,7 +630,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin0(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin1(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -667,7 +644,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin1(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin2(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -680,7 +656,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin2(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin3(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -693,7 +668,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin3(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin4(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -710,7 +684,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin4(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin5(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -725,7 +698,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin5(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin6(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let phase = phase & 0x3ff;
@@ -735,7 +707,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin6(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalcSin7(phase: Bit16u, envelope: Bit16u) -> Bit16s {
     unsafe {
         let mut phase = phase & 0x3ff;
@@ -752,12 +723,10 @@ unsafe extern "C" fn OPL3_EnvelopeCalcSin7(phase: Bit16u, envelope: Bit16u) -> B
     }
 }
 
-#[unsafe(no_mangle)]
 fn OPL3_ClipSample(sample: Bit32s) -> Bit16s {
     max(-32768, min(sample as Bit16s, 32767))
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotCalcFB(slot: *mut opl3_slot) {
     unsafe {
         if (*(*slot).channel).fb != 0x00 {
@@ -769,7 +738,6 @@ unsafe extern "C" fn OPL3_SlotCalcFB(slot: *mut opl3_slot) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_EnvelopeCalc(slot: *mut opl3_slot) {
     unsafe {
         let mut reset: Bit8u = 0;
@@ -874,7 +842,6 @@ unsafe extern "C" fn OPL3_EnvelopeCalc(slot: *mut opl3_slot) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_read(chip: *mut opl3_chip, portnum: u32) -> u8 {
     unsafe {
         if (portnum & 1) == 0 {
@@ -897,7 +864,6 @@ unsafe extern "C" fn OPL3_read(chip: *mut opl3_chip, portnum: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_PhaseGenerate(slot: *mut opl3_slot) {
     unsafe {
         let chip = (*slot).chip;
@@ -981,7 +947,6 @@ unsafe extern "C" fn OPL3_PhaseGenerate(slot: *mut opl3_slot) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn OPL3_SlotGenerate(slot: *mut opl3_slot) {
     unsafe {
         if let Some(func) = envelope_sin.get((*slot).reg_wf as usize) {
@@ -993,7 +958,6 @@ unsafe extern "C" fn OPL3_SlotGenerate(slot: *mut opl3_slot) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_Generate(chip: *mut opl3_chip, buf: *mut Bit16s, size: Bit32u) {
     unsafe {
         let buf_slice = from_raw_parts_mut(buf, 2);
@@ -1105,7 +1069,6 @@ pub unsafe extern "C" fn OPL3_Generate(chip: *mut opl3_chip, buf: *mut Bit16s, s
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_GenerateResampled(
     chip: *mut opl3_chip,
     buf: *mut Bit16s,
@@ -1143,7 +1106,6 @@ pub unsafe extern "C" fn OPL3_GenerateResampled(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_Reset(chip: *mut opl3_chip, samplerate: Bit32u) {
     unsafe {
         write_bytes(chip, 0, 1);
@@ -1189,7 +1151,6 @@ pub unsafe extern "C" fn OPL3_Reset(chip: *mut opl3_chip, samplerate: Bit32u) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_WriteReg(chip: *mut opl3_chip, reg: Bit16u, v: Bit8u) {
     unsafe {
         let high = ((reg >> 8) & 0x01) as Bit8u;
@@ -1294,7 +1255,6 @@ fn OPL3_WriteRegBuffered(chip: *mut opl3_chip, v: Bit8u) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_GenerateStream(
     chip: *mut opl3_chip,
     sndptr: *mut Bit16s,
@@ -1309,7 +1269,6 @@ pub unsafe extern "C" fn OPL3_GenerateStream(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_getSample(chip: *mut opl3_chip) -> i16 {
     unsafe {
         let mut ret: [i16; 2] = [0, 0];
@@ -1318,7 +1277,6 @@ pub unsafe extern "C" fn OPL3_getSample(chip: *mut opl3_chip) -> i16 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_write(chip: *mut opl3_chip, portnum: u32, value: u8) {
     unsafe {
         match portnum {
@@ -1334,7 +1292,6 @@ pub unsafe extern "C" fn OPL3_write(chip: *mut opl3_chip, portnum: u32, value: u
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn OPL3_init(chip: *mut opl3_chip) {
     unsafe {
         OPL3_Reset(chip, SAMPLE_RATE as Bit32u);

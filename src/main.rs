@@ -18,7 +18,9 @@ mod types;
 extern crate mish;
 
 use crate::args::apply_args;
-use crate::chipset::i8259::{I8259_t, i8259_doirq};
+use crate::chipset::i8259::{i8259_doirq};
+use crate::cpu::exec::cpu_exec;
+use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::machine_init;
 use crate::machine_defines::MACHINE_t;
 use crate::memory::memory_init;
@@ -31,7 +33,7 @@ use crate::modules::video::sdlconsole::{
 use crate::ports::ports_init;
 use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
 use crate::timing::{timing_loop, timing_timerEnable};
-use crate::types::{CPU_t, STR_TITLE, STR_VERSION};
+use crate::types::{STR_TITLE, STR_VERSION};
 use clap::Parser;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -42,21 +44,6 @@ pub static mut cpuLimitTimer: u32 = 0;
 pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
 pub static mut running: bool = true;
-
-unsafe extern "C" {
-    pub fn cpu_read(cpu: *mut CPU_t, addr: u32) -> u8;
-    pub fn cpu_readw(cpu: *mut CPU_t, addr: u32) -> u16;
-    pub fn cpu_write(cpu: *mut CPU_t, addr32: u32, value: u8);
-    pub fn cpu_writew(cpu: *mut CPU_t, addr32: u32, value: u16);
-    pub fn cpu_intcall(cpu: *mut CPU_t, intnum: u8);
-    pub fn cpu_reset(cpu: *mut CPU_t);
-    pub fn cpu_interruptCheck(cpu: *mut CPU_t, i8259: *mut I8259_t);
-    pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32);
-    pub fn port_write(cpu: *mut CPU_t, portnum: u16, value: u8);
-    pub fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16);
-    pub fn port_read(cpu: *mut CPU_t, portnum: u16) -> u8;
-    pub fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16;
-}
 
 fn optimer(_: *mut c_void) {
     unsafe {

@@ -9,7 +9,6 @@ use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8253CB_t {
     pub i8253: *mut c_void,
@@ -17,14 +16,8 @@ pub struct I8253CB_t {
     pub pcspeaker: *mut PCSPEAKER_t,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8253_t {
-    pub chandata: [u16; 3usize],
-    pub accessmode: [u8; 3usize],
-    pub bytetoggle: [u8; 3usize],
-    pub effectivedata: [u32; 3usize],
-    pub chanfreq: [f32; 3usize],
     pub active: [u8; 3usize],
     pub counter: [i32; 3usize],
     pub reload: [i32; 3usize],
@@ -37,7 +30,6 @@ pub struct I8253_t {
     pub cbdata: I8253CB_t,
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8) {
     unsafe {
         let i8253 = i8253 as *mut I8253_t;
@@ -120,7 +112,6 @@ pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         let i8253 = i8253 as *mut I8253_t;
@@ -154,20 +145,12 @@ pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8253_timerCallback0(i8259: *mut I8259_t) {
     unsafe {
         i8259_doirq(i8259, 0);
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8253_timerCallback1(_: *mut I8259_t) {}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8253_timerCallback2(_: *mut I8259_t) {}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8253_tickCallback(i8253cb: *mut I8253CB_t) {
     unsafe {
         let i8253: *mut I8253_t = (*i8253cb).i8253 as *mut I8253_t;
@@ -230,7 +213,6 @@ pub unsafe extern "C" fn i8253_tickCallback(i8253cb: *mut I8253CB_t) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8253_init(
     i8253: *mut I8253_t,
     i8259: *mut I8259_t,

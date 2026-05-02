@@ -15,7 +15,6 @@ use std::{ptr, ptr::null_mut, ptr::write_bytes};
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct BLASTER_t {
     pub i8237: *mut i8237::I8237_t,
@@ -24,8 +23,6 @@ pub struct BLASTER_t {
     pub sample: i16,
     pub readbuf: [u8; 16usize],
     pub readlen: u8,
-    pub readready: u8,
-    pub writebuf: u8,
     pub timeconst: u8,
     pub samplerate: f64,
     pub timer: u32,
@@ -42,7 +39,6 @@ pub struct BLASTER_t {
     pub activedma: u8,
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {
     unsafe {
         if (*blaster).readlen >= 16 {
@@ -55,7 +51,6 @@ unsafe extern "C" fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn blaster_reset(blaster: *mut BLASTER_t) {
     unsafe {
         (*blaster).dspenable = 0;
@@ -65,7 +60,6 @@ unsafe extern "C" fn blaster_reset(blaster: *mut BLASTER_t) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
     unsafe {
         match (*blaster).lastcmd {
@@ -215,7 +209,6 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
     unsafe {
         let ret = (*blaster).readbuf[0];
@@ -230,7 +223,6 @@ unsafe extern "C" fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn blaster_generateSample(blaster: *mut BLASTER_t) {
     //for DMA mode
     unsafe {
@@ -262,7 +254,6 @@ unsafe extern "C" fn blaster_generateSample(blaster: *mut BLASTER_t) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value: u8) {
     unsafe {
         let addr = addr & 0x0F;
@@ -279,7 +270,6 @@ pub unsafe extern "C" fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 {
     unsafe {
         match addr & 0x0F {
@@ -297,12 +287,10 @@ pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn blaster_getSample(blaster: *mut BLASTER_t) -> i16 {
     unsafe { (*blaster).sample }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn blaster_init(
     blaster: *mut BLASTER_t,
     i8237: *mut i8237::I8237_t,

@@ -24,7 +24,6 @@ pub static mut timing_cur: u64 = 0;
 pub static mut timing_freq: u64 = 0;
 pub static mut timers: Vec<TIMER> = Vec::new();
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn timing_getFreq() -> u64 {
     unsafe { timing_freq }
 }

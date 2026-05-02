@@ -19,23 +19,14 @@ const AUDIO_S16: u16 = 32784;
 use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3_GenerateStream};
 use crate::modules::audio::pcspeaker::pcspeaker_getSample;
 
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_mutex: *mut SDL_mutex = null_mut();
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_canFill: *mut SDL_cond = null_mut();
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_canBuffer: *mut SDL_cond = null_mut();
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_useMachine: *mut MACHINE_t = null_mut();
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_rateFast: f64 = 0.0;
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_timer: u32 = 0;
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_bufferpos: i16 = 0;
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_updateTiming: u8 = 0;
-#[unsafe(no_mangle)]
 pub static mut sdlaudio_buffer: [u8; SAMPLE_BUFFER as usize] = [0; SAMPLE_BUFFER as usize];
 
 unsafe extern "C" {
@@ -81,7 +72,6 @@ pub struct SDL_cond {
     _unused: [u8; 0],
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_bufferSample(val: i16) {
     unsafe {
         let idx = sdlaudio_bufferpos as usize;
@@ -105,7 +95,6 @@ pub unsafe extern "C" fn sdlaudio_bufferSample(val: i16) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_moveBuffer(dst: *mut u8, len: usize) {
     unsafe {
         write_bytes(dst, 0, len);
@@ -148,14 +137,12 @@ pub unsafe extern "C" fn sdlaudio_moveBuffer(dst: *mut u8, len: usize) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_fill(_: *mut c_void, stream: *mut u8, len: i32) {
     unsafe {
         sdlaudio_moveBuffer(stream, len as usize);
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
     unsafe {
         if machine.is_null() {
@@ -204,7 +191,6 @@ pub unsafe extern "C" fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_generateSample(_: *mut c_void) {
     unsafe {
         let mut val: i16 = pcspeaker_getSample(&mut (*sdlaudio_useMachine).pcspeaker) / 3;
@@ -226,7 +212,6 @@ pub unsafe extern "C" fn sdlaudio_generateSample(_: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sdlaudio_updateSampleTiming() {
     unsafe {
         if sdlaudio_updateTiming == SDLAUDIO_TIMING_FAST {

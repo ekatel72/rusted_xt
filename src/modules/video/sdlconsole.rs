@@ -420,7 +420,6 @@ impl SdlConsole {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn sdlconsole_keyRepeat(_: *mut c_void) {
     unsafe {
         sdlconsole_doRepeat = true;

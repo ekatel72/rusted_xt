@@ -12,7 +12,6 @@ use crate::{
     },
 };
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
     let mut loopcount: u32 = 0;
     while loopcount < execloops {

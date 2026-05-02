@@ -11,16 +11,12 @@ use core::ptr::null_mut;
 pub const MEMORY_RANGE: usize = 1048576;
 pub const MEMORY_MASK: u32 = 1048575;
 
-#[unsafe(no_mangle)]
 pub static mut memory_mapRead: [*mut u8; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
-#[unsafe(no_mangle)]
 pub static mut memory_mapWrite: [*mut u8; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
-#[unsafe(no_mangle)]
 pub static mut memory_udata: [*mut c_void; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
 static mut memory_mapReadCallback: Option<ReadB> = None;
 static mut memory_mapWriteCallback: Option<WriteB> = None;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
     unsafe {
         let addr32 = (addr32 & MEMORY_MASK) as usize;
@@ -33,7 +29,6 @@ pub unsafe extern "C" fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
     unsafe {
         let addr32 = addr32 & MEMORY_MASK;
@@ -50,7 +45,6 @@ pub unsafe extern "C" fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn memory_mapRegister(start: u32, len: u32, readb: *mut u8, writeb: *mut u8) {
     unsafe {
         for i in 0..len {
@@ -71,7 +65,6 @@ pub unsafe extern "C" fn memory_mapRegister(start: u32, len: u32, readb: *mut u8
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn memory_mapCallbackRegister(
     start: u32,
     count: u32,
@@ -91,7 +84,6 @@ pub unsafe extern "C" fn memory_mapCallbackRegister(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn memory_init() -> i32 {
     unsafe {
         for i in 0..MEMORY_RANGE {

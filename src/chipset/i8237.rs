@@ -9,7 +9,6 @@ use crate::memory::{cpu_read, cpu_write};
 use crate::ports::ports_cbRegister;
 use crate::types::{CPU_t, ReadB, WriteB};
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8237_s__bindgen_ty_1 {
     pub page: u32,
@@ -20,19 +19,16 @@ pub struct I8237_s__bindgen_ty_1 {
     pub reloadcount: u16,
     pub autoinit: u8,
     pub mode: u8,
-    pub enable: u8,
     pub masked: u8,
     pub dreq: u8,
     pub terminal: u8,
     pub operation: u8,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8237_s {
     pub chan: [I8237_s__bindgen_ty_1; 4usize],
     pub flipflop: u8,
-    pub tempreg: u8,
     pub memtomem: u8,
     pub cpu: *mut CPU_t,
 }
@@ -48,7 +44,6 @@ fn i8237_reset(i8237: *mut I8237_t) {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
@@ -63,7 +58,6 @@ unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
@@ -80,7 +74,6 @@ unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
@@ -152,7 +145,6 @@ pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
@@ -189,7 +181,6 @@ pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
     unsafe {
         let ch = ch as usize;
@@ -216,7 +207,6 @@ pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
     unsafe {
         let ch = ch as usize;
@@ -245,7 +235,6 @@ pub unsafe extern "C" fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8237_init(i8237: *mut I8237_t, _: *mut CPU_t) {
     unsafe {
         i8237_reset(i8237);

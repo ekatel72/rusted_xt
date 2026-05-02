@@ -12,7 +12,6 @@ use core::cmp::min;
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct DISK_t {
     pub diskfile: *mut FILE,
@@ -21,13 +20,10 @@ pub struct DISK_t {
     pub sects: u16,
     pub heads: u16,
     pub inserted: u8,
-    pub filename: *mut i8,
 }
 
-#[unsafe(no_mangle)]
 pub static mut bootdrive: u8 = 0xFF;
 
-#[unsafe(no_mangle)]
 pub static mut biosdisk: [DISK_t; 4usize] = [DISK_t {
     diskfile: null_mut(),
     filesize: 0,
@@ -35,13 +31,10 @@ pub static mut biosdisk: [DISK_t; 4usize] = [DISK_t {
     sects: 0,
     heads: 0,
     inserted: 0,
-    filename: null_mut(),
 }; 4];
 
-#[unsafe(no_mangle)]
 pub static mut biosdisk_sectbuf: [u8; 512] = [0; 512];
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_insert(cpu: *mut CPU_t, drivenum: u8, filename: *const i8) -> u8 {
     unsafe {
         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
@@ -89,21 +82,19 @@ pub unsafe extern "C" fn biosdisk_insert(cpu: *mut CPU_t, drivenum: u8, filename
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn biosdisk_eject(cpu: *mut CPU_t, drivenum: u8) {
-    unsafe {
-        let drivenum = min(drivenum as usize, biosdisk.len() - 1);
-        biosdisk[drivenum].inserted = 0;
-        if drivenum >= 2 {
-            cpu_write(cpu, 0x475, biosdisk_gethdcount());
-        }
-        if biosdisk[drivenum].diskfile != null_mut() {
-            fclose(biosdisk[drivenum].diskfile);
-        }
-    }
-}
+// pub unsafe extern "C" fn biosdisk_eject(cpu: *mut CPU_t, drivenum: u8) {
+//     unsafe {
+//         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
+//         biosdisk[drivenum].inserted = 0;
+//         if drivenum >= 2 {
+//             cpu_write(cpu, 0x475, biosdisk_gethdcount());
+//         }
+//         if biosdisk[drivenum].diskfile != null_mut() {
+//             fclose(biosdisk[drivenum].diskfile);
+//         }
+//     }
+// }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_read(
     cpu: *mut CPU_t,
     drivenum: u8,
@@ -163,7 +154,6 @@ pub unsafe extern "C" fn biosdisk_read(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_write(
     cpu: *mut CPU_t,
     drivenum: u8,
@@ -224,7 +214,6 @@ pub unsafe extern "C" fn biosdisk_write(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: u8) {
     unsafe {
         static mut lastah: u8 = 0;
@@ -355,7 +344,6 @@ pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_int19h(cpu: *mut CPU_t, intnum: u8) {
     unsafe {
         if intnum != 0x19 {
@@ -381,7 +369,6 @@ pub unsafe extern "C" fn biosdisk_int19h(cpu: *mut CPU_t, intnum: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_gethdcount() -> u8 {
     unsafe {
         let mut ret = 0;
@@ -394,7 +381,6 @@ pub unsafe extern "C" fn biosdisk_gethdcount() -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_init(cpu: *mut CPU_t) {
     unsafe {
         cpu_registerIntCallback(cpu, 0x13, biosdisk_int13h as *mut CpuRegIntCb);

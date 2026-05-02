@@ -21,7 +21,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct VGADAC_t {
     pub state: u8,
@@ -44,7 +43,6 @@ const VGA_DAC_MODE_WRITE: u32 = 3;
 const VGA_REG_DATA_CURSOR_BEGIN: u32 = 10;
 const VGA_REG_DATA_CURSOR_END: u32 = 11;
 
-#[unsafe(no_mangle)]
 pub static mut vga_lockFPS: f64 = 0.0;
 
 static vga_fontbases: [u32; 8] = [
@@ -311,7 +309,6 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     false
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_updateScanlineTiming() {
     unsafe {
         let pixelclock: f64;
@@ -447,7 +444,6 @@ fn vga_textmode_update(start_x: u32, end_x: u32, start_y: u32, end_y: u32) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     unsafe {
         if (vga_attrd[0x10] & 1) == 0 {
@@ -596,7 +592,6 @@ pub unsafe extern "C" fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
     unsafe {
         match port {
@@ -708,7 +703,6 @@ pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: u16) -> u8 {
     unsafe {
         let ret = match port {
@@ -790,14 +784,12 @@ pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: u16) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_blinkCallback(_: *mut c_void) {
     unsafe {
         vga_cursor_blink_state ^= 1;
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_hblankCallback(_: *mut c_void) {
     unsafe {
         timing_timerEnable(vga_hblankEndTimer);
@@ -812,7 +804,6 @@ pub unsafe extern "C" fn vga_hblankCallback(_: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_hblankEndCallback(_: *mut c_void) {
     unsafe {
         timing_timerDisable(vga_hblankEndTimer);
@@ -820,7 +811,6 @@ pub unsafe extern "C" fn vga_hblankEndCallback(_: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_drawCallback(_: *mut c_void) {
     unsafe {
         vga_doRender = true;
@@ -852,7 +842,6 @@ fn renderer() -> impl FnMut() {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
     unsafe {
         if (vga_misc & 0x02) == 0 {
@@ -939,7 +928,6 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: u32, value: u
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: u32) -> u8 {
     unsafe {
         addr -= 0xA0000;
@@ -978,6 +966,3 @@ pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: u32) -> u8 {
         ret
     }
 }
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_dumpregs() {}

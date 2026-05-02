@@ -6,7 +6,6 @@ use std::ptr::{null_mut, write_bytes};
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8259_t {
     pub imr: u8,
@@ -16,15 +15,9 @@ pub struct I8259_t {
     pub icw: [u8; 5usize],
     pub ocw: [u8; 5usize],
     pub intoffset: u8,
-    pub priority: u8,
-    pub autoeoi: u8,
     pub readmode: u8,
-    pub vector: u8,
-    pub lastintr: u8,
-    pub enabled: u8,
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8) {
     unsafe {
         let i8259 = i8259 as *mut I8259_t;
@@ -94,7 +87,6 @@ pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         let i8259 = i8259 as *mut I8259_t;
@@ -109,7 +101,6 @@ pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
     unsafe {
         //AND request register with inverted mask register
@@ -125,14 +116,12 @@ pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_doirq(i8259: *mut I8259_t, irqnum: u8) {
     unsafe {
         (*i8259).irr |= (1 << irqnum) & (!(*i8259).imr);
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn i8259_init(i8259: *mut I8259_t) {
     unsafe {
         write_bytes(i8259, 0, 1);
