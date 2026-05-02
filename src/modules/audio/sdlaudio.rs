@@ -29,7 +29,10 @@ pub static mut sdlaudio_bufferpos: i16 = 0;
 pub static mut sdlaudio_updateTiming: u8 = 0;
 pub static mut sdlaudio_buffer: [u8; SAMPLE_BUFFER as usize] = [0; SAMPLE_BUFFER as usize];
 
+pub const SDL_INIT_AUDIO: u32 = 16;
+
 unsafe extern "C" {
+    pub fn SDL_Init(flags: u32) -> i32;
     pub fn SDL_CreateMutex() -> *mut SDL_mutex;
     pub fn SDL_CreateCond() -> *mut SDL_cond;
     pub fn SDL_PauseAudio(pause_on: i32);
@@ -55,11 +58,6 @@ pub struct SDL_AudioSpec {
     pub userdata: *mut c_void,
 }
 
-pub const SDL_INIT_AUDIO: u32 = 16;
-unsafe extern "C" {
-    pub fn SDL_Init(flags: u32) -> i32;
-}
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct SDL_mutex {
@@ -72,7 +70,7 @@ pub struct SDL_cond {
     _unused: [u8; 0],
 }
 
-pub unsafe extern "C" fn sdlaudio_bufferSample(val: i16) {
+pub fn sdlaudio_bufferSample(val: i16) {
     unsafe {
         let idx = sdlaudio_bufferpos as usize;
         if idx >= SAMPLE_BUFFER as usize {
@@ -95,7 +93,7 @@ pub unsafe extern "C" fn sdlaudio_bufferSample(val: i16) {
     }
 }
 
-pub unsafe extern "C" fn sdlaudio_moveBuffer(dst: *mut u8, len: usize) {
+pub fn sdlaudio_moveBuffer(dst: *mut u8, len: usize) {
     unsafe {
         write_bytes(dst, 0, len);
         let dst: &mut [u8] = from_raw_parts_mut(dst, len);
@@ -137,13 +135,11 @@ pub unsafe extern "C" fn sdlaudio_moveBuffer(dst: *mut u8, len: usize) {
     }
 }
 
-pub unsafe extern "C" fn sdlaudio_fill(_: *mut c_void, stream: *mut u8, len: i32) {
-    unsafe {
-        sdlaudio_moveBuffer(stream, len as usize);
-    }
+pub fn sdlaudio_fill(_: *mut c_void, stream: *mut u8, len: i32) {
+    sdlaudio_moveBuffer(stream, len as usize);
 }
 
-pub unsafe extern "C" fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
+pub fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
     unsafe {
         if machine.is_null() {
             return -1;
@@ -191,7 +187,7 @@ pub unsafe extern "C" fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
     }
 }
 
-pub unsafe extern "C" fn sdlaudio_generateSample(_: *mut c_void) {
+pub fn sdlaudio_generateSample(_: *mut c_void) {
     unsafe {
         let mut val: i16 = pcspeaker_getSample(&mut (*sdlaudio_useMachine).pcspeaker) / 3;
         if (*sdlaudio_useMachine).mixOPL != 0 {
@@ -212,7 +208,7 @@ pub unsafe extern "C" fn sdlaudio_generateSample(_: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn sdlaudio_updateSampleTiming() {
+pub fn sdlaudio_updateSampleTiming() {
     unsafe {
         if sdlaudio_updateTiming == SDLAUDIO_TIMING_FAST {
             timing_updateIntervalFreq(sdlaudio_timer, sdlaudio_rateFast);

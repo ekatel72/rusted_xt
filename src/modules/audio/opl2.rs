@@ -86,7 +86,7 @@ pub struct OPL2_t {
     pub oper: [OPL2_t__bindgen_ty_2; 22usize],
 }
 
-pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: u8) {
+pub fn opl2_writeData(opl2: *mut OPL2_t, value: u8) {
     unsafe {
         if (*opl2).addr >= 0x20 && (*opl2).addr <= 0x35 {
             let op = ((*opl2).addr - 0x20) as usize;
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: u16, value: u8) {
+pub fn opl2_write(opl2: *mut OPL2_t, portnum: u16, value: u8) {
     unsafe {
         match portnum & 1 {
             0 => {
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: u16, value: u8) 
     }
 }
 
-pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: u32) -> u8 {
+pub fn opl2_read(opl2: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         if (portnum & 1) == 0 {
             //status port
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: u32) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> i16 {
+pub fn opl2_generateSample(opl2: *mut OPL2_t) -> i16 {
     unsafe {
         let mut val = 0.0;
 
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> i16 {
     }
 }
 
-pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
+pub fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
     unsafe {
         let mut chan: usize;
         let op = (*opl2cb).op as usize;
@@ -254,7 +254,7 @@ pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
     }
 }
 
-pub unsafe extern "C" fn opl2_init(opl2: *mut OPL2_t) {
+pub fn opl2_init(opl2: *mut OPL2_t) {
     unsafe {
         write_bytes(opl2, 0, 1);
         ports_cbRegister(

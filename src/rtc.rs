@@ -28,18 +28,16 @@ fn rtc_read(_: *mut c_void, addr: u16) -> u8 {
     (rh << 4) | rl
 }
 
-pub unsafe extern "C" fn rtc_write(_: *mut c_void, _: u16, _: u8) {}
+pub fn rtc_write(_: *mut c_void, _: u16, _: u8) {}
 
-pub unsafe extern "C" fn rtc_init() {
-    unsafe {
-        ports_cbRegister(
-            0x240,
-            0x18,
-            rtc_read as *mut ReadB,
-            null_mut(),
-            rtc_write as *mut WriteB,
-            null_mut(),
-            null_mut(),
-        );
-    }
+pub fn rtc_init() {
+    ports_cbRegister(
+        0x240,
+        0x18,
+        rtc_read as *mut ReadB,
+        null_mut(),
+        rtc_write as *mut WriteB,
+        null_mut(),
+        null_mut(),
+    );
 }

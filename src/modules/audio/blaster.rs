@@ -39,7 +39,7 @@ pub struct BLASTER_t {
     pub activedma: u8,
 }
 
-unsafe extern "C" fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {
+fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {
     unsafe {
         if (*blaster).readlen >= 16 {
             return;
@@ -51,7 +51,7 @@ unsafe extern "C" fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {
     }
 }
 
-unsafe extern "C" fn blaster_reset(blaster: *mut BLASTER_t) {
+fn blaster_reset(blaster: *mut BLASTER_t) {
     unsafe {
         (*blaster).dspenable = 0;
         (*blaster).sample = 0;
@@ -60,7 +60,7 @@ unsafe extern "C" fn blaster_reset(blaster: *mut BLASTER_t) {
     }
 }
 
-unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
+fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
     unsafe {
         match (*blaster).lastcmd {
             0x10 => {
@@ -209,7 +209,7 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
     }
 }
 
-unsafe extern "C" fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
+fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
     unsafe {
         let ret = (*blaster).readbuf[0];
         if (*blaster).readlen > 0 {
@@ -223,7 +223,7 @@ unsafe extern "C" fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
     }
 }
 
-unsafe extern "C" fn blaster_generateSample(blaster: *mut BLASTER_t) {
+fn blaster_generateSample(blaster: *mut BLASTER_t) {
     //for DMA mode
     unsafe {
         if (*blaster).silencedsp == 0 {
@@ -254,23 +254,19 @@ unsafe extern "C" fn blaster_generateSample(blaster: *mut BLASTER_t) {
     }
 }
 
-pub unsafe extern "C" fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value: u8) {
-    unsafe {
-        let addr = addr & 0x0F;
-
-        match addr {
-            0x06 => {
-                if value == 0 {
-                    blaster_reset(blaster);
-                }
+pub fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value: u8) {
+    match addr & 0x0F {
+        0x06 => {
+            if value == 0 {
+                blaster_reset(blaster);
             }
-            0x0C => blaster_writecmd(blaster, value), //DSP write (command/data)
-            _ => {}
         }
+        0x0C => blaster_writecmd(blaster, value), //DSP write (command/data)
+        _ => {}
     }
 }
 
-pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 {
+pub fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 {
     unsafe {
         match addr & 0x0F {
             0x0A => blaster_getreadbuf(blaster),
@@ -287,11 +283,11 @@ pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 
     }
 }
 
-pub unsafe extern "C" fn blaster_getSample(blaster: *mut BLASTER_t) -> i16 {
+pub fn blaster_getSample(blaster: *mut BLASTER_t) -> i16 {
     unsafe { (*blaster).sample }
 }
 
-pub unsafe extern "C" fn blaster_init(
+pub fn blaster_init(
     blaster: *mut BLASTER_t,
     i8237: *mut i8237::I8237_t,
     i8259: *mut i8259::I8259_t,

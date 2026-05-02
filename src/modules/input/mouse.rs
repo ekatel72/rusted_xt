@@ -24,7 +24,7 @@ static mut mouse_buf: [u8; MOUSE_BUFFER_LEN] = [0; MOUSE_BUFFER_LEN]; //room for
 static mut mouse_bufpos: u8 = 0;
 static mut mouse_lasttoggle: u8 = 0;
 
-unsafe extern "C" fn mouse_addbuf(value: u8) {
+fn mouse_addbuf(value: u8) {
     unsafe {
         if mouse_bufpos >= MOUSE_BUFFER_LEN as u8 {
             return;
@@ -35,7 +35,7 @@ unsafe extern "C" fn mouse_addbuf(value: u8) {
     }
 }
 
-pub unsafe extern "C" fn mouse_togglereset(_: *mut c_void, value: u8) {
+pub fn mouse_togglereset(_: *mut c_void, value: u8) {
     unsafe {
         if (mouse_lasttoggle != 0x03) && ((value & 0x03) == 0x03) {
             mouse_bufpos = 0;
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn mouse_togglereset(_: *mut c_void, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i32) {
+pub fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i32) {
     unsafe {
         if mouse_uart == null_mut() {
             return;
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i3
     }
 }
 
-pub unsafe extern "C" fn mouse_rxpoll(_: *mut c_void) {
+pub fn mouse_rxpoll(_: *mut c_void) {
     unsafe {
         if mouse_uart == null_mut() {
             return;
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn mouse_rxpoll(_: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn mouse_init(uart: *mut uart::UART_t) {
+pub fn mouse_init(uart: *mut uart::UART_t) {
     unsafe {
         mouse_uart = uart;
     }

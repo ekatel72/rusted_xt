@@ -170,7 +170,7 @@ pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     }
 }
 
-pub unsafe extern "C" fn cga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
+pub fn cga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     unsafe {
         let (mode, colorset, intensity, blinkenable): (u8, u8, u8, u8) =
             if (cga_regs[0x8] & 0x02) != 0 {
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn cga_update(start_x: u32, start_y: u32, end_x: u32, end_
         );
     }
 }
-pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: u32, value: u8) {
+pub fn cga_writeport(_: *mut c_void, port: u32, value: u8) {
     unsafe {
         match port {
             0x3D4 => {
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: u32, value: u8) {
         }
     }
 }
-pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: u32) -> u8 {
+pub fn cga_readport(_: *mut c_void, port: u32) -> u8 {
     unsafe {
         match port {
             0x3D4 => {
@@ -442,12 +442,12 @@ pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: u32) -> u8 {
         return cga_regs[min(15, port as usize - 0x3D0)]; //0xFF;
     }
 }
-pub unsafe extern "C" fn cga_blinkCallback(_: *mut c_void) {
+pub fn cga_blinkCallback(_: *mut c_void) {
     unsafe {
         cga_cursor_blink_state ^= 1;
     }
 }
-pub unsafe extern "C" fn cga_scanlineCallback(_: *mut c_void) {
+pub fn cga_scanlineCallback(_: *mut c_void) {
     unsafe {
         /*
             NOTE: We are only doing very approximate CGA timing. Breaking the horizontal scan into
@@ -485,7 +485,7 @@ fn renderer() -> impl FnMut() {
         }
     }
 }
-pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: u32, value: u8) {
+pub fn cga_writememory(_: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let addr = addr - 0xB8000;
         if addr < CGA_VRAM_SIZE as u32 {
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: u32, value: u8) {
         }
     }
 }
-pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: u32) -> u8 {
+pub fn cga_readmemory(_: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let addr = addr - 0xB8000;
         if addr >= CGA_VRAM_SIZE as u32 {
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: u32) -> u8 {
         }
     }
 }
-pub unsafe extern "C" fn cga_drawCallback(_: *mut c_void) {
+pub fn cga_drawCallback(_: *mut c_void) {
     unsafe {
         cga_doDraw = true;
     }

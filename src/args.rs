@@ -162,30 +162,28 @@ fn init_uart(
     baudrate: u32,
     type_: &UartType,
 ) {
-    unsafe {
-        match type_ {
-            UartType::Mouse => {
-                uart_init(
-                    uart,
-                    i8259,
-                    base,
-                    irq,
-                    None,
-                    null_mut(),
-                    Some(mouse_togglereset),
-                    null_mut(),
-                );
-                mouse_init(uart);
-                timing_addTimer(
-                    mouse_rxpoll as *mut c_void,
-                    null_mut(),
-                    baudrate as f64 / 9.0,
-                    TIMING_ENABLED,
-                );
-            }
-            UartType::None => {
-                uart_init(uart, i8259, base, irq, None, null_mut(), None, null_mut());
-            }
+    match type_ {
+        UartType::Mouse => {
+            uart_init(
+                uart,
+                i8259,
+                base,
+                irq,
+                None,
+                null_mut(),
+                Some(mouse_togglereset),
+                null_mut(),
+            );
+            mouse_init(uart);
+            timing_addTimer(
+                mouse_rxpoll as *mut c_void,
+                null_mut(),
+                baudrate as f64 / 9.0,
+                TIMING_ENABLED,
+            );
+        }
+        UartType::None => {
+            uart_init(uart, i8259, base, irq, None, null_mut(), None, null_mut());
         }
     }
 }

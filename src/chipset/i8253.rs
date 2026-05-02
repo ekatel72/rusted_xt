@@ -30,7 +30,7 @@ pub struct I8253_t {
     pub cbdata: I8253CB_t,
 }
 
-pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8) {
+pub fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8) {
     unsafe {
         let i8253 = i8253 as *mut I8253_t;
         let portnum = portnum as usize & 3;
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8
     }
 }
 
-pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
+pub fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         let i8253 = i8253 as *mut I8253_t;
         let portnum = portnum as usize & 3;
@@ -145,13 +145,11 @@ pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn i8253_timerCallback0(i8259: *mut I8259_t) {
-    unsafe {
-        i8259_doirq(i8259, 0);
-    }
+pub fn i8253_timerCallback0(i8259: *mut I8259_t) {
+    i8259_doirq(i8259, 0);
 }
 
-pub unsafe extern "C" fn i8253_tickCallback(i8253cb: *mut I8253CB_t) {
+pub fn i8253_tickCallback(i8253cb: *mut I8253CB_t) {
     unsafe {
         let i8253: *mut I8253_t = (*i8253cb).i8253 as *mut I8253_t;
         let i8259: *mut I8259_t = (*i8253cb).i8259;
@@ -213,11 +211,7 @@ pub unsafe extern "C" fn i8253_tickCallback(i8253cb: *mut I8253CB_t) {
     }
 }
 
-pub unsafe extern "C" fn i8253_init(
-    i8253: *mut I8253_t,
-    i8259: *mut I8259_t,
-    pcspeaker: *mut PCSPEAKER_t,
-) {
+pub fn i8253_init(i8253: *mut I8253_t, i8259: *mut I8259_t, pcspeaker: *mut PCSPEAKER_t) {
     unsafe {
         write_bytes(i8253, 0, 1);
 

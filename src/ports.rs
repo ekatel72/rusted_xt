@@ -16,7 +16,7 @@ static mut ports_cbWriteW: [Option<WriteW>; PORTS_COUNT] = [None; PORTS_COUNT];
 
 pub static mut ports_udata: [*mut c_void; PORTS_COUNT] = [null_mut(); PORTS_COUNT];
 
-pub unsafe extern "C" fn port_write(_: *mut CPU_t, portnum: u16, value: u8) {
+pub fn port_write(_: *mut CPU_t, portnum: u16, value: u8) {
     unsafe {
         let portnum = (portnum & 0x0FFF) as usize;
         if let Some(cb) = ports_cbWriteB[portnum] {
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn port_write(_: *mut CPU_t, portnum: u16, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16) {
+pub fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16) {
     unsafe {
         let portnum = portnum & 0x0FFF;
         if let Some(cb) = ports_cbWriteW[portnum as usize] {
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16) 
     }
 }
 
-pub unsafe extern "C" fn port_read(_: *mut CPU_t, portnum: u16) -> u8 {
+pub fn port_read(_: *mut CPU_t, portnum: u16) -> u8 {
     unsafe {
         let portnum = (portnum & 0x0FFF) as usize;
         if let Some(cb) = ports_cbReadB[portnum] {
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn port_read(_: *mut CPU_t, portnum: u16) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16 {
+pub fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16 {
     unsafe {
         let portnum = portnum & 0x0FFF;
         if let Some(cb) = ports_cbReadW[portnum as usize] {
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16 {
     }
 }
 
-pub unsafe extern "C" fn ports_cbRegister(
+pub fn ports_cbRegister(
     start: u32,
     count: u32,
     readb: *mut ReadB,
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn ports_cbRegister(
     }
 }
 
-pub unsafe extern "C" fn ports_init() {
+pub fn ports_init() {
     unsafe {
         for i in 0..PORTS_COUNT {
             ports_cbReadB[i] = None;

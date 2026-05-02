@@ -18,7 +18,7 @@ mod types;
 extern crate mish;
 
 use crate::args::apply_args;
-use crate::chipset::i8259::{i8259_doirq};
+use crate::chipset::i8259::i8259_doirq;
 use crate::cpu::exec::cpu_exec;
 use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::machine_init;

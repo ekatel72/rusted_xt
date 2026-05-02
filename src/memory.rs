@@ -17,7 +17,7 @@ pub static mut memory_udata: [*mut c_void; MEMORY_RANGE] = [null_mut(); MEMORY_R
 static mut memory_mapReadCallback: Option<ReadB> = None;
 static mut memory_mapWriteCallback: Option<WriteB> = None;
 
-pub unsafe extern "C" fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
+pub fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
     unsafe {
         let addr32 = (addr32 & MEMORY_MASK) as usize;
 
@@ -29,7 +29,7 @@ pub unsafe extern "C" fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
+pub fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
     unsafe {
         let addr32 = addr32 & MEMORY_MASK;
 
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn memory_mapRegister(start: u32, len: u32, readb: *mut u8, writeb: *mut u8) {
+pub fn memory_mapRegister(start: u32, len: u32, readb: *mut u8, writeb: *mut u8) {
     unsafe {
         for i in 0..len {
             if (start + i) >= MEMORY_RANGE as u32 {
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn memory_mapRegister(start: u32, len: u32, readb: *mut u8
     }
 }
 
-pub unsafe extern "C" fn memory_mapCallbackRegister(
+pub fn memory_mapCallbackRegister(
     start: u32,
     count: u32,
     readb: *mut ReadB,
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn memory_mapCallbackRegister(
     }
 }
 
-pub unsafe extern "C" fn memory_init() -> i32 {
+pub fn memory_init() -> i32 {
     unsafe {
         for i in 0..MEMORY_RANGE {
             memory_mapRead[i] = null_mut();

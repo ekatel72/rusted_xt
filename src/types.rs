@@ -194,12 +194,12 @@ pub struct CPU_t {
     pub int_callback: [Option<CpuRegIntCb>; 256usize],
 }
 
-pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: u32) -> u8;
-pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: u32) -> u16;
-pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: u32, data: u8);
-pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: u32, data: u16);
+pub type ReadB = fn(udata: *mut c_void, addr: u32) -> u8;
+pub type ReadW = fn(udata: *mut c_void, addr: u32) -> u16;
+pub type WriteB = fn(udata: *mut c_void, addr: u32, data: u8);
+pub type WriteW = fn(udata: *mut c_void, addr: u32, data: u16);
 
-pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: u8);
+pub type CpuRegIntCb = fn(arg1: *mut c_void, arg2: u8);
 unsafe extern "C" {
     pub fn fclose(__stream: *mut FILE) -> i32;
     pub fn fopen(__filename: *const i8, __modes: *const i8) -> *mut FILE;

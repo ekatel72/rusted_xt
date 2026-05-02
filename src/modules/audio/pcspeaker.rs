@@ -17,7 +17,7 @@ pub struct PCSPEAKER_t {
     pub pcspeaker_amplitude: i16,
 }
 
-pub unsafe extern "C" fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
+pub fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
     unsafe {
         if (*spk).pcspeaker_gateSelect == PC_SPEAKER_USE_TIMER2 {
             if (*spk).pcspeaker_gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
     }
 }
 
-pub unsafe extern "C" fn pcspeaker_setGateState(spk: *mut PCSPEAKER_t, gate: u8, value: u8) {
+pub fn pcspeaker_setGateState(spk: *mut PCSPEAKER_t, gate: u8, value: u8) {
     unsafe {
         // assert!(gate < 2);
         if gate >= 2 {
@@ -57,19 +57,19 @@ pub unsafe extern "C" fn pcspeaker_setGateState(spk: *mut PCSPEAKER_t, gate: u8,
     }
 }
 
-pub unsafe extern "C" fn pcspeaker_selectGate(spk: *mut PCSPEAKER_t, value: u8) {
+pub fn pcspeaker_selectGate(spk: *mut PCSPEAKER_t, value: u8) {
     unsafe {
         (*spk).pcspeaker_gateSelect = value;
     }
 }
 
-pub unsafe extern "C" fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> i16 {
+pub fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> i16 {
     unsafe {
         return (*spk).pcspeaker_amplitude;
     }
 }
 
-pub unsafe extern "C" fn pcspeaker_init(spk: *mut PCSPEAKER_t) {
+pub fn pcspeaker_init(spk: *mut PCSPEAKER_t) {
     unsafe {
         write_bytes(spk, 0, 1);
         (*spk).pcspeaker_gateSelect = PC_SPEAKER_GATE_DIRECT;

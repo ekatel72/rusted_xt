@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const TIMING_ENABLED: u8 = 1;
 pub const TIMING_DISABLED: u8 = 0;
 
-pub type TimerCb = unsafe extern "C" fn(arg1: *mut c_void);
+pub type TimerCb = fn(arg1: *mut c_void);
 #[derive(Debug, Copy, Clone)]
 pub struct TIMER_s {
     pub interval: u64,
@@ -24,7 +24,7 @@ pub static mut timing_cur: u64 = 0;
 pub static mut timing_freq: u64 = 0;
 pub static mut timers: Vec<TIMER> = Vec::new();
 
-pub unsafe extern "C" fn timing_getFreq() -> u64 {
+pub fn timing_getFreq() -> u64 {
     unsafe { timing_freq }
 }
 

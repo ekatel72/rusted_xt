@@ -309,7 +309,7 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
     false
 }
 
-pub unsafe extern "C" fn vga_updateScanlineTiming() {
+pub fn vga_updateScanlineTiming() {
     unsafe {
         let pixelclock: f64;
         static mut lastw: u32 = 0;
@@ -444,7 +444,7 @@ fn vga_textmode_update(start_x: u32, end_x: u32, start_y: u32, end_y: u32) {
     }
 }
 
-pub unsafe extern "C" fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
+pub fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     unsafe {
         if (vga_attrd[0x10] & 1) == 0 {
             //graphics mode disable
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_
     }
 }
 
-pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
+pub fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
     unsafe {
         match port {
             0x3B4 => {
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: u16) -> u8 {
+pub fn vga_readport(_: *mut c_void, port: u16) -> u8 {
     unsafe {
         let ret = match port {
             0x3B4 => {
@@ -784,13 +784,13 @@ pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: u16) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn vga_blinkCallback(_: *mut c_void) {
+pub fn vga_blinkCallback(_: *mut c_void) {
     unsafe {
         vga_cursor_blink_state ^= 1;
     }
 }
 
-pub unsafe extern "C" fn vga_hblankCallback(_: *mut c_void) {
+pub fn vga_hblankCallback(_: *mut c_void) {
     unsafe {
         timing_timerEnable(vga_hblankEndTimer);
         vga_status1 |= 0x01;
@@ -804,14 +804,14 @@ pub unsafe extern "C" fn vga_hblankCallback(_: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn vga_hblankEndCallback(_: *mut c_void) {
+pub fn vga_hblankEndCallback(_: *mut c_void) {
     unsafe {
         timing_timerDisable(vga_hblankEndTimer);
         vga_status1 &= 0xFE;
     }
 }
 
-pub unsafe extern "C" fn vga_drawCallback(_: *mut c_void) {
+pub fn vga_drawCallback(_: *mut c_void) {
     unsafe {
         vga_doRender = true;
         vga_doBlit = true;
@@ -842,7 +842,7 @@ fn renderer() -> impl FnMut() {
     }
 }
 
-pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
+pub fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
     unsafe {
         if (vga_misc & 0x02) == 0 {
             return; //RAM writes are disabled
@@ -928,7 +928,7 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: u32, value: u
     }
 }
 
-pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: u32) -> u8 {
+pub fn vga_readmemory(_: *mut c_void, mut addr: u32) -> u8 {
     unsafe {
         addr -= 0xA0000;
         addr = (addr - vga_membase) & vga_memmask;

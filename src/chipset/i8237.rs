@@ -44,7 +44,7 @@ fn i8237_reset(i8237: *mut I8237_t) {
     }
 }
 
-unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
+fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let ch = match addr & 0x0F {
@@ -58,7 +58,7 @@ unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
     }
 }
 
-unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
+fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let ch: usize = match addr & 0x0F {
@@ -74,7 +74,7 @@ unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u8) {
+pub fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let addr = addr & 0x0F;
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u
     }
 }
 
-pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
+pub fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let mut ret: u8 = 0xFF;
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
+pub fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
     unsafe {
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
+pub fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
     unsafe {
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());
@@ -235,27 +235,25 @@ pub unsafe extern "C" fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
     }
 }
 
-pub unsafe extern "C" fn i8237_init(i8237: *mut I8237_t, _: *mut CPU_t) {
-    unsafe {
-        i8237_reset(i8237);
+pub fn i8237_init(i8237: *mut I8237_t, _: *mut CPU_t) {
+    i8237_reset(i8237);
 
-        ports_cbRegister(
-            0x00,
-            16,
-            i8237_readport as *mut ReadB,
-            null_mut(),
-            i8237_writeport as *mut WriteB,
-            null_mut(),
-            i8237 as *mut c_void,
-        );
-        ports_cbRegister(
-            0x80,
-            16,
-            i8237_readpage as *mut ReadB,
-            null_mut(),
-            i8237_writepage as *mut WriteB,
-            null_mut(),
-            i8237 as *mut c_void,
-        );
-    }
+    ports_cbRegister(
+        0x00,
+        16,
+        i8237_readport as *mut ReadB,
+        null_mut(),
+        i8237_writeport as *mut WriteB,
+        null_mut(),
+        i8237 as *mut c_void,
+    );
+    ports_cbRegister(
+        0x80,
+        16,
+        i8237_readpage as *mut ReadB,
+        null_mut(),
+        i8237_writepage as *mut WriteB,
+        null_mut(),
+        i8237 as *mut c_void,
+    );
 }

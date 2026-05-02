@@ -18,7 +18,7 @@ pub struct I8259_t {
     pub readmode: u8,
 }
 
-pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8) {
+pub fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8) {
     unsafe {
         let i8259 = i8259 as *mut I8259_t;
         if (portnum & 1) == 0 {
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8
     }
 }
 
-pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
+pub fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         let i8259 = i8259 as *mut I8259_t;
         if (portnum & 1) == 0 {
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
+pub fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
     unsafe {
         //AND request register with inverted mask register
         let tmpirr: u8 = (*i8259).irr & (!(*i8259).imr);
@@ -116,13 +116,13 @@ pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
     }
 }
 
-pub unsafe extern "C" fn i8259_doirq(i8259: *mut I8259_t, irqnum: u8) {
+pub fn i8259_doirq(i8259: *mut I8259_t, irqnum: u8) {
     unsafe {
         (*i8259).irr |= (1 << irqnum) & (!(*i8259).imr);
     }
 }
 
-pub unsafe extern "C" fn i8259_init(i8259: *mut I8259_t) {
+pub fn i8259_init(i8259: *mut I8259_t) {
     unsafe {
         write_bytes(i8259, 0, 1);
         (*i8259).intoffset = 8;

@@ -8,9 +8,7 @@ use crate::chipset::{
 };
 use crate::machine::machine_init_generic_xt;
 use crate::memory::MEMORY_RANGE;
-use crate::modules::audio::{
-    blaster::BLASTER_t, nukedopl::opl3_chip, pcspeaker::PCSPEAKER_t,
-};
+use crate::modules::audio::{blaster::BLASTER_t, nukedopl::opl3_chip, pcspeaker::PCSPEAKER_t};
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::{CPU_t, KEYSTATE_t, VideoType};
 use core::mem::zeroed;
@@ -106,7 +104,7 @@ pub struct MACHINEMEM_t<'a> {
     pub filename: &'a str,
 }
 
-pub type MachInit = unsafe extern "C" fn(machine: *mut MACHINE_t) -> i32;
+pub type MachInit = fn(machine: *mut MACHINE_t) -> i32;
 #[derive(Debug, Copy, Clone)]
 pub struct MACHINEDEF_t<'a> {
     pub id: &'a str,
