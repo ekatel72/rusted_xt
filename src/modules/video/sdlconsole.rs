@@ -16,82 +16,79 @@ use crate::timing::{
 use crate::types::{MOUSE_NEITHER, MOUSE_UNPRESSED, SDL_Keycode};
 
 use core::cmp::{max, min};
-use core::ffi::{c_char, c_int, c_uchar, c_uint, c_ulong, c_void};
+use core::ffi::c_void;
 use core::mem::zeroed;
 use core::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
-pub type SDL_bool = c_uint;
+pub type SDL_bool = u32;
 pub const SDL_FALSE: SDL_bool = 0;
 pub const SDL_TRUE: SDL_bool = 1;
-pub const SDL_INIT_VIDEO: c_uint = 32;
-pub const SDL_WINDOWPOS_UNDEFINED_MASK: c_uint = 0x1FFF0000;
-pub const SDL_WINDOWPOS_UNDEFINED: c_uint = SDL_WINDOWPOS_UNDEFINED_MASK | 0;
-pub const SDL_WINDOW_OPENGL: c_uint = 2;
-pub const SDL_PIXELFORMAT_ARGB8888: c_uint = 372645892;
-pub const SDL_TEXTUREACCESS_STREAMING: c_int = 1;
-pub const SDL_KEYDOWN: c_uint = 768;
-pub const SDL_KEYUP: c_uint = 769;
-pub const SDL_MOUSEMOTION: c_uint = 1024;
-pub const SDL_QUIT: c_uint = 256;
-pub const SDLCONSOLE_EVENT_KEY: c_int = 1;
-pub const SDLCONSOLE_EVENT_NONE: c_int = 0;
-pub const SDLCONSOLE_EVENT_DEBUG_1: c_int = 3;
-pub const SDLCONSOLE_EVENT_DEBUG_2: c_int = 4;
-pub const SDLCONSOLE_EVENT_QUIT: c_int = 2;
+pub const SDL_INIT_VIDEO: u32 = 32;
+pub const SDL_WINDOWPOS_UNDEFINED_MASK: u32 = 0x1FFF0000;
+pub const SDL_WINDOWPOS_UNDEFINED: u32 = SDL_WINDOWPOS_UNDEFINED_MASK | 0;
+pub const SDL_WINDOW_OPENGL: u32 = 2;
+pub const SDL_PIXELFORMAT_ARGB8888: u32 = 372645892;
+pub const SDL_TEXTUREACCESS_STREAMING: i32 = 1;
+pub const SDL_KEYDOWN: u32 = 768;
+pub const SDL_KEYUP: u32 = 769;
+pub const SDL_MOUSEMOTION: u32 = 1024;
+pub const SDL_QUIT: u32 = 256;
+pub const SDLCONSOLE_EVENT_KEY: i32 = 1;
+pub const SDLCONSOLE_EVENT_NONE: i32 = 0;
+pub const SDLCONSOLE_EVENT_DEBUG_1: i32 = 3;
+pub const SDLCONSOLE_EVENT_DEBUG_2: i32 = 4;
+pub const SDLCONSOLE_EVENT_QUIT: i32 = 2;
 
-pub const SDL_MOUSEBUTTONDOWN: c_uint = 1025;
-pub const SDL_MOUSEBUTTONUP: c_uint = 1026;
-pub const SDL_BUTTON_LEFT: c_uint = 1;
-pub const SDL_BUTTON_RIGHT: c_uint = 3;
+pub const SDL_MOUSEBUTTONDOWN: u32 = 1025;
+pub const SDL_MOUSEBUTTONUP: u32 = 1026;
+pub const SDL_BUTTON_LEFT: u32 = 1;
+pub const SDL_BUTTON_RIGHT: u32 = 3;
 
 static mut sdlconsole_doRepeat: bool = false;
 static mut sdlconsole_keyTimer: u32 = 0;
 
 unsafe extern "C" {
-    pub fn SDL_Init(flags: c_uint) -> c_int;
+    pub fn SDL_Init(flags: u32) -> i32;
     pub fn SDL_CreateWindow(
-        title: *const c_char,
-        x: c_int,
-        y: c_int,
-        w: c_int,
-        h: c_int,
-        flags: c_uint,
+        title: *const i8,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        flags: u32,
     ) -> *mut SDL_Window;
     pub fn SDL_DestroyWindow(window: *mut SDL_Window);
     pub fn SDL_DestroyRenderer(renderer: *mut SDL_Renderer);
     pub fn SDL_DestroyTexture(texture: *mut SDL_Texture);
-    pub fn SDL_SetWindowSize(window: *mut SDL_Window, w: c_int, h: c_int);
-    pub fn SDL_CreateRenderer(
-        window: *mut SDL_Window,
-        index: c_int,
-        flags: c_uint,
-    ) -> *mut SDL_Renderer;
+    pub fn SDL_SetWindowSize(window: *mut SDL_Window, w: i32, h: i32);
+    pub fn SDL_CreateRenderer(window: *mut SDL_Window, index: i32, flags: u32)
+    -> *mut SDL_Renderer;
     pub fn SDL_CreateTexture(
         renderer: *mut SDL_Renderer,
-        format: c_uint,
-        access: c_int,
-        w: c_int,
-        h: c_int,
+        format: u32,
+        access: i32,
+        w: i32,
+        h: i32,
     ) -> *mut SDL_Texture;
-    pub fn SDL_SetWindowTitle(window: *mut SDL_Window, title: *const c_char);
+    pub fn SDL_SetWindowTitle(window: *mut SDL_Window, title: *const i8);
 
-    pub fn SDL_PollEvent(event: *mut SDL_Event) -> c_int;
+    pub fn SDL_PollEvent(event: *mut SDL_Event) -> i32;
     pub fn SDL_UpdateTexture(
         texture: *mut SDL_Texture,
         rect: *const SDL_Rect,
         pixels: *const c_void,
-        pitch: c_int,
-    ) -> c_int;
-    pub fn SDL_RenderClear(renderer: *mut SDL_Renderer) -> c_int;
+        pitch: i32,
+    ) -> i32;
+    pub fn SDL_RenderClear(renderer: *mut SDL_Renderer) -> i32;
     pub fn SDL_RenderCopy(
         renderer: *mut SDL_Renderer,
         texture: *mut SDL_Texture,
         srcrect: *const SDL_Rect,
         dstrect: *const SDL_Rect,
-    ) -> c_int;
+    ) -> i32;
     pub fn SDL_RenderPresent(renderer: *mut SDL_Renderer);
-    pub fn SDL_SetRelativeMouseMode(enabled: SDL_bool) -> c_int;
+    pub fn SDL_SetRelativeMouseMode(enabled: SDL_bool) -> i32;
 }
 
 const WIN_WIDTH: i32 = 640;
@@ -100,10 +97,10 @@ const WIN_HEIGHT: i32 = 400;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct SDL_Rect {
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -149,9 +146,9 @@ impl SdlConsole {
             };
 
             let window = SDL_CreateWindow(
-                title.as_ptr(),
-                SDL_WINDOWPOS_UNDEFINED as c_int,
-                SDL_WINDOWPOS_UNDEFINED as c_int,
+                title.as_ptr() as *const i8,
+                SDL_WINDOWPOS_UNDEFINED as i32,
+                SDL_WINDOWPOS_UNDEFINED as i32,
                 WIN_WIDTH,
                 WIN_HEIGHT,
                 SDL_WINDOW_OPENGL,
@@ -218,7 +215,7 @@ impl SdlConsole {
             }
         }
     }
-    pub fn scancode(&self) -> c_uchar {
+    pub fn scancode(&self) -> u8 {
         self.curkey
     }
 
@@ -274,7 +271,7 @@ impl SdlConsole {
                 self.frameIdx += 1;
                 if self.frameIdx >= 30 {
                     self.frameIdx = 0;
-                    let mut avgcount: c_ulong = 0;
+                    let mut avgcount: u64 = 0;
                     let mut curavg = 0;
                     for i in 0..30 {
                         if self.frameTime[i] != 0 {
@@ -293,7 +290,7 @@ impl SdlConsole {
         }
     }
 
-    pub fn _loop(&mut self) -> c_int {
+    pub fn _loop(&mut self) -> i32 {
         unsafe {
             let mut event: SDL_Event = zeroed::<SDL_Event>();
 
@@ -312,14 +309,14 @@ impl SdlConsole {
                         return SDLCONSOLE_EVENT_NONE;
                     }
 
-                    match event.key.keysym.sym as c_uint {
+                    match event.key.keysym.sym as u32 {
                         SDLK_F11 => return SDLCONSOLE_EVENT_DEBUG_1,
                         SDLK_F12 => return SDLCONSOLE_EVENT_DEBUG_2,
                         _ => {
-                            if event.key.keysym.sym == SDLK_LCTRL as c_int {
+                            if event.key.keysym.sym == SDLK_LCTRL as i32 {
                                 self.ctrl = 1
                             };
-                            if event.key.keysym.sym == SDLK_LALT as c_int {
+                            if event.key.keysym.sym == SDLK_LALT as i32 {
                                 self.alt = 1
                             };
                             if (self.ctrl & self.alt) != 0 {
@@ -341,10 +338,10 @@ impl SdlConsole {
                     if event.key.repeat != 0 {
                         return SDLCONSOLE_EVENT_NONE;
                     }
-                    if event.key.keysym.sym == SDLK_LCTRL as c_int {
+                    if event.key.keysym.sym == SDLK_LCTRL as i32 {
                         self.ctrl = 0;
                     }
-                    if event.key.keysym.sym == SDLK_LALT as c_int {
+                    if event.key.keysym.sym == SDLK_LALT as i32 {
                         self.alt = 0;
                     }
                     self.curkey = sdlconsole_translateScancode(event.key.keysym.sym) | 0x80;
@@ -361,7 +358,7 @@ impl SdlConsole {
                     if self.grabbed {
                         mouse_action(
                             MOUSE_ACTION_MOVE,
-                            MOUSE_NEITHER as c_uchar,
+                            MOUSE_NEITHER as u8,
                             max(-128, min(event.motion.xrel, 127)),
                             max(-128, min(event.motion.yrel, 127)),
                         );
@@ -369,28 +366,28 @@ impl SdlConsole {
                     return SDLCONSOLE_EVENT_NONE;
                 }
                 SDL_MOUSEBUTTONDOWN | SDL_MOUSEBUTTONUP => {
-                    let mut action: c_uchar = 0;
-                    if event.button.button == SDL_BUTTON_LEFT as c_uchar {
+                    let mut action: u8 = 0;
+                    if event.button.button == SDL_BUTTON_LEFT as u8 {
                         action = MOUSE_ACTION_LEFT;
                         if self.grabbed {
                             self.mousegrab();
                             // break is not valid here in Rust, we just continue execution
                         }
-                    } else if event.button.button == SDL_BUTTON_RIGHT as c_uchar {
+                    } else if event.button.button == SDL_BUTTON_RIGHT as u8 {
                         action = MOUSE_ACTION_RIGHT;
                     }
                     if self.grabbed {
                         let state = if event.button.state == 1 {
                             MOUSE_PRESSED
                         } else {
-                            MOUSE_UNPRESSED as c_uchar
+                            MOUSE_UNPRESSED as u8
                         };
                         mouse_action(action, state, 0, 0);
                     }
                     return SDLCONSOLE_EVENT_NONE;
                 }
                 SDL_QUIT => {
-                    return SDLCONSOLE_EVENT_QUIT as c_int;
+                    return SDLCONSOLE_EVENT_QUIT as i32;
                 }
                 _ => {}
             }
@@ -418,7 +415,7 @@ impl SdlConsole {
     fn set_title(&mut self, title: &String) {
         unsafe {
             let s = format!("{} - {}", self.title, title);
-            SDL_SetWindowTitle(self.window, s.as_ptr());
+            SDL_SetWindowTitle(self.window, s.as_ptr() as *const i8);
         }
     }
 }
@@ -431,10 +428,10 @@ unsafe extern "C" fn sdlconsole_keyRepeat(_: *mut c_void) {
     }
 }
 
-fn sdlconsole_translateScancode(keyval: SDL_Keycode) -> c_uchar {
+fn sdlconsole_translateScancode(keyval: SDL_Keycode) -> u8 {
     for i in 0usize..95 {
         if keyval == sdlconsole_translateMatrix[i][0] as SDL_Keycode {
-            return sdlconsole_translateMatrix[i][1] as c_uchar;
+            return sdlconsole_translateMatrix[i][1] as u8;
         }
     }
     0x00

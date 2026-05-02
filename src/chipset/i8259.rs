@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use core::ffi::{c_uchar, c_uint, c_void};
+use core::ffi::c_void;
 use std::ptr::{null_mut, write_bytes};
 
 use crate::ports::ports_cbRegister;
@@ -9,23 +9,23 @@ use crate::types::{ReadB, WriteB};
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8259_t {
-    pub imr: c_uchar,
-    pub irr: c_uchar,
-    pub isr: c_uchar,
-    pub icwstep: c_uchar,
-    pub icw: [c_uchar; 5usize],
-    pub ocw: [c_uchar; 5usize],
-    pub intoffset: c_uchar,
-    pub priority: c_uchar,
-    pub autoeoi: c_uchar,
-    pub readmode: c_uchar,
-    pub vector: c_uchar,
-    pub lastintr: c_uchar,
-    pub enabled: c_uchar,
+    pub imr: u8,
+    pub irr: u8,
+    pub isr: u8,
+    pub icwstep: u8,
+    pub icw: [u8; 5usize],
+    pub ocw: [u8; 5usize],
+    pub intoffset: u8,
+    pub priority: u8,
+    pub autoeoi: u8,
+    pub readmode: u8,
+    pub vector: u8,
+    pub lastintr: u8,
+    pub enabled: u8,
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8) {
     unsafe {
         let i8259 = i8259 as *mut I8259_t;
         if (portnum & 1) == 0 {
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn i8259_write(i8259: *mut c_void, portnum: c_uint, value:
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: c_uint) -> c_uchar {
+pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         let i8259 = i8259 as *mut I8259_t;
         if (portnum & 1) == 0 {
@@ -110,15 +110,15 @@ pub unsafe extern "C" fn i8259_read(i8259: *mut c_void, portnum: c_uint) -> c_uc
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> c_uchar {
+pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
     unsafe {
         //AND request register with inverted mask register
-        let tmpirr: c_uchar = (*i8259).irr & (!(*i8259).imr);
+        let tmpirr: u8 = (*i8259).irr & (!(*i8259).imr);
         for i in 0usize..8 {
             if ((tmpirr >> i) & 1) != 0 {
                 (*i8259).irr &= !(1 << i);
                 (*i8259).isr |= 1 << i;
-                return (*i8259).icw[2] + i as c_uchar;
+                return (*i8259).icw[2] + i as u8;
             }
         }
         return 0;
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn i8259_nextintr(i8259: *mut I8259_t) -> c_uchar {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8259_doirq(i8259: *mut I8259_t, irqnum: c_uchar) {
+pub unsafe extern "C" fn i8259_doirq(i8259: *mut I8259_t, irqnum: u8) {
     unsafe {
         (*i8259).irr |= (1 << irqnum) & (!(*i8259).imr);
     }

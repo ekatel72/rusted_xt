@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use core::ffi::{c_short, c_uchar, c_void};
+use core::ffi::c_void;
 use std::ptr::write_bytes;
 
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
@@ -8,14 +8,14 @@ use crate::types::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_GATE_TIMER2, PC_SPEAKER_USE_TIMER2, SAMPLE_RATE,
 };
 
-const PC_SPEAKER_MOVEMENT: c_short = 800;
+const PC_SPEAKER_MOVEMENT: i16 = 800;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct PCSPEAKER_t {
-    pub pcspeaker_gateSelect: c_uchar,
-    pub pcspeaker_gate: [c_uchar; 2usize],
-    pub pcspeaker_amplitude: c_short,
+    pub pcspeaker_gateSelect: u8,
+    pub pcspeaker_gate: [u8; 2usize],
+    pub pcspeaker_amplitude: i16,
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
@@ -49,11 +49,7 @@ pub unsafe extern "C" fn pcspeaker_callback(spk: *mut PCSPEAKER_t) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pcspeaker_setGateState(
-    spk: *mut PCSPEAKER_t,
-    gate: c_uchar,
-    value: c_uchar,
-) {
+pub unsafe extern "C" fn pcspeaker_setGateState(spk: *mut PCSPEAKER_t, gate: u8, value: u8) {
     unsafe {
         // assert!(gate < 2);
         if gate >= 2 {
@@ -64,14 +60,14 @@ pub unsafe extern "C" fn pcspeaker_setGateState(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pcspeaker_selectGate(spk: *mut PCSPEAKER_t, value: c_uchar) {
+pub unsafe extern "C" fn pcspeaker_selectGate(spk: *mut PCSPEAKER_t, value: u8) {
     unsafe {
         (*spk).pcspeaker_gateSelect = value;
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> c_short {
+pub unsafe extern "C" fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> i16 {
     unsafe {
         return (*spk).pcspeaker_amplitude;
     }

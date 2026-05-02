@@ -10,40 +10,40 @@ use crate::timing::{
 };
 use crate::types::{ReadB, WriteB};
 
-use core::ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use std::{ptr, ptr::null_mut, ptr::write_bytes};
 
-const cmd_E2_table: [c_short; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
+const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct BLASTER_t {
     pub i8237: *mut i8237::I8237_t,
     pub i8259: *mut i8259::I8259_t,
-    pub dspenable: c_uchar,
-    pub sample: c_short,
-    pub readbuf: [c_uchar; 16usize],
-    pub readlen: c_uchar,
-    pub readready: c_uchar,
-    pub writebuf: c_uchar,
-    pub timeconst: c_uchar,
-    pub samplerate: c_double,
-    pub timer: c_uint,
-    pub dmalen: c_uint,
-    pub dmachan: c_uchar,
-    pub irq: c_uchar,
-    pub lastcmd: c_uchar,
-    pub writehilo: c_uchar,
-    pub dmacount: c_uint,
-    pub autoinit: c_uchar,
-    pub testreg: c_uchar,
-    pub silencedsp: c_uchar,
-    pub dorecord: c_uchar,
-    pub activedma: c_uchar,
+    pub dspenable: u8,
+    pub sample: i16,
+    pub readbuf: [u8; 16usize],
+    pub readlen: u8,
+    pub readready: u8,
+    pub writebuf: u8,
+    pub timeconst: u8,
+    pub samplerate: f64,
+    pub timer: u32,
+    pub dmalen: u32,
+    pub dmachan: u8,
+    pub irq: u8,
+    pub lastcmd: u8,
+    pub writehilo: u8,
+    pub dmacount: u32,
+    pub autoinit: u8,
+    pub testreg: u8,
+    pub silencedsp: u8,
+    pub dorecord: u8,
+    pub activedma: u8,
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: c_uchar) {
+unsafe extern "C" fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {
     unsafe {
         if (*blaster).readlen >= 16 {
             return;
@@ -66,12 +66,12 @@ unsafe extern "C" fn blaster_reset(blaster: *mut BLASTER_t) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
+unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
     unsafe {
         match (*blaster).lastcmd {
             0x10 => {
                 //direct DAC, 8-bit
-                (*blaster).sample = value as c_short;
+                (*blaster).sample = value as i16;
                 (*blaster).sample -= 128;
                 (*blaster).sample *= 256;
                 (*blaster).lastcmd = 0;
@@ -80,10 +80,10 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
             0x14 | 0x24 => {
                 //DMA DAC, 8-bit
                 if (*blaster).writehilo == 0 {
-                    (*blaster).dmalen = value as c_uint;
+                    (*blaster).dmalen = value as u32;
                     (*blaster).writehilo = 1;
                 } else {
-                    (*blaster).dmalen |= (value as c_uint) << 8;
+                    (*blaster).dmalen |= (value as u32) << 8;
                     (*blaster).dmalen += 1;
                     (*blaster).lastcmd = 0;
                     (*blaster).dmacount = 0;
@@ -98,7 +98,7 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
             0x40 => {
                 //set time constant
                 (*blaster).timeconst = value;
-                (*blaster).samplerate = 1000000.0 / (256.0 - value as c_double);
+                (*blaster).samplerate = 1000000.0 / (256.0 - value as f64);
                 timing_updateIntervalFreq((*blaster).timer, (*blaster).samplerate);
                 (*blaster).lastcmd = 0;
                 return;
@@ -106,10 +106,10 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
             0x48 => {
                 //set DMA block size
                 if (*blaster).writehilo == 0 {
-                    (*blaster).dmalen = value as c_uint;
+                    (*blaster).dmalen = value as u32;
                     (*blaster).writehilo = 1;
                 } else {
-                    (*blaster).dmalen |= (value as c_uint) << 8;
+                    (*blaster).dmalen |= (value as u32) << 8;
                     (*blaster).dmalen += 1;
                     (*blaster).lastcmd = 0;
                 }
@@ -118,10 +118,10 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
             0x80 => {
                 //silence DAC
                 if (*blaster).writehilo == 0 {
-                    (*blaster).dmalen = value as c_uint;
+                    (*blaster).dmalen = value as u32;
                     (*blaster).writehilo = 1;
                 } else {
-                    (*blaster).dmalen |= (value as c_uint) << 8;
+                    (*blaster).dmalen |= (value as u32) << 8;
                     (*blaster).dmalen += 1;
                     (*blaster).lastcmd = 0;
                     (*blaster).dmacount = 0;
@@ -139,14 +139,14 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
             }
             0xE2 => {
                 //DMA identification write
-                let mut val: c_short = 0xAA;
+                let mut val: i16 = 0xAA;
                 for i in 0..8 {
                     if (value >> i) & 0x01 != 0 {
                         val += cmd_E2_table[i];
                     }
                 }
                 val += cmd_E2_table[8];
-                i8237::i8237_write((*blaster).i8237, (*blaster).dmachan, val as c_uchar);
+                i8237::i8237_write((*blaster).i8237, (*blaster).dmachan, val as u8);
                 (*blaster).lastcmd = 0;
                 return;
             }
@@ -216,7 +216,7 @@ unsafe extern "C" fn blaster_writecmd(blaster: *mut BLASTER_t, value: c_uchar) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> c_uchar {
+unsafe extern "C" fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
     unsafe {
         let ret = (*blaster).readbuf[0];
         if (*blaster).readlen > 0 {
@@ -236,8 +236,7 @@ unsafe extern "C" fn blaster_generateSample(blaster: *mut BLASTER_t) {
     unsafe {
         if (*blaster).silencedsp == 0 {
             if (*blaster).dorecord == 0 {
-                (*blaster).sample =
-                    i8237::i8237_read((*blaster).i8237, (*blaster).dmachan) as c_short;
+                (*blaster).sample = i8237::i8237_read((*blaster).i8237, (*blaster).dmachan) as i16;
                 (*blaster).sample -= 128;
                 (*blaster).sample *= 256;
             } else {
@@ -264,7 +263,7 @@ unsafe extern "C" fn blaster_generateSample(blaster: *mut BLASTER_t) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn blaster_write(blaster: *mut BLASTER_t, addr: c_ushort, value: c_uchar) {
+pub unsafe extern "C" fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value: u8) {
     unsafe {
         let addr = addr & 0x0F;
 
@@ -281,7 +280,7 @@ pub unsafe extern "C" fn blaster_write(blaster: *mut BLASTER_t, addr: c_ushort, 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: c_ushort) -> c_uchar {
+pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 {
     unsafe {
         match addr & 0x0F {
             0x0A => blaster_getreadbuf(blaster),
@@ -299,7 +298,7 @@ pub unsafe extern "C" fn blaster_read(blaster: *mut BLASTER_t, addr: c_ushort) -
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn blaster_getSample(blaster: *mut BLASTER_t) -> c_short {
+pub unsafe extern "C" fn blaster_getSample(blaster: *mut BLASTER_t) -> i16 {
     unsafe { (*blaster).sample }
 }
 
@@ -308,9 +307,9 @@ pub unsafe extern "C" fn blaster_init(
     blaster: *mut BLASTER_t,
     i8237: *mut i8237::I8237_t,
     i8259: *mut i8259::I8259_t,
-    base: c_ushort,
-    dma: c_uchar,
-    irq: c_uchar,
+    base: u16,
+    dma: u8,
+    irq: u8,
 ) {
     unsafe {
         write_bytes(blaster, 0, 1);
@@ -319,7 +318,7 @@ pub unsafe extern "C" fn blaster_init(
         (*blaster).dmachan = dma;
         (*blaster).irq = irq;
         ports_cbRegister(
-            base as c_uint,
+            base as u32,
             16,
             blaster_read as *mut ReadB,
             null_mut(),

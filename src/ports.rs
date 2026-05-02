@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::types::{CPU_t, ReadB, ReadW, WriteB, WriteW};
-use core::ffi::{c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use core::mem::transmute;
 use core::ptr::null_mut;
 
@@ -18,55 +18,55 @@ static mut ports_cbWriteW: [Option<WriteW>; PORTS_COUNT] = [None; PORTS_COUNT];
 pub static mut ports_udata: [*mut c_void; PORTS_COUNT] = [null_mut(); PORTS_COUNT];
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn port_write(_: *mut CPU_t, portnum: c_ushort, value: c_uchar) {
+pub unsafe extern "C" fn port_write(_: *mut CPU_t, portnum: u16, value: u8) {
     unsafe {
         let portnum = (portnum & 0x0FFF) as usize;
         if let Some(cb) = ports_cbWriteB[portnum] {
-            cb(ports_udata[portnum], portnum as c_uint, value);
+            cb(ports_udata[portnum], portnum as u32, value);
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn port_writew(cpu: *mut CPU_t, portnum: c_ushort, value: c_ushort) {
+pub unsafe extern "C" fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16) {
     unsafe {
         let portnum = portnum & 0x0FFF;
         if let Some(cb) = ports_cbWriteW[portnum as usize] {
-            cb(ports_udata[portnum as usize], portnum as c_uint, value);
+            cb(ports_udata[portnum as usize], portnum as u32, value);
             return;
         }
-        port_write(cpu, portnum, value as c_uchar);
-        port_write(cpu, portnum + 1, (value >> 8) as c_uchar);
+        port_write(cpu, portnum, value as u8);
+        port_write(cpu, portnum + 1, (value >> 8) as u8);
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn port_read(_: *mut CPU_t, portnum: c_ushort) -> c_uchar {
+pub unsafe extern "C" fn port_read(_: *mut CPU_t, portnum: u16) -> u8 {
     unsafe {
         let portnum = (portnum & 0x0FFF) as usize;
         if let Some(cb) = ports_cbReadB[portnum] {
-            return cb(ports_udata[portnum], portnum as c_uint);
+            return cb(ports_udata[portnum], portnum as u32);
         }
         return 0xFF;
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn port_readw(cpu: *mut CPU_t, portnum: c_ushort) -> c_ushort {
+pub unsafe extern "C" fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16 {
     unsafe {
         let portnum = portnum & 0x0FFF;
         if let Some(cb) = ports_cbReadW[portnum as usize] {
-            return cb(ports_udata[portnum as usize], portnum as c_uint);
+            return cb(ports_udata[portnum as usize], portnum as u32);
         }
-        let lo = port_read(cpu, portnum) as c_ushort;
-        lo | ((port_read(cpu, portnum + 1) as c_ushort) << 8)
+        let lo = port_read(cpu, portnum) as u16;
+        lo | ((port_read(cpu, portnum + 1) as u16) << 8)
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ports_cbRegister(
-    start: c_uint,
-    count: c_uint,
+    start: u32,
+    count: u32,
     readb: *mut ReadB,
     readw: *mut ReadW,
     writeb: *mut WriteB,

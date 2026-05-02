@@ -4,7 +4,7 @@
 #![allow(unused)]
 
 use core::arch::asm;
-use core::ffi::{c_char, c_int, c_long, c_short, c_uchar, c_uint, c_ulong, c_ushort, c_void};
+use core::ffi::c_void;
 
 use core::cmp::{max, min};
 use core::ptr::{null_mut, write_bytes};
@@ -15,13 +15,13 @@ use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
 pub type Bitu = usize;
 pub type Bits = isize;
-pub type Bit64u = c_ulong;
-pub type Bit64s = c_long;
-pub type Bit32u = c_uint;
-pub type Bit32s = c_int;
-pub type Bit16u = c_ushort;
-pub type Bit16s = c_short;
-pub type Bit8u = c_uchar;
+pub type Bit64u = u64;
+pub type Bit64s = i64;
+pub type Bit32u = u32;
+pub type Bit32s = i32;
+pub type Bit16u = u16;
+pub type Bit16s = i16;
+pub type Bit8u = u8;
 pub type Bit8s = i8;
 
 #[repr(u8)]
@@ -875,7 +875,7 @@ unsafe extern "C" fn OPL3_EnvelopeCalc(slot: *mut opl3_slot) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn OPL3_read(chip: *mut opl3_chip, portnum: c_uint) -> c_uchar {
+unsafe extern "C" fn OPL3_read(chip: *mut opl3_chip, portnum: u32) -> u8 {
     unsafe {
         if (portnum & 1) == 0 {
             //status port
@@ -1310,10 +1310,10 @@ pub unsafe extern "C" fn OPL3_GenerateStream(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn OPL3_getSample(chip: *mut opl3_chip) -> c_short {
+pub unsafe extern "C" fn OPL3_getSample(chip: *mut opl3_chip) -> i16 {
     unsafe {
-        let mut ret: [c_short; 2] = [0, 0];
-        OPL3_Generate(chip, &mut ret as *mut c_short, 2);
+        let mut ret: [i16; 2] = [0, 0];
+        OPL3_Generate(chip, &mut ret as *mut i16, 2);
         return ret[0];
     }
 }

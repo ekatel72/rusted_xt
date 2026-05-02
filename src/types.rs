@@ -4,24 +4,21 @@
 #![allow(unused)]
 
 use clap::ValueEnum;
-use core::ffi::{
-    c_char, c_double, c_int, c_long, c_schar, c_uchar, c_uint, c_ulong, c_ushort,
-    c_void,
-};
+use core::ffi::c_void;
 use core::option::Option;
 
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
-pub const MOUSE_NEITHER: c_uint = 2;
-pub const MOUSE_UNPRESSED: c_uint = 1;
-pub const PC_SPEAKER_USE_TIMER2: c_uchar = 1;
-pub const PC_SPEAKER_USE_DIRECT: c_uchar = 0;
-pub const PC_SPEAKER_GATE_DIRECT: c_uchar = 0;
-pub const PC_SPEAKER_GATE_TIMER2: c_uchar = 1;
-pub const SAMPLE_RATE: c_double = 48000.0;
-pub const SEEK_SET: c_int = 0;
-pub const SEEK_CUR: c_int = 1;
-pub const SEEK_END: c_int = 2;
+pub const MOUSE_NEITHER: u32 = 2;
+pub const MOUSE_UNPRESSED: u32 = 1;
+pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
+pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
+pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
+pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
+pub const SAMPLE_RATE: f64 = 48000.0;
+pub const SEEK_SET: i32 = 0;
+pub const SEEK_CUR: i32 = 1;
+pub const SEEK_END: i32 = 2;
 pub const regax: usize = 0;
 pub const regcx: usize = 1;
 pub const regdx: usize = 2;
@@ -62,7 +59,7 @@ impl std::fmt::Display for VideoType {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _IO_marker {
-    _unused: [c_uchar; 0],
+    _unused: [u8; 0],
 }
 
 #[repr(C)]
@@ -73,47 +70,47 @@ pub struct __BindgenBitfieldUnit<Storage> {
 
 pub type Sint32 = i32;
 pub type SDL_Keycode = Sint32;
-pub type __off_t = c_long;
+pub type __off_t = i64;
 pub type _IO_lock_t = c_void;
-pub type __off64_t = c_long;
+pub type __off64_t = i64;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _IO_codecvt {
-    _unused: [c_uchar; 0],
+    _unused: [u8; 0],
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _IO_wide_data {
-    _unused: [c_uchar; 0],
+    _unused: [u8; 0],
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct _IO_FILE {
-    pub _flags: c_int,
-    pub _IO_read_ptr: *mut c_char,
-    pub _IO_read_end: *mut c_char,
-    pub _IO_read_base: *mut c_char,
-    pub _IO_write_base: *mut c_char,
-    pub _IO_write_ptr: *mut c_char,
-    pub _IO_write_end: *mut c_char,
-    pub _IO_buf_base: *mut c_char,
-    pub _IO_buf_end: *mut c_char,
-    pub _IO_save_base: *mut c_char,
-    pub _IO_backup_base: *mut c_char,
-    pub _IO_save_end: *mut c_char,
+    pub _flags: i32,
+    pub _IO_read_ptr: *mut i8,
+    pub _IO_read_end: *mut i8,
+    pub _IO_read_base: *mut i8,
+    pub _IO_write_base: *mut i8,
+    pub _IO_write_ptr: *mut i8,
+    pub _IO_write_end: *mut i8,
+    pub _IO_buf_base: *mut i8,
+    pub _IO_buf_end: *mut i8,
+    pub _IO_save_base: *mut i8,
+    pub _IO_backup_base: *mut i8,
+    pub _IO_save_end: *mut i8,
     pub _markers: *mut _IO_marker,
     pub _chain: *mut _IO_FILE,
-    pub _fileno: c_int,
-    pub _bitfield_align_1: [c_uint; 0],
-    pub _bitfield_1: __BindgenBitfieldUnit<[c_uchar; 3usize]>,
-    pub _short_backupbuf: [c_char; 1usize],
+    pub _fileno: i32,
+    pub _bitfield_align_1: [u32; 0],
+    pub _bitfield_1: __BindgenBitfieldUnit<[u8; 3usize]>,
+    pub _short_backupbuf: [i8; 1usize],
     pub _old_offset: __off_t,
-    pub _cur_column: c_ushort,
-    pub _vtable_offset: c_schar,
-    pub _shortbuf: [c_char; 1usize],
+    pub _cur_column: u16,
+    pub _vtable_offset: i8,
+    pub _shortbuf: [i8; 1usize],
     pub _lock: *mut _IO_lock_t,
     pub _offset: __off64_t,
     pub _codecvt: *mut _IO_codecvt,
@@ -121,102 +118,96 @@ pub struct _IO_FILE {
     pub _freeres_list: *mut _IO_FILE,
     pub _freeres_buf: *mut c_void,
     pub _prevchain: *mut *mut _IO_FILE,
-    pub _mode: c_int,
-    pub _unused2: [c_char; 20usize],
+    pub _mode: i32,
+    pub _unused2: [i8; 20usize],
 }
 pub type FILE = _IO_FILE;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct KEYSTATE_t {
-    pub scancode: c_uchar,
-    pub isNew: c_uchar,
+    pub scancode: u8,
+    pub isNew: u8,
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union _bytewordregs_ {
-    pub wordregs: [c_ushort; 8usize],
-    pub byteregs: [c_uchar; 8usize],
+    pub wordregs: [u16; 8usize],
+    pub byteregs: [u8; 8usize],
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CPU_t {
     pub regs: _bytewordregs_,
-    pub opcode: c_uchar,
-    pub segoverride: c_uchar,
-    pub reptype: c_uchar,
-    pub hltstate: c_uchar,
-    pub segregs: [c_ushort; 4usize],
-    pub savecs: c_ushort,
-    pub saveip: c_ushort,
-    pub ip: c_ushort,
-    pub useseg: c_ushort,
-    pub oldsp: c_ushort,
-    pub tempcf: c_uchar,
-    pub oldcf: c_uchar,
-    pub cf: c_uchar,
-    pub pf: c_uchar,
-    pub af: c_uchar,
-    pub zf: c_uchar,
-    pub sf: c_uchar,
-    pub tf: c_uchar,
-    pub ifl: c_uchar,
-    pub df: c_uchar,
-    pub of: c_uchar,
-    pub mode: c_uchar,
-    pub reg: c_uchar,
-    pub rm: c_uchar,
-    pub oper1: c_ushort,
-    pub oper2: c_ushort,
-    pub res16: c_ushort,
-    pub disp16: c_ushort,
-    pub temp16: c_ushort,
-    pub dummy: c_ushort,
-    pub stacksize: c_ushort,
-    pub frametemp: c_ushort,
-    pub oper1b: c_uchar,
-    pub oper2b: c_uchar,
-    pub res8: c_uchar,
-    pub disp8: c_uchar,
-    pub temp8: c_uchar,
-    pub nestlev: c_uchar,
-    pub addrbyte: c_uchar,
-    pub temp1: c_uint,
-    pub temp2: c_uint,
-    pub temp3: c_uint,
-    pub temp4: c_uint,
-    pub temp5: c_uint,
-    pub temp32: c_uint,
-    pub tempaddr32: c_uint,
-    pub ea: c_uint,
-    pub result: c_int,
-    pub trap_toggle: c_ushort,
-    pub totalexec: c_ulong,
+    pub opcode: u8,
+    pub segoverride: u8,
+    pub reptype: u8,
+    pub hltstate: u8,
+    pub segregs: [u16; 4usize],
+    pub savecs: u16,
+    pub saveip: u16,
+    pub ip: u16,
+    pub useseg: u16,
+    pub oldsp: u16,
+    pub tempcf: u8,
+    pub oldcf: u8,
+    pub cf: u8,
+    pub pf: u8,
+    pub af: u8,
+    pub zf: u8,
+    pub sf: u8,
+    pub tf: u8,
+    pub ifl: u8,
+    pub df: u8,
+    pub of: u8,
+    pub mode: u8,
+    pub reg: u8,
+    pub rm: u8,
+    pub oper1: u16,
+    pub oper2: u16,
+    pub res16: u16,
+    pub disp16: u16,
+    pub temp16: u16,
+    pub dummy: u16,
+    pub stacksize: u16,
+    pub frametemp: u16,
+    pub oper1b: u8,
+    pub oper2b: u8,
+    pub res8: u8,
+    pub disp8: u8,
+    pub temp8: u8,
+    pub nestlev: u8,
+    pub addrbyte: u8,
+    pub temp1: u32,
+    pub temp2: u32,
+    pub temp3: u32,
+    pub temp4: u32,
+    pub temp5: u32,
+    pub temp32: u32,
+    pub tempaddr32: u32,
+    pub ea: u32,
+    pub result: i32,
+    pub trap_toggle: u16,
+    pub totalexec: u64,
     pub firstip: u16,
     pub int_callback: [Option<CpuRegIntCb>; 256usize],
 }
 
-pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
-pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
-pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
-pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
+pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: u32) -> u8;
+pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: u32) -> u16;
+pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: u32, data: u8);
+pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: u32, data: u16);
 
-pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
+pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: u8);
 unsafe extern "C" {
-    pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
-    pub fn cpu_reset(cpu: *mut CPU_t);
-    pub fn cpu_read(cpu: *mut CPU_t, addr: c_uint) -> c_uchar;
-    pub fn cpu_write(cpu: *mut CPU_t, addr32: c_uint, value: c_uchar);
-
-    pub fn fclose(__stream: *mut FILE) -> c_int;
-    pub fn fopen(__filename: *const c_char, __modes: *const c_char) -> *mut FILE;
-    pub fn fread(__ptr: *mut c_void, __size: c_ulong, __n: c_ulong, __stream: *mut FILE)
-    -> c_ulong;
-    pub fn fwrite(__ptr: *const c_void, __size: c_ulong, __n: c_ulong, __s: *mut FILE) -> c_ulong;
-    pub fn ftell(__stream: *mut FILE) -> c_long;
-    pub fn fseek(__stream: *mut FILE, __off: c_long, __whence: c_int) -> c_int;
+    pub fn fclose(__stream: *mut FILE) -> i32;
+    pub fn fopen(__filename: *const i8, __modes: *const i8) -> *mut FILE;
+    pub fn fread(__ptr: *mut c_void, __size: u64, __n: u64, __stream: *mut FILE) -> u64;
+    pub fn fwrite(__ptr: *const c_void, __size: u64, __n: u64, __s: *mut FILE) -> u64;
+    pub fn ftell(__stream: *mut FILE) -> i64;
+    pub fn fseek(__stream: *mut FILE, __off: i64, __whence: i32) -> i32;
 
     pub fn free(__ptr: *mut c_void);
 }

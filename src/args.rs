@@ -17,7 +17,7 @@ use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::VideoType;
 use crate::{bootdrive, showMIPS};
 use clap::{Parser, ValueEnum};
-use core::ffi::{c_double, c_ulong, c_void};
+use core::ffi::c_void;
 use core::ptr::null_mut;
 use std::path::PathBuf;
 
@@ -179,7 +179,7 @@ fn init_uart(
                 timing_addTimer(
                     mouse_rxpoll as *mut c_void,
                     null_mut(),
-                    baudrate as c_double / 9.0,
+                    baudrate as f64 / 9.0,
                     TIMING_ENABLED,
                 );
             }
@@ -201,22 +201,22 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 0, ptr);
+            biosdisk_insert(&mut machine.CPU, 0, ptr as *const i8);
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.fd1 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 1, ptr);
+            biosdisk_insert(&mut machine.CPU, 1, ptr as *const i8);
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd0 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 2, ptr);
+            biosdisk_insert(&mut machine.CPU, 2, ptr as *const i8);
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd1 {
             let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 3, ptr);
+            biosdisk_insert(&mut machine.CPU, 3, ptr as *const i8);
             dsk_inserted = true;
         }
         if !dsk_inserted {
@@ -258,7 +258,7 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
             for opt in opts {
                 match opt {
                     HardwareOption::Opl => machine.hwflags |= MACHINE_HW_OPL,
-                    HardwareOption::NoOpl => machine.hwflags |= MACHINE_HW_SKIP_OPL as c_ulong,
+                    HardwareOption::NoOpl => machine.hwflags |= MACHINE_HW_SKIP_OPL as u64,
                     HardwareOption::Blaster => machine.hwflags |= MACHINE_HW_BLASTER,
                     HardwareOption::NoBlaster => machine.hwflags |= MACHINE_HW_SKIP_BLASTER,
                     HardwareOption::Rtc => machine.hwflags |= MACHINE_HW_RTC,

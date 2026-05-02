@@ -13,34 +13,33 @@ use crate::modules::audio::{
 };
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::{CPU_t, KEYSTATE_t, VideoType};
-use core::ffi::{c_char, c_double, c_int, c_long, c_uchar, c_uint, c_ulong};
 use core::mem::zeroed;
 use core::ptr::null_mut;
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub const MACHINE_MEM_RAM: c_uchar = 0;
-pub const MACHINE_MEM_ROM: c_uchar = 1;
-pub const MACHINE_MEM_ENDLIST: c_uchar = 2;
-pub const MACHINE_ROM_OPTIONAL: c_uchar = 0;
-pub const MACHINE_ROM_REQUIRED: c_uchar = 1;
-pub const MACHINE_ROM_ISNOTROM: c_uchar = 2;
-pub const MACHINE_HW_OPL: c_ulong = 1;
-pub const MACHINE_HW_BLASTER: c_ulong = 2;
-pub const MACHINE_HW_UART0_NONE: c_ulong = 4;
-pub const MACHINE_HW_UART0_MOUSE: c_ulong = 8;
-pub const MACHINE_HW_UART0_TCPMODEM: c_ulong = 16;
-pub const MACHINE_HW_UART1_NONE: c_ulong = 32;
-pub const MACHINE_HW_UART1_MOUSE: c_ulong = 64;
-pub const MACHINE_HW_UART1_TCPMODEM: c_ulong = 128;
-pub const MACHINE_HW_RTC: c_ulong = 256;
-pub const MACHINE_HW_DISK_HLE: c_ulong = 512;
-pub const MACHINE_HW_NE2000: c_ulong = 1024;
-pub const MACHINE_HW_SKIP_OPL: c_long = -9223372036854775808;
-pub const MACHINE_HW_SKIP_BLASTER: c_ulong = 4611686018427387904;
-pub const MACHINE_HW_SKIP_UART0: c_ulong = 2305843009213693952;
-pub const MACHINE_HW_SKIP_UART1: c_ulong = 1152921504606846976;
-pub const MACHINE_HW_SKIP_DISK: c_ulong = 576460752303423488;
-pub const MACHINE_HW_SKIP_RTC: c_ulong = 288230376151711744;
+pub const MACHINE_MEM_RAM: u8 = 0;
+pub const MACHINE_MEM_ROM: u8 = 1;
+pub const MACHINE_MEM_ENDLIST: u8 = 2;
+pub const MACHINE_ROM_OPTIONAL: u8 = 0;
+pub const MACHINE_ROM_REQUIRED: u8 = 1;
+pub const MACHINE_ROM_ISNOTROM: u8 = 2;
+pub const MACHINE_HW_OPL: u64 = 1;
+pub const MACHINE_HW_BLASTER: u64 = 2;
+pub const MACHINE_HW_UART0_NONE: u64 = 4;
+pub const MACHINE_HW_UART0_MOUSE: u64 = 8;
+pub const MACHINE_HW_UART0_TCPMODEM: u64 = 16;
+pub const MACHINE_HW_UART1_NONE: u64 = 32;
+pub const MACHINE_HW_UART1_MOUSE: u64 = 64;
+pub const MACHINE_HW_UART1_TCPMODEM: u64 = 128;
+pub const MACHINE_HW_RTC: u64 = 256;
+pub const MACHINE_HW_DISK_HLE: u64 = 512;
+pub const MACHINE_HW_NE2000: u64 = 1024;
+pub const MACHINE_HW_SKIP_OPL: i64 = -9223372036854775808;
+pub const MACHINE_HW_SKIP_BLASTER: u64 = 4611686018427387904;
+pub const MACHINE_HW_SKIP_UART0: u64 = 2305843009213693952;
+pub const MACHINE_HW_SKIP_UART1: u64 = 1152921504606846976;
+pub const MACHINE_HW_SKIP_DISK: u64 = 576460752303423488;
+pub const MACHINE_HW_SKIP_RTC: u64 = 288230376151711744;
 pub const VIDEO_CARD_MDA: u8 = 0;
 pub const VIDEO_CARD_CGA: u8 = 1;
 pub const VIDEO_CARD_EGA: u8 = 2;
@@ -59,13 +58,13 @@ pub struct MACHINE_t {
     pub UART: [UART_t; 2usize],
     pub OPL2: OPL2_t,
     pub OPL3: opl3_chip,
-    pub mixOPL: c_uchar,
+    pub mixOPL: u8,
     pub blaster: BLASTER_t,
-    pub mixBlaster: c_uchar,
+    pub mixBlaster: u8,
     pub pcspeaker: PCSPEAKER_t,
     pub KeyState: KEYSTATE_t,
-    pub hwflags: c_ulong,
-    pub pcap_if: c_int,
+    pub hwflags: u64,
+    pub pcap_if: i32,
     pub baudrate: u32,
     pub speed: f64,
     pub videocard: Option<VideoType>,
@@ -104,14 +103,14 @@ impl MACHINE_t {
 #[repr(C)]
 #[derive(Debug, Clone)]
 pub struct MACHINEMEM_t<'a> {
-    pub memtype: c_uchar,
-    pub start: c_uint,
-    pub size: c_uint,
-    pub required: c_uchar,
+    pub memtype: u8,
+    pub start: u32,
+    pub size: u32,
+    pub required: u8,
     pub filename: &'a str,
 }
 
-pub type MachInit = unsafe extern "C" fn(machine: *mut MACHINE_t) -> c_int;
+pub type MachInit = unsafe extern "C" fn(machine: *mut MACHINE_t) -> i32;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct MACHINEDEF_t<'a> {
@@ -119,11 +118,11 @@ pub struct MACHINEDEF_t<'a> {
     pub description: &'a str,
     pub init: *mut MachInit,
     pub video: VideoType,
-    pub speed: c_double,
-    pub hwflags: c_ulong,
+    pub speed: f64,
+    pub hwflags: u64,
 }
 
-pub const mac: [c_uchar; 6] = [0xac, 0xde, 0x48, 0x88, 0xbb, 0xab];
+pub const mac: [u8; 6] = [0xac, 0xde, 0x48, 0x88, 0xbb, 0xab];
 
 #[unsafe(no_mangle)]
 pub static mut machine_defs: [MACHINEDEF_t; 8] = [

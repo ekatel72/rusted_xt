@@ -2,37 +2,38 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use core::ffi::{c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use std::ptr::{null_mut, write_bytes};
 
+use crate::memory::{cpu_read, cpu_write};
 use crate::ports::ports_cbRegister;
-use crate::types::{CPU_t, ReadB, WriteB, cpu_read, cpu_write};
+use crate::types::{CPU_t, ReadB, WriteB};
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8237_s__bindgen_ty_1 {
-    pub page: c_uint,
-    pub addr: c_uint,
-    pub reloadaddr: c_uint,
-    pub addrinc: c_uint,
-    pub count: c_ushort,
-    pub reloadcount: c_ushort,
-    pub autoinit: c_uchar,
-    pub mode: c_uchar,
-    pub enable: c_uchar,
-    pub masked: c_uchar,
-    pub dreq: c_uchar,
-    pub terminal: c_uchar,
-    pub operation: c_uchar,
+    pub page: u32,
+    pub addr: u32,
+    pub reloadaddr: u32,
+    pub addrinc: u32,
+    pub count: u16,
+    pub reloadcount: u16,
+    pub autoinit: u8,
+    pub mode: u8,
+    pub enable: u8,
+    pub masked: u8,
+    pub dreq: u8,
+    pub terminal: u8,
+    pub operation: u8,
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8237_s {
     pub chan: [I8237_s__bindgen_ty_1; 4usize],
-    pub flipflop: c_uchar,
-    pub tempreg: c_uchar,
-    pub memtomem: c_uchar,
+    pub flipflop: u8,
+    pub tempreg: u8,
+    pub memtomem: u8,
     pub cpu: *mut CPU_t,
 }
 pub type I8237_t = I8237_s;
@@ -48,7 +49,7 @@ fn i8237_reset(i8237: *mut I8237_t) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: c_uint) -> c_uchar {
+unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let ch = match addr & 0x0F {
@@ -58,12 +59,12 @@ unsafe extern "C" fn i8237_readpage(i8237: *mut c_void, addr: c_uint) -> c_uchar
             0x02 => 3,
             _ => return 0xFF,
         };
-        return ((*i8237).chan[ch].page >> 16) as c_uchar;
+        return ((*i8237).chan[ch].page >> 16) as u8;
     }
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: c_uint, value: c_uchar) {
+unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let ch: usize = match addr & 0x0F {
@@ -75,12 +76,12 @@ unsafe extern "C" fn i8237_writepage(i8237: *mut c_void, addr: c_uint, value: c_
                 return;
             }
         };
-        (*i8237).chan[ch].page = (value as c_uint) << 16;
+        (*i8237).chan[ch].page = (value as u32) << 16;
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
         let addr = addr & 0x0F;
@@ -91,19 +92,17 @@ pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: c_uint, value
                     //write terminal count
                     if (*i8237).flipflop != 0 {
                         (*i8237).chan[ch].count =
-                            ((*i8237).chan[ch].count & 0x00FF) | (value as c_ushort) << 8;
+                            ((*i8237).chan[ch].count & 0x00FF) | (value as u16) << 8;
                     } else {
-                        (*i8237).chan[ch].count =
-                            ((*i8237).chan[ch].count & 0xFF00) | value as c_ushort;
+                        (*i8237).chan[ch].count = ((*i8237).chan[ch].count & 0xFF00) | value as u16;
                     }
                     (*i8237).chan[ch].reloadcount = (*i8237).chan[ch].count;
                 } else {
                     if (*i8237).flipflop != 0 {
                         (*i8237).chan[ch].addr =
-                            ((*i8237).chan[ch].addr & 0x00FF) | (value as c_uint) << 8;
+                            ((*i8237).chan[ch].addr & 0x00FF) | (value as u32) << 8;
                     } else {
-                        (*i8237).chan[ch].addr =
-                            ((*i8237).chan[ch].addr & 0xFF00) | value as c_uint;
+                        (*i8237).chan[ch].addr = ((*i8237).chan[ch].addr & 0xFF00) | value as u32;
                     }
                     (*i8237).chan[ch].reloadaddr = (*i8237).chan[ch].addr;
                 }
@@ -154,10 +153,10 @@ pub unsafe extern "C" fn i8237_writeport(i8237: *mut c_void, addr: c_uint, value
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: c_uint) -> c_uchar {
+pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let i8237 = i8237 as *mut I8237_t;
-        let mut ret: c_uchar = 0xFF;
+        let mut ret: u8 = 0xFF;
 
         let addr = addr & 0x0F;
         match addr {
@@ -166,16 +165,16 @@ pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: c_uint) -> c_u
                 ret = if addr & 1 != 0 {
                     //count
                     if (*i8237).flipflop != 0 {
-                        ((*i8237).chan[ch].count >> 8) as c_uchar
+                        ((*i8237).chan[ch].count >> 8) as u8
                     } else {
-                        (*i8237).chan[ch].count as c_uchar
+                        (*i8237).chan[ch].count as u8
                     }
                 } else {
                     //address
                     if (*i8237).flipflop != 0 {
-                        ((*i8237).chan[ch].addr >> 8) as c_uchar
+                        ((*i8237).chan[ch].addr >> 8) as u8
                     } else {
-                        (*i8237).chan[ch].addr as c_uchar
+                        (*i8237).chan[ch].addr as u8
                     }
                 };
                 (*i8237).flipflop ^= 1;
@@ -191,7 +190,7 @@ pub unsafe extern "C" fn i8237_readport(i8237: *mut c_void, addr: c_uint) -> c_u
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: c_uchar) -> c_uchar {
+pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
     unsafe {
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());
@@ -218,7 +217,7 @@ pub unsafe extern "C" fn i8237_read(i8237: *mut I8237_t, ch: c_uchar) -> c_uchar
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8237_write(i8237: *mut I8237_t, ch: c_uchar, value: c_uchar) {
+pub unsafe extern "C" fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
     unsafe {
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());

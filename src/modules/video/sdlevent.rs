@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use core::ffi::{c_int, c_char, c_uchar, c_uint, c_void};
+use core::ffi::c_void;
 
 pub type Uint8 = u8;
 pub type Sint16 = i16;
@@ -12,9 +12,9 @@ pub type Uint32 = u32;
 pub type Sint64 = i64;
 pub type Uint64 = u64;
 pub type SDL_Keycode = Sint32;
-pub type SDL_Scancode = c_uint;
+pub type SDL_Scancode = u32;
 pub type SDL_JoystickID = Sint32;
-pub type SDL_JoystickPowerLevel = c_int;
+pub type SDL_JoystickPowerLevel = i32;
 pub type SDL_TouchID = Sint64;
 pub type SDL_FingerID = Sint64;
 pub type SDL_GestureID = Sint64;
@@ -78,7 +78,7 @@ pub struct SDL_TextEditingEvent {
     pub type_: Uint32,
     pub timestamp: Uint32,
     pub windowID: Uint32,
-    pub text: [c_char; 32usize],
+    pub text: [i8; 32usize],
     pub start: Sint32,
     pub length: Sint32,
 }
@@ -88,7 +88,7 @@ pub struct SDL_TextEditingExtEvent {
     pub type_: Uint32,
     pub timestamp: Uint32,
     pub windowID: Uint32,
-    pub text: *mut c_char,
+    pub text: *mut i8,
     pub start: Sint32,
     pub length: Sint32,
 }
@@ -98,7 +98,7 @@ pub struct SDL_TextInputEvent {
     pub type_: Uint32,
     pub timestamp: Uint32,
     pub windowID: Uint32,
-    pub text: [c_char; 32usize],
+    pub text: [i8; 32usize],
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -313,7 +313,7 @@ pub struct SDL_DollarGestureEvent {
 pub struct SDL_DropEvent {
     pub type_: Uint32,
     pub timestamp: Uint32,
-    pub file: *mut c_char,
+    pub file: *mut i8,
     pub windowID: Uint32,
 }
 #[repr(C)]
@@ -356,7 +356,7 @@ pub struct SDL_SysWMEvent {
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union SDL_Event {
-    pub type_: c_uint,
+    pub type_: u32,
     pub common: SDL_CommonEvent,
     pub display: SDL_DisplayEvent,
     pub window: SDL_WindowEvent,
@@ -387,5 +387,5 @@ pub union SDL_Event {
     pub mgesture: SDL_MultiGestureEvent,
     pub dgesture: SDL_DollarGestureEvent,
     pub drop: SDL_DropEvent,
-    pub padding: [c_uchar; 56usize],
+    pub padding: [u8; 56usize],
 }

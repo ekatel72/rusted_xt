@@ -2,13 +2,14 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::cpu::instruction_set::cpu_registerIntCallback;
+use crate::memory::{cpu_read, cpu_write};
 use crate::types::{
-    CPU_t, CpuRegIntCb, FILE, SEEK_END, SEEK_SET, cpu_read, cpu_registerIntCallback, cpu_write,
-    fclose, fopen, fread, fseek, ftell, fwrite, regah, regal, regbl, regbx, regch, regcl, regcs,
-    regdh, regdl, reges,
+    CPU_t, CpuRegIntCb, FILE, SEEK_END, SEEK_SET, fclose, fopen, fread, fseek, ftell, fwrite,
+    regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges,
 };
 use core::cmp::min;
-use core::ffi::{c_char, c_long, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use core::ptr::null_mut;
 
 #[repr(C)]
@@ -20,11 +21,11 @@ pub struct DISK_t {
     pub sects: u16,
     pub heads: u16,
     pub inserted: u8,
-    pub filename: *mut c_char,
+    pub filename: *mut i8,
 }
 
 #[unsafe(no_mangle)]
-pub static mut bootdrive: c_uchar = 0xFF;
+pub static mut bootdrive: u8 = 0xFF;
 
 #[unsafe(no_mangle)]
 pub static mut biosdisk: [DISK_t; 4usize] = [DISK_t {
@@ -38,33 +39,29 @@ pub static mut biosdisk: [DISK_t; 4usize] = [DISK_t {
 }; 4];
 
 #[unsafe(no_mangle)]
-pub static mut biosdisk_sectbuf: [c_uchar; 512] = [0; 512];
+pub static mut biosdisk_sectbuf: [u8; 512] = [0; 512];
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn biosdisk_insert(
-    cpu: *mut CPU_t,
-    drivenum: c_uchar,
-    filename: *const c_char,
-) -> c_uchar {
+pub unsafe extern "C" fn biosdisk_insert(cpu: *mut CPU_t, drivenum: u8, filename: *const i8) -> u8 {
     unsafe {
         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
         if biosdisk[drivenum].inserted != 0 {
             fclose(biosdisk[drivenum].diskfile);
         }
         biosdisk[drivenum].inserted = 1;
-        biosdisk[drivenum].diskfile = fopen(filename, "r+b\0".as_ptr());
+        biosdisk[drivenum].diskfile = fopen(filename as *const i8, "r+b\0".as_ptr() as *const i8);
         if biosdisk[drivenum].diskfile == null_mut() {
             biosdisk[drivenum].inserted = 0;
             return 1;
         }
         fseek(biosdisk[drivenum].diskfile, 0, SEEK_END);
-        biosdisk[drivenum].filesize = ftell(biosdisk[drivenum].diskfile) as c_uint;
+        biosdisk[drivenum].filesize = ftell(biosdisk[drivenum].diskfile) as u32;
         fseek(biosdisk[drivenum].diskfile, 0, SEEK_SET);
         if drivenum >= 2 {
             //it's a hard disk image
             biosdisk[drivenum].sects = 63;
             biosdisk[drivenum].heads = 16;
-            biosdisk[drivenum].cyls = biosdisk[drivenum].filesize as c_ushort
+            biosdisk[drivenum].cyls = biosdisk[drivenum].filesize as u16
                 / (biosdisk[drivenum].sects * biosdisk[drivenum].heads * 512);
             cpu_write(cpu, 0x475, biosdisk_gethdcount());
         } else {
@@ -93,7 +90,7 @@ pub unsafe extern "C" fn biosdisk_insert(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn biosdisk_eject(cpu: *mut CPU_t, drivenum: c_uchar) {
+pub unsafe extern "C" fn biosdisk_eject(cpu: *mut CPU_t, drivenum: u8) {
     unsafe {
         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
         biosdisk[drivenum].inserted = 0;
@@ -109,29 +106,29 @@ pub unsafe extern "C" fn biosdisk_eject(cpu: *mut CPU_t, drivenum: c_uchar) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_read(
     cpu: *mut CPU_t,
-    drivenum: c_uchar,
-    dstseg: c_ushort,
-    dstoff: c_ushort,
-    cyl: c_ushort,
-    sect: c_ushort,
-    head: c_ushort,
-    sectcount: c_ushort,
+    drivenum: u8,
+    dstseg: u16,
+    dstoff: u16,
+    cyl: u16,
+    sect: u16,
+    head: u16,
+    sectcount: u16,
 ) {
     unsafe {
         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
-        let mut memdest: c_uint;
-        let lba: c_uint;
-        let fileoffset: c_uint;
-        let mut cursect: c_uint;
-        let mut sectoffset: c_uint;
+        let mut memdest: u32;
+        let lba: u32;
+        let fileoffset: u32;
+        let mut cursect: u32;
+        let mut sectoffset: u32;
 
         if sect == 0 || biosdisk[drivenum].inserted == 0 {
             return;
         }
 
-        lba = ((cyl as c_uint) * (biosdisk[drivenum].heads as c_uint) + (head as c_uint))
-            * (biosdisk[drivenum].sects as c_uint)
-            + (sect as c_uint)
+        lba = ((cyl as u32) * (biosdisk[drivenum].heads as u32) + (head as u32))
+            * (biosdisk[drivenum].sects as u32)
+            + (sect as u32)
             - 1;
         fileoffset = lba * 512;
 
@@ -139,13 +136,13 @@ pub unsafe extern "C" fn biosdisk_read(
             return;
         }
 
-        fseek(biosdisk[drivenum].diskfile, fileoffset as c_long, SEEK_SET);
+        fseek(biosdisk[drivenum].diskfile, fileoffset as i64, SEEK_SET);
 
-        memdest = ((dstseg as c_uint) << 4) + (dstoff as c_uint);
+        memdest = ((dstseg as u32) << 4) + (dstoff as u32);
 
         cursect = 0;
         let ptr = biosdisk_sectbuf.as_mut_ptr();
-        while cursect < sectcount as c_uint {
+        while cursect < sectcount as u32 {
             if fread(ptr as *mut c_void, 1, 512, biosdisk[drivenum].diskfile) < 512 {
                 break;
             }
@@ -160,7 +157,7 @@ pub unsafe extern "C" fn biosdisk_read(
             cursect += 1;
         }
 
-        (*cpu).regs.byteregs[1] = cursect as c_uchar; // regal = 1
+        (*cpu).regs.byteregs[1] = cursect as u8; // regal = 1
         (*cpu).cf = 0;
         (*cpu).regs.byteregs[0] = 0; // regah = 0
     }
@@ -169,29 +166,29 @@ pub unsafe extern "C" fn biosdisk_read(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn biosdisk_write(
     cpu: *mut CPU_t,
-    drivenum: c_uchar,
-    dstseg: c_ushort,
-    dstoff: c_ushort,
-    cyl: c_ushort,
-    sect: c_ushort,
-    head: c_ushort,
-    sectcount: c_ushort,
+    drivenum: u8,
+    dstseg: u16,
+    dstoff: u16,
+    cyl: u16,
+    sect: u16,
+    head: u16,
+    sectcount: u16,
 ) {
     unsafe {
         let drivenum = min(drivenum as usize, biosdisk.len() - 1);
-        let mut memdest: c_uint;
-        let lba: c_uint;
-        let fileoffset: c_uint;
-        let mut cursect: c_uint;
-        let mut sectoffset: c_uint;
+        let mut memdest: u32;
+        let lba: u32;
+        let fileoffset: u32;
+        let mut cursect: u32;
+        let mut sectoffset: u32;
 
         if sect == 0 || biosdisk[drivenum].inserted == 0 {
             return;
         }
 
-        lba = ((cyl as c_uint) * (biosdisk[drivenum].heads as c_uint) + (head as c_uint))
-            * (biosdisk[drivenum].sects as c_uint)
-            + (sect as c_uint)
+        lba = ((cyl as u32) * (biosdisk[drivenum].heads as u32) + (head as u32))
+            * (biosdisk[drivenum].sects as u32)
+            + (sect as u32)
             - 1;
         fileoffset = lba * 512;
 
@@ -199,12 +196,12 @@ pub unsafe extern "C" fn biosdisk_write(
             return;
         }
 
-        fseek(biosdisk[drivenum].diskfile, fileoffset as c_long, SEEK_SET);
+        fseek(biosdisk[drivenum].diskfile, fileoffset as i64, SEEK_SET);
 
-        memdest = ((dstseg as c_uint) << 4) + (dstoff as c_uint);
+        memdest = ((dstseg as u32) << 4) + (dstoff as u32);
 
         cursect = 0;
-        while cursect < sectcount as c_uint {
+        while cursect < sectcount as u32 {
             sectoffset = 0;
             while sectoffset < 512 {
                 biosdisk_sectbuf[sectoffset as usize] = cpu_read(cpu, memdest);
@@ -221,18 +218,18 @@ pub unsafe extern "C" fn biosdisk_write(
             cursect += 1;
         }
 
-        (*cpu).regs.byteregs[1] = sectcount as c_uchar; // regal = 1
+        (*cpu).regs.byteregs[1] = sectcount as u8; // regal = 1
         (*cpu).cf = 0;
         (*cpu).regs.byteregs[0] = 0; // regah = 0
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: c_uchar) {
+pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: u8) {
     unsafe {
-        static mut lastah: c_uchar = 0;
-        static mut lastcf: c_uchar = 0;
-        let mut curdisk: c_uchar;
+        static mut lastah: u8 = 0;
+        static mut lastcf: u8 = 0;
+        let mut curdisk: u8;
 
         if intnum != 0x13 {
             return;
@@ -263,14 +260,14 @@ pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: c_uchar) {
             2 => {
                 //read sector(s) into memory
                 if biosdisk[curdisk as usize].inserted != 0 {
-                    let cyl = ((*cpu).regs.byteregs[regch] as c_ushort)
-                        + (((*cpu).regs.byteregs[regcl] as c_ushort) / 64) * 256;
+                    let cyl = ((*cpu).regs.byteregs[regch] as u16)
+                        + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
 
-                    let sect = ((*cpu).regs.byteregs[regcl] as c_ushort) & 63;
+                    let sect = ((*cpu).regs.byteregs[regcl] as u16) & 63;
 
-                    let head = (*cpu).regs.byteregs[regdh] as c_ushort;
+                    let head = (*cpu).regs.byteregs[regdh] as u16;
 
-                    let sectcount = (*cpu).regs.byteregs[regal] as c_ushort;
+                    let sectcount = (*cpu).regs.byteregs[regal] as u16;
 
                     biosdisk_read(
                         cpu,
@@ -292,14 +289,14 @@ pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: c_uchar) {
             3 => {
                 //write sector(s) from memory
                 if biosdisk[curdisk as usize].inserted != 0 {
-                    let cyl = ((*cpu).regs.byteregs[regch] as c_ushort)
-                        + (((*cpu).regs.byteregs[regcl] as c_ushort) / 64) * 256;
+                    let cyl = ((*cpu).regs.byteregs[regch] as u16)
+                        + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
 
-                    let sect = ((*cpu).regs.byteregs[regcl] as c_ushort) & 63;
+                    let sect = ((*cpu).regs.byteregs[regcl] as u16) & 63;
 
-                    let head = (*cpu).regs.byteregs[regdh] as c_ushort;
+                    let head = (*cpu).regs.byteregs[regdh] as u16;
 
-                    let sectcount = (*cpu).regs.byteregs[regal] as c_ushort;
+                    let sectcount = (*cpu).regs.byteregs[regal] as u16;
 
                     biosdisk_write(
                         cpu,
@@ -328,12 +325,11 @@ pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: c_uchar) {
                 if biosdisk[curdisk as usize].inserted != 0 {
                     (*cpu).cf = 0;
                     (*cpu).regs.byteregs[regah] = 0;
-                    (*cpu).regs.byteregs[regch] = (biosdisk[curdisk as usize].cyls - 1) as c_uchar;
-                    (*cpu).regs.byteregs[regcl] =
-                        (biosdisk[curdisk as usize].sects & 63) as c_uchar;
-                    (*cpu).regs.byteregs[regcl] = (*cpu).regs.byteregs[2] as c_uchar
-                        + ((biosdisk[curdisk as usize].cyls / 256) * 64) as c_uchar;
-                    (*cpu).regs.byteregs[regdh] = (biosdisk[curdisk as usize].heads - 1) as c_uchar;
+                    (*cpu).regs.byteregs[regch] = (biosdisk[curdisk as usize].cyls - 1) as u8;
+                    (*cpu).regs.byteregs[regcl] = (biosdisk[curdisk as usize].sects & 63) as u8;
+                    (*cpu).regs.byteregs[regcl] = (*cpu).regs.byteregs[2] as u8
+                        + ((biosdisk[curdisk as usize].cyls / 256) * 64) as u8;
+                    (*cpu).regs.byteregs[regdh] = (biosdisk[curdisk as usize].heads - 1) as u8;
                     if curdisk < 2 {
                         (*cpu).regs.byteregs[regbl] = 4;
                         (*cpu).regs.byteregs[regdl] = 2;
@@ -360,7 +356,7 @@ pub unsafe extern "C" fn biosdisk_int13h(cpu: *mut CPU_t, intnum: c_uchar) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn biosdisk_int19h(cpu: *mut CPU_t, intnum: c_uchar) {
+pub unsafe extern "C" fn biosdisk_int19h(cpu: *mut CPU_t, intnum: u8) {
     unsafe {
         if intnum != 0x19 {
             return;
@@ -386,7 +382,7 @@ pub unsafe extern "C" fn biosdisk_int19h(cpu: *mut CPU_t, intnum: c_uchar) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn biosdisk_gethdcount() -> c_uchar {
+pub unsafe extern "C" fn biosdisk_gethdcount() -> u8 {
     unsafe {
         let mut ret = 0;
         for i in 2..4 {

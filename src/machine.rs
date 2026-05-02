@@ -8,6 +8,7 @@ use crate::chipset::{
     i8237::I8237_t, i8237::i8237_init, i8253::I8253_t, i8253::i8253_init, i8255::I8255_t,
     i8255::i8255_init, i8259::I8259_t, i8259::i8259_init, uart::uart_init,
 };
+use crate::cpu::instruction_set::cpu_reset;
 use crate::machine_defines::*;
 use crate::memory::memory_mapRegister;
 use crate::modules::disk::biosdisk::biosdisk_init;
@@ -21,15 +22,14 @@ use crate::modules::{
 };
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType, cpu_reset};
-
-use core::ffi::{c_double, c_int, c_ulong, c_void};
+use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType};
+use core::ffi::c_void;
 use core::mem::transmute;
 use core::ptr::null_mut;
 use std::fs;
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_int {
+pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
     unsafe {
         if machine.is_null() {
             return -1;
@@ -61,8 +61,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
             OPL3_init(OPL3);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
-        } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL as c_ulong) == 0
-        {
+        } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL as u64) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
             //opl2_init(&(*machine).OPL2);
             OPL3_init(OPL3);
@@ -90,7 +89,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
             timing_addTimer(
                 mouse_rxpoll as *mut c_void,
                 null_mut(),
-                ((*machine).baudrate / 9) as c_double,
+                ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
             );
         }
@@ -113,7 +112,7 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
             timing_addTimer(
                 mouse_rxpoll as *mut c_void,
                 null_mut(),
-                ((*machine).baudrate / 9) as c_double,
+                ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
             );
         }
@@ -138,11 +137,11 @@ pub unsafe extern "C" fn machine_init_generic_xt(machine: *mut MACHINE_t) -> c_i
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -> c_int {
+pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -> i32 {
     unsafe {
         let mut arr: Option<&[MACHINEMEM_t; 5]> = None;
         let mut def: Option<&MACHINEDEF_t> = None;
-        let mut ret: c_int = 0;
+        let mut ret: i32 = 0;
         let id = id.to_string();
 
         for (i, md) in machine_defs.iter().enumerate() {
@@ -152,7 +151,7 @@ pub unsafe extern "C" fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -
             if md.id == id {
                 arr = Some(machine_mem.get(i).unwrap());
                 def = Some(md);
-                ret = i as c_int;
+                ret = i as i32;
                 break;
             }
         }

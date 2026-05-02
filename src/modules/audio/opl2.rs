@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use core::ffi::{c_double, c_short, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use mish::{powf, sin};
 use std::ptr::{null_mut, write_bytes};
 
@@ -10,7 +10,7 @@ use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable};
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
-const chanopnum: [[c_uchar; 2]; 9] = [
+const chanopnum: [[u8; 2]; 9] = [
     [0x00, 0x03],
     [0x01, 0x04],
     [0x02, 0x05],
@@ -22,76 +22,76 @@ const chanopnum: [[c_uchar; 2]; 9] = [
     [0x12, 0x15],
 ];
 
-const optochan: [c_uchar; 0x16] = [
+const optochan: [u8; 0x16] = [
     1, 2, 3, 1, 2, 3, 255, 255, 4, 5, 6, 4, 5, 6, 255, 255, 7, 8, 9, 7, 8, 9,
 ];
 
-const opl2_attack: [c_double; 16] = [
+const opl2_attack: [f64; 16] = [
     1.004, 1.005, 1.006, 1.007, 1.008, 1.009, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.07, 1.08, 1.09,
     1.1,
 ];
 
-const opl2_decay: [c_double; 16] = [
+const opl2_decay: [f64; 16] = [
     0.99995, 0.9998, 0.9997, 0.9996, 0.9995, 0.9994, 0.9993, 0.9992, 0.9990, 0.9989, 0.9988,
     0.9987, 0.9986, 0.9985, 0.9984, 0.9983,
 ];
 
-const opl2_suslevel: [c_double; 16] = [
+const opl2_suslevel: [f64; 16] = [
     0.75, 0.70, 0.65, 0.60, 0.55, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, 0.0025,
     0.00125,
 ];
 
-pub const VOLUME_CONST: c_double = 1.2;
+pub const VOLUME_CONST: f64 = 1.2;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2CB_t {
-    pub chan: c_uchar,
-    pub op: c_uchar,
+    pub chan: u8,
+    pub op: u8,
     pub opl2: *mut c_void,
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2_t__bindgen_ty_2 {
-    pub timer: c_uint,
-    pub amplitude: c_double,
-    pub envelope: c_double,
-    pub sample: c_double,
-    pub lastsine: c_double,
-    pub volume: c_uchar,
-    pub inattack: c_uchar,
-    pub attackval: c_uchar,
-    pub decayval: c_uchar,
-    pub waveform: c_uchar,
-    pub sustain: c_uchar,
-    pub sustainlevel: c_uchar,
-    pub usevibrato: c_uchar,
-    pub usetremolo: c_uchar,
-    pub tick: c_uint,
+    pub timer: u32,
+    pub amplitude: f64,
+    pub envelope: f64,
+    pub sample: f64,
+    pub lastsine: f64,
+    pub volume: u8,
+    pub inattack: u8,
+    pub attackval: u8,
+    pub decayval: u8,
+    pub waveform: u8,
+    pub sustain: u8,
+    pub sustainlevel: u8,
+    pub usevibrato: u8,
+    pub usetremolo: u8,
+    pub tick: u32,
     pub opdata: OPL2CB_t,
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2_t__bindgen_ty_1 {
-    pub fnum: c_ushort,
-    pub octave: c_uchar,
-    pub frequency: c_double,
-    pub on: c_uchar,
+    pub fnum: u16,
+    pub octave: u8,
+    pub frequency: f64,
+    pub on: u8,
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct OPL2_t {
-    pub addr: c_uchar,
-    pub data: [c_uchar; 256usize],
+    pub addr: u8,
+    pub data: [u8; 256usize],
     pub chan: [OPL2_t__bindgen_ty_1; 9usize],
     pub oper: [OPL2_t__bindgen_ty_2; 22usize],
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: c_uchar) {
+pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: u8) {
     unsafe {
         if (*opl2).addr >= 0x20 && (*opl2).addr <= 0x35 {
             let op = ((*opl2).addr - 0x20) as usize;
@@ -106,18 +106,17 @@ pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: c_uchar) {
             (*opl2).oper[op].sustainlevel = value >> 4;
         } else if (*opl2).addr >= 0xA0 && (*opl2).addr <= 0xA8 {
             let ch = ((*opl2).addr - 0xA0) as usize;
-            (*opl2).chan[ch].fnum = ((*opl2).chan[ch].fnum & 0xFF00) | value as c_ushort;
+            (*opl2).chan[ch].fnum = ((*opl2).chan[ch].fnum & 0xFF00) | value as u16;
         } else if (*opl2).addr >= 0xB0 && (*opl2).addr <= 0xB8 {
             let ch = ((*opl2).addr - 0xB0) as usize;
             let op1 = chanopnum[ch][0] as usize;
             let op2 = chanopnum[ch][1] as usize;
-            (*opl2).chan[ch].fnum =
-                ((*opl2).chan[ch].fnum & 0x00FF) | ((value as c_ushort & 3) << 8);
+            (*opl2).chan[ch].fnum = ((*opl2).chan[ch].fnum & 0x00FF) | ((value as u16 & 3) << 8);
             (*opl2).chan[ch].octave = (value >> 2) & 7;
             (*opl2).chan[ch].frequency = 2.0
                 * powf(2.0, (*opl2).chan[ch].octave as f64)
                 * (49716.0 / 1048576.0)
-                * (*opl2).chan[ch].fnum as c_double;
+                * (*opl2).chan[ch].fnum as f64;
             if (*opl2).chan[ch].on == 0 && value & 0x20 != 0 {
                 (*opl2).chan[ch].on = 1;
                 (*opl2).oper[op1].inattack = 1;
@@ -140,7 +139,7 @@ pub unsafe extern "C" fn opl2_writeData(opl2: *mut OPL2_t, value: c_uchar) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: c_ushort, value: c_uchar) {
+pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: u16, value: u8) {
     unsafe {
         match portnum & 1 {
             0 => {
@@ -158,12 +157,12 @@ pub unsafe extern "C" fn opl2_write(opl2: *mut OPL2_t, portnum: c_ushort, value:
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: c_uint) -> c_uchar {
+pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         if (portnum & 1) == 0 {
             //status port
             let opl2 = opl2 as *mut OPL2_t;
-            let mut ret: c_uchar = if (*opl2).data[0x04] & 0x01 != 0 {
+            let mut ret: u8 = if (*opl2).data[0x04] & 0x01 != 0 {
                 0x40
             } else {
                 0x00
@@ -181,7 +180,7 @@ pub unsafe extern "C" fn opl2_read(opl2: *mut c_void, portnum: c_uint) -> c_ucha
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> c_short {
+pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> i16 {
     unsafe {
         let mut val = 0.0;
 
@@ -190,7 +189,7 @@ pub unsafe extern "C" fn opl2_generateSample(opl2: *mut OPL2_t) -> c_short {
                 val += (*opl2).oper[op].sample;
             }
         }
-        return val as c_short;
+        return val as i16;
     }
 }
 
@@ -215,9 +214,8 @@ pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
         }
 
         let mut mult = 1.0;
-        let v =
-            (*opl2).chan[chan].frequency * 6.283185307179586 * (*opl2).oper[op].tick as c_double
-                / SAMPLE_RATE as c_double;
+        let v = (*opl2).chan[chan].frequency * 6.283185307179586 * (*opl2).oper[op].tick as f64
+            / SAMPLE_RATE as f64;
         let sine = sin(v);
         match (*opl2).oper[op].waveform {
             1 => {
@@ -237,10 +235,10 @@ pub unsafe extern "C" fn opl2_tickOperator(opl2cb: *mut OPL2CB_t) {
             }
             _ => {}
         }
-        (*opl2).oper[op].amplitude = (*opl2).oper[op].envelope
-            * powf(VOLUME_CONST, (63 - (*opl2).oper[op].volume) as c_double);
+        (*opl2).oper[op].amplitude =
+            (*opl2).oper[op].envelope * powf(VOLUME_CONST, (63 - (*opl2).oper[op].volume) as f64);
         (*opl2).oper[op].sample = mult * (*opl2).oper[op].amplitude * sine;
-        (*opl2).oper[op].tick = (((*opl2).oper[op].tick + 1) as c_double % SAMPLE_RATE) as c_uint;
+        (*opl2).oper[op].tick = (((*opl2).oper[op].tick + 1) as f64 % SAMPLE_RATE) as u32;
         (*opl2).oper[op].lastsine = sine;
 
         if (*opl2).oper[op].inattack != 0 {
@@ -280,7 +278,7 @@ pub unsafe extern "C" fn opl2_init(opl2: *mut OPL2_t) {
         );
 
         for i in 0..0x16 {
-            (*opl2).oper[i].opdata.op = i as c_uchar;
+            (*opl2).oper[i].opdata.op = i as u8;
             (*opl2).oper[i].opdata.opl2 = opl2 as *mut c_void;
             let data = &mut (*opl2).oper[i].opdata as *mut OPL2CB_t;
             let data = data as *mut c_void;

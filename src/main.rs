@@ -5,6 +5,7 @@
 
 mod args;
 mod chipset;
+mod cpu;
 mod machine;
 mod machine_defines;
 mod memory;
@@ -13,7 +14,6 @@ mod ports;
 mod rtc;
 mod timing;
 mod types;
-mod cpu;
 
 extern crate mish;
 
@@ -33,12 +33,12 @@ use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_ini
 use crate::timing::{timing_loop, timing_timerEnable};
 use crate::types::{CPU_t, STR_TITLE, STR_VERSION};
 use clap::Parser;
-use std::ffi::{c_uint, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
-pub static mut ops: c_ulong = 0;
-pub static mut instructionsperloop: c_uint = 100;
-pub static mut cpuLimitTimer: c_uint = 0;
+pub static mut ops: u64 = 0;
+pub static mut instructionsperloop: u32 = 100;
+pub static mut cpuLimitTimer: u32 = 0;
 pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
 pub static mut running: bool = true;
@@ -77,7 +77,7 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
     unsafe {
         let spd = (*mach).speed;
         if spd > 0.0 {
-            instructionsperloop = ((spd * 1000000.0) / 140000.0) as c_uint;
+            instructionsperloop = ((spd * 1000000.0) / 140000.0) as u32;
             println!(
                 "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
                 spd,
@@ -132,7 +132,7 @@ fn main() {
             TIMING_DISABLED,
         );
         let limitCPU: bool = set_speed(&mut machine);
-        let mut curloop: c_uint = 0;
+        let mut curloop: u32 = 0;
         let con = machine.console.get_mut().unwrap();
 
         while running {
@@ -142,7 +142,7 @@ fn main() {
             if goCPU {
                 cpu_interruptCheck(&mut machine.CPU, &mut machine.i8259);
                 cpu_exec(&mut machine.CPU, instructionsperloop);
-                ops += instructionsperloop as c_ulong;
+                ops += instructionsperloop as u64;
                 goCPU = false;
             }
             timing_loop();

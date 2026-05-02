@@ -12,7 +12,7 @@ use crate::timing::{
 };
 use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
-use core::ffi::{c_double, c_int, c_uchar, c_uint, c_ulong, c_ushort, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
 use std::fs;
@@ -47,12 +47,12 @@ const VGA_REG_DATA_CURSOR_END: u32 = 11;
 #[unsafe(no_mangle)]
 pub static mut vga_lockFPS: f64 = 0.0;
 
-static vga_fontbases: [c_uint; 8] = [
+static vga_fontbases: [u32; 8] = [
     0x0000, 0x4000, 0x8000, 0xC000, 0x2000, 0x6000, 0xA000, 0xE000,
 ];
-// const vga_fontbases: [c_uint; 8] = [ 0x0000, 0x4000, 0x8000, 0xC000, 0x2000, 0x6000, 0xA000, 0xE000 ];
+// const vga_fontbases: [u32; 8] = [ 0x0000, 0x4000, 0x8000, 0xC000, 0x2000, 0x6000, 0xA000, 0xE000 ];
 
-static mut vga_palette: [[c_uchar; 3usize]; 256usize] = [[0; 3usize]; 256usize];
+static mut vga_palette: [[u8; 3usize]; 256usize] = [[0; 3usize]; 256usize];
 static mut VBIOS: Vec<u8> = Vec::new();
 
 static mut vga_DAC: VGADAC_t = VGADAC_t {
@@ -61,77 +61,77 @@ static mut vga_DAC: VGADAC_t = VGADAC_t {
     step: 0,
     pal: [[0; 3]; 256],
 };
-static mut vga_framebuffer: [[c_uint; 1024]; 1024] = [[0; 1024]; 1024];
-static mut vga_dots: c_uint = 8;
-static mut vga_w: c_uint = 640;
-static mut vga_h: c_uint = 400;
-static mut vga_membase: c_uint = 0;
-static mut vga_memmask: c_uint = 0;
-// static mut vga_cursorloc: c_ushort = 0;
-static mut vga_dbl: c_uchar = 0;
-static mut vga_crtci: c_uchar = 0;
-static mut vga_crtcd: [c_uchar; 0x19] = [0; 0x19];
-static mut vga_attri: c_uchar = 0;
-static mut vga_attrd: [c_uchar; 0x15] = [0; 0x15];
-static mut vga_attrflipflop: c_uchar = 0;
-static mut vga_attrpal: c_uchar = 0x20;
-static mut vga_gfxi: c_uchar = 0;
-static mut vga_gfxd: [c_uchar; 0x09] = [0; 0x09];
-static mut vga_seqi: c_uchar = 0;
-static mut vga_seqd: [c_uchar; 0x05] = [0; 0x05];
-static mut vga_misc: c_uchar = 0;
-// static mut vga_status0: c_uchar = 0;
-static mut vga_status1: c_uchar = 0;
-static mut vga_cursor_blink_state: c_uchar = 0;
-static mut vga_wmode: c_uchar = 0;
-static mut vga_rmode: c_uchar = 0;
-static mut vga_shiftmode: c_uchar = 0;
-static mut vga_rotate: c_uchar = 0;
-static mut vga_logicop: c_uchar = 0;
-static mut vga_enableplane: c_uchar = 0;
-static mut vga_readmap: c_uchar = 0;
-static mut vga_scandbl: c_uchar = 0;
-// static mut vga_hdbl: c_uchar = 0;
-// static mut vga_bpp: c_uchar = 0;
-static mut vga_latch: [c_uchar; 4] = [0; 4];
-static mut vga_RAM: [[c_uchar; 65536]; 4] = [[0; 65536]; 4]; //4 planes
+static mut vga_framebuffer: [[u32; 1024]; 1024] = [[0; 1024]; 1024];
+static mut vga_dots: u32 = 8;
+static mut vga_w: u32 = 640;
+static mut vga_h: u32 = 400;
+static mut vga_membase: u32 = 0;
+static mut vga_memmask: u32 = 0;
+// static mut vga_cursorloc: u16 = 0;
+static mut vga_dbl: u8 = 0;
+static mut vga_crtci: u8 = 0;
+static mut vga_crtcd: [u8; 0x19] = [0; 0x19];
+static mut vga_attri: u8 = 0;
+static mut vga_attrd: [u8; 0x15] = [0; 0x15];
+static mut vga_attrflipflop: u8 = 0;
+static mut vga_attrpal: u8 = 0x20;
+static mut vga_gfxi: u8 = 0;
+static mut vga_gfxd: [u8; 0x09] = [0; 0x09];
+static mut vga_seqi: u8 = 0;
+static mut vga_seqd: [u8; 0x05] = [0; 0x05];
+static mut vga_misc: u8 = 0;
+// static mut vga_status0: u8 = 0;
+static mut vga_status1: u8 = 0;
+static mut vga_cursor_blink_state: u8 = 0;
+static mut vga_wmode: u8 = 0;
+static mut vga_rmode: u8 = 0;
+static mut vga_shiftmode: u8 = 0;
+static mut vga_rotate: u8 = 0;
+static mut vga_logicop: u8 = 0;
+static mut vga_enableplane: u8 = 0;
+static mut vga_readmap: u8 = 0;
+static mut vga_scandbl: u8 = 0;
+// static mut vga_hdbl: u8 = 0;
+// static mut vga_bpp: u8 = 0;
+static mut vga_latch: [u8; 4] = [0; 4];
+static mut vga_RAM: [[u8; 65536]; 4] = [[0; 65536]; 4]; //4 planes
 
-static mut vga_hblankstart: c_ulong = 0;
-static mut vga_hblankend: c_ulong = 0;
-static mut vga_hblanklen: c_ulong = 0;
-static mut vga_dispinterval: c_ulong = 0;
-static mut vga_hblankinterval: c_ulong = 0;
-static mut vga_htotal: c_ulong = 0;
-static mut vga_vblankstart: c_ulong = 0;
-static mut vga_vblankend: c_ulong = 0;
-static mut vga_vblanklen: c_ulong = 0;
-static mut vga_vblankinterval: c_ulong = 0;
-static mut vga_frameinterval: c_ulong = 0;
+static mut vga_hblankstart: u64 = 0;
+static mut vga_hblankend: u64 = 0;
+static mut vga_hblanklen: u64 = 0;
+static mut vga_dispinterval: u64 = 0;
+static mut vga_hblankinterval: u64 = 0;
+static mut vga_htotal: u64 = 0;
+static mut vga_vblankstart: u64 = 0;
+static mut vga_vblankend: u64 = 0;
+static mut vga_vblanklen: u64 = 0;
+static mut vga_vblankinterval: u64 = 0;
+static mut vga_frameinterval: u64 = 0;
 static mut vga_doRender: bool = false;
 static mut vga_doBlit: bool = false;
-static mut vga_targetFPS: c_double = 60.0;
+static mut vga_targetFPS: f64 = 60.0;
 
-static mut vga_hblankTimer: c_uint = 0;
-static mut vga_hblankEndTimer: c_uint = 0;
-static mut vga_drawTimer: c_uint = 0;
-static mut vga_curScanline: c_ushort = 0;
+static mut vga_hblankTimer: u32 = 0;
+static mut vga_hblankEndTimer: u32 = 0;
+static mut vga_drawTimer: u32 = 0;
+static mut vga_curScanline: u16 = 0;
 static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 
-fn vga_color(c: c_uint) -> c_uint {
+fn vga_color(c: u32) -> u32 {
     unsafe {
         if c >= 256 {
             return 0;
         }
-        vga_palette[c as usize][2] as c_uint
-            | ((vga_palette[c as usize][1] as c_uint) << 8)
-            | ((vga_palette[c as usize][0] as c_uint) << 16)
+        vga_palette[c as usize][2] as u32
+            | ((vga_palette[c as usize][1] as u32) << 8)
+            | ((vga_palette[c as usize][0] as u32) << 16)
     }
 }
 
-fn vga_dorotate(v: c_uchar) -> c_uchar {
+fn vga_dorotate(v: u8) -> u8 {
     unsafe {
         let v = v as u32;
-        ((v >> vga_rotate) | (v << (8 - vga_rotate))) as c_uchar
+        ((v >> vga_rotate) | (v << (8 - vga_rotate))) as u8
     }
 }
 
@@ -165,9 +165,8 @@ fn vga_calcmemorymap() {
 
 fn vga_calcscreensize() {
     unsafe {
-        vga_w = (1 + vga_crtcd[0x01] as c_uint - (((vga_crtcd[0x05] & 0x60) as c_uint) >> 5))
-            * vga_dots;
-        vga_h = (1 + vga_crtcd[0x12] as c_uint)
+        vga_w = (1 + vga_crtcd[0x01] as u32 - (((vga_crtcd[0x05] & 0x60) as u32) >> 5)) * vga_dots;
+        vga_h = (1 + vga_crtcd[0x12] as u32)
             | (if (vga_crtcd[0x07] & 2) != 0 { 0x100 } else { 0 })
             | (if (vga_crtcd[0x07] & 64) != 0 {
                 0x200
@@ -182,13 +181,13 @@ fn vga_calcscreensize() {
     }
 }
 
-fn vga_readcrtci() -> c_uchar {
+fn vga_readcrtci() -> u8 {
     unsafe {
         return vga_crtci;
     }
 }
 
-fn vga_readcrtcd() -> c_uchar {
+fn vga_readcrtcd() -> u8 {
     unsafe {
         if vga_crtci < 0x19 {
             vga_crtcd[vga_crtci as usize]
@@ -198,13 +197,13 @@ fn vga_readcrtcd() -> c_uchar {
     }
 }
 
-fn vga_writecrtci(value: c_uchar) {
+fn vga_writecrtci(value: u8) {
     unsafe {
         vga_crtci = value & 0x1F;
     }
 }
 
-fn vga_writecrtcd(value: c_uchar) {
+fn vga_writecrtcd(value: u8) {
     unsafe {
         if vga_crtci > 0x18 {
             return;
@@ -224,7 +223,7 @@ fn vga_writecrtcd(value: c_uchar) {
     }
 }
 
-fn vga_dologic(value: c_uchar, latch: c_uchar) -> c_uchar {
+fn vga_dologic(value: u8, latch: u8) -> u8 {
     unsafe {
         match vga_logicop {
             0 => value,
@@ -246,10 +245,10 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
             }
         }
         console.lock().unwrap().blit(
-            vga_framebuffer.as_mut_ptr() as *mut c_uint,
+            vga_framebuffer.as_mut_ptr() as *mut u32,
             640,
             400,
-            1024 * size_of::<c_uint>() as c_int,
+            1024 * size_of::<u32>() as i32,
         );
 
         if vga_lockFPS >= 1.0 {
@@ -365,7 +364,7 @@ pub unsafe extern "C" fn vga_updateScanlineTiming() {
     }
 }
 
-fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c_uint) {
+fn vga_textmode_update(start_x: u32, end_x: u32, start_y: u32, end_y: u32) {
     unsafe {
         let hchars = if vga_dbl != 0 { 40 } else { 80 };
         let divx = max(1, if vga_dbl != 0 { vga_dots * 2 } else { vga_dots });
@@ -376,13 +375,13 @@ fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c
         let dup9 = 1;
         vga_scandbl = 0;
 
-        let cursorloc = ((vga_crtcd[0xE] as c_uint) << 8) | vga_crtcd[0xF] as c_uint;
+        let cursorloc = ((vga_crtcd[0xE] as u32) << 8) | vga_crtcd[0xF] as u32;
 
-        let startaddr = ((vga_crtcd[0xC] as c_uint) << 8) | vga_crtcd[0xD] as c_uint;
+        let startaddr = ((vga_crtcd[0xC] as u32) << 8) | vga_crtcd[0xD] as u32;
         let cursor_x = cursorloc % hchars;
         let cursor_y = cursorloc / hchars;
         for scy in start_y..=end_y {
-            let maxscan: c_uint = (vga_crtcd[0x09] as c_uint & 0x1F) + 1;
+            let maxscan: u32 = (vga_crtcd[0x09] as u32 & 0x1F) + 1;
             let y = scy / maxscan;
             for scx in start_x..=end_x {
                 let x = scx / divx;
@@ -393,25 +392,24 @@ fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c
                 let mut fontdata =
                     vga_RAM[2][fontbase as usize + (cc as usize * 32) + (scy % maxscan) as usize];
                 let dots = max(1, vga_dots);
-                let mut charcolumn: c_uint = (scx >> (if vga_dbl != 0 { 1 } else { 0 })) % dots;
+                let mut charcolumn: u32 = (scx >> (if vga_dbl != 0 { 1 } else { 0 })) % dots;
                 if dup9 != 0 && (charcolumn == 0) && (cc >= 0xC0) && (cc <= 0xDF) {
                     charcolumn = 1;
                 }
                 fontdata = (fontdata.wrapping_shr((vga_dots - 1) - charcolumn)) & 1;
                 if (y == cursor_y)
                     && (x == cursor_x)
-                    && ((scy % 16) as c_uchar
-                        >= (vga_crtcd[VGA_REG_DATA_CURSOR_BEGIN as usize] & 31))
-                    && ((scy % 16) as c_uchar <= (vga_crtcd[VGA_REG_DATA_CURSOR_END as usize] & 31))
+                    && ((scy % 16) as u8 >= (vga_crtcd[VGA_REG_DATA_CURSOR_BEGIN as usize] & 31))
+                    && ((scy % 16) as u8 <= (vga_crtcd[VGA_REG_DATA_CURSOR_END as usize] & 31))
                     && vga_cursor_blink_state != 0
                     && cursorenable != 0
                 {
                     //cursor should be displayed
-                    let mut color32: c_uint = vga_attrd[attr as usize & 0x0F] as c_uint
-                        | (vga_attrd[0x14] << 4) as c_uint;
+                    let mut color32: u32 =
+                        vga_attrd[attr as usize & 0x0F] as u32 | (vga_attrd[0x14] << 4) as u32;
                     if (vga_attrd[0x10] & 0x80) != 0 {
                         //P5, P4 replace
-                        color32 = (color32 & 0xCF) | ((vga_attrd[0x14] & 3) << 4) as c_uint;
+                        color32 = (color32 & 0xCF) | ((vga_attrd[0x14] & 3) << 4) as u32;
                     }
                     color32 = vga_color(color32);
                     let a = scy as usize;
@@ -432,11 +430,10 @@ fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c
                         },
                         vga_attrd.len() - 1,
                     );
-                    let mut color32: c_uint =
-                        vga_attrd[idx] as c_uint | (vga_attrd[0x14] << 4) as c_uint;
+                    let mut color32: u32 = vga_attrd[idx] as u32 | (vga_attrd[0x14] << 4) as u32;
                     if (vga_attrd[0x10] & 0x80) != 0 {
                         //P5, P4 replace
-                        color32 = (color32 & 0xCF) | ((vga_attrd[0x14] & 3) << 4) as c_uint;
+                        color32 = (color32 & 0xCF) | ((vga_attrd[0x14] & 3) << 4) as u32;
                     }
                     color32 = vga_color(color32);
                     let a = scy as usize;
@@ -451,12 +448,7 @@ fn vga_textmode_update(start_x: c_uint, end_x: c_uint, start_y: c_uint, end_y: c
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_update(
-    start_x: c_uint,
-    start_y: c_uint,
-    end_x: c_uint,
-    end_y: c_uint,
-) {
+pub unsafe extern "C" fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     unsafe {
         if (vga_attrd[0x10] & 1) == 0 {
             //graphics mode disable
@@ -465,14 +457,14 @@ pub unsafe extern "C" fn vga_update(
         }
 
         let (xscanpixels, yscanpixels) = if (vga_shiftmode & 0x02) != 0 {
-            (2, (vga_crtcd[0x09] as c_uint & 0x1F) + 1)
+            (2, (vga_crtcd[0x09] as u32 & 0x1F) + 1)
         } else {
             (
                 if (vga_seqd[0x01] & 0x08) != 0 { 2 } else { 1 },
                 if (vga_crtcd[0x09] & 0x80) != 0 { 2 } else { 1 },
             )
         };
-        let (mode, pixelsperbyte): (VgaMode, c_uint) = match vga_shiftmode {
+        let (mode, pixelsperbyte): (VgaMode, u32) = match vga_shiftmode {
             0x00 => {
                 if (vga_attrd[0x12] & 0x0F) == 0x01 {
                     (VgaMode::Graphics_1bpp, 8)
@@ -485,7 +477,7 @@ pub unsafe extern "C" fn vga_update(
             _ => (VgaMode::Text, 1),
         };
         let xstride = (vga_w / xscanpixels) / pixelsperbyte;
-        let startaddr = ((vga_crtcd[0xC] as c_uint) << 8) | vga_crtcd[0xD] as c_uint;
+        let startaddr = ((vga_crtcd[0xC] as u32) << 8) | vga_crtcd[0xD] as u32;
         match mode {
             VgaMode::Graphics_8bpp => {
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
@@ -496,7 +488,7 @@ pub unsafe extern "C" fn vga_update(
                         let plane = (addr & 3) as usize;
                         addr = (addr >> 2) + startaddr;
                         let cc = vga_RAM[plane][(addr & 0xFFFF) as usize];
-                        let color32 = vga_color(cc as c_uint);
+                        let color32 = vga_color(cc as u32);
                         for yadd in 0..yscanpixels {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
@@ -523,11 +515,11 @@ pub unsafe extern "C" fn vga_update(
                         cc |= ((vga_RAM[2][cnt] >> shift) & 1) << 2;
                         cc |= ((vga_RAM[3][cnt] >> shift) & 1) << 3;
                         //determine index into actual DAC palette
-                        let mut color32: c_uint =
-                            vga_attrd[cc as usize] as c_uint | (vga_attrd[0x14] as c_uint) << 4;
+                        let mut color32: u32 =
+                            vga_attrd[cc as usize] as u32 | (vga_attrd[0x14] as u32) << 4;
                         if (vga_attrd[0x10] & 0x80) != 0 {
                             //P5, P4 replace
-                            color32 = (color32 & 0xCF) | ((vga_attrd[0x14] as c_uint & 3) << 4);
+                            color32 = (color32 & 0xCF) | ((vga_attrd[0x14] as u32 & 3) << 4);
                         }
                         color32 = vga_color(color32);
                         for yadd in 0..yscanpixels {
@@ -556,10 +548,10 @@ pub unsafe extern "C" fn vga_update(
                         let cc = (vga_RAM[(addr & 1) as usize][(addr >> 1) as usize] >> shift) & 3;
                         //determine index into actual DAC palette
                         let mut color32 =
-                            vga_attrd[cc as usize] as c_uint | (vga_attrd[0x14] << 4) as c_uint;
+                            vga_attrd[cc as usize] as u32 | (vga_attrd[0x14] << 4) as u32;
                         if (vga_attrd[0x10] & 0x80) != 0 {
                             //P5, P4 replace
-                            color32 = (color32 & 0xCF) | ((vga_attrd[0x14] & 3) << 4) as c_uint;
+                            color32 = (color32 & 0xCF) | ((vga_attrd[0x14] & 3) << 4) as u32;
                         }
                         color32 = vga_color(color32);
                         for yadd in 0..yscanpixels {
@@ -586,7 +578,7 @@ pub unsafe extern "C" fn vga_update(
                         addr = addr + startaddr;
                         let shift = 7 - (x & 7);
                         let cc = (vga_RAM[0][addr as usize] >> shift) & 1;
-                        let color32: c_uint = if cc != 0 { 0xFFFFFFFF } else { 0x00000000 };
+                        let color32: u32 = if cc != 0 { 0xFFFFFFFF } else { 0x00000000 };
                         for yadd in 0..yscanpixels {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
@@ -605,7 +597,7 @@ pub unsafe extern "C" fn vga_update(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: c_ushort, value: c_uchar) {
+pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
     unsafe {
         match port {
             0x3B4 => {
@@ -628,12 +620,12 @@ pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: c_ushort, value: c_
                 vga_attrflipflop ^= 1;
             }
             0x3C7 => {
-                vga_DAC.state = VGA_DAC_MODE_READ as c_uchar;
+                vga_DAC.state = VGA_DAC_MODE_READ as u8;
                 vga_DAC.index = value;
                 vga_DAC.step = 0;
             }
             0x3C8 => {
-                vga_DAC.state = VGA_DAC_MODE_WRITE as c_uchar;
+                vga_DAC.state = VGA_DAC_MODE_WRITE as u8;
                 vga_DAC.index = value;
                 vga_DAC.step = 0;
             }
@@ -717,7 +709,7 @@ pub unsafe extern "C" fn vga_writeport(_: *mut c_void, port: c_ushort, value: c_
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: c_ushort) -> c_uchar {
+pub unsafe extern "C" fn vga_readport(_: *mut c_void, port: u16) -> u8 {
     unsafe {
         let ret = match port {
             0x3B4 => {
@@ -811,9 +803,9 @@ pub unsafe extern "C" fn vga_hblankCallback(_: *mut c_void) {
         timing_timerEnable(vga_hblankEndTimer);
         vga_status1 |= 0x01;
         vga_curScanline = vga_curScanline.wrapping_add(1);
-        if vga_curScanline as c_ulong == vga_vblankstart {
+        if vga_curScanline as u64 == vga_vblankstart {
             vga_status1 |= 0x08;
-        } else if vga_curScanline as c_ulong == vga_vblankend {
+        } else if vga_curScanline as u64 == vga_vblankend {
             vga_curScanline = 0;
             vga_status1 &= 0xF7;
         }
@@ -847,10 +839,10 @@ fn renderer() -> impl FnMut() {
             if vga_doBlit {
                 let con = sdl_console.get_mut().unwrap();
                 con.lock().unwrap().blit(
-                    vga_framebuffer.as_mut_ptr() as *mut c_uint,
-                    vga_w as c_int,
-                    vga_h as c_int,
-                    (1024 * size_of::<c_uint>()) as c_int,
+                    vga_framebuffer.as_mut_ptr() as *mut u32,
+                    vga_w as i32,
+                    vga_h as i32,
+                    (1024 * size_of::<u32>()) as i32,
                 );
                 vga_doBlit = false;
             } else {
@@ -861,7 +853,7 @@ fn renderer() -> impl FnMut() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
     unsafe {
         if (vga_misc & 0x02) == 0 {
             return; //RAM writes are disabled
@@ -948,7 +940,7 @@ pub unsafe extern "C" fn vga_writememory(_: *mut c_void, mut addr: c_uint, value
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: c_uint) -> c_uchar {
+pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: u32) -> u8 {
     unsafe {
         addr -= 0xA0000;
         addr = (addr - vga_membase) & vga_memmask;
@@ -973,7 +965,7 @@ pub unsafe extern "C" fn vga_readmemory(_: *mut c_void, mut addr: c_uint) -> c_u
                 return vga_RAM[vga_readmap as usize][addr as usize];
             }
         }
-        let mut ret: c_uchar = 0;
+        let mut ret: u8 = 0;
         for plane in 0..4 {
             if (vga_gfxd[0x07] & (1 << plane)) != 0 {
                 //color don't care bit check

@@ -3,38 +3,38 @@
 use crate::chipset::i8259::{I8259_t, i8259_doirq};
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
-use core::ffi::{c_char, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use core::option::Option;
 use std::ptr::{null_mut, write_bytes};
 
-const UART_IRQ_TX_ENABLE: c_uchar = 2;
-const UART_PENDING_TX: c_uchar = 2;
-const UART_IRQ_LSR_ENABLE: c_uchar = 4;
-const UART_PENDING_LSR: c_uchar = 8;
-const UART_PENDING_RX: c_uchar = 1;
-const UART_PENDING_MSR: c_uchar = 4;
-const UART_IRQ_RX_ENABLE: c_uchar = 1;
+const UART_IRQ_TX_ENABLE: u8 = 2;
+const UART_PENDING_TX: u8 = 2;
+const UART_IRQ_LSR_ENABLE: u8 = 4;
+const UART_PENDING_LSR: u8 = 8;
+const UART_PENDING_RX: u8 = 1;
+const UART_PENDING_MSR: u8 = 4;
+const UART_IRQ_RX_ENABLE: u8 = 1;
 
-pub type TxCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
-pub type McrCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
+pub type TxCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: u8);
+pub type McrCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: u8);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct UART_t {
-    pub rx: c_uchar,
-    pub tx: c_uchar,
-    pub rxnew: c_uchar,
-    pub dlab: c_uchar,
-    pub ien: c_uchar,
-    pub iir: c_uchar,
-    pub lcr: c_uchar,
-    pub mcr: c_uchar,
-    pub lsr: c_uchar,
-    pub msr: c_uchar,
-    pub lastmsr: c_uchar,
-    pub scratch: c_uchar,
-    pub divisor: c_ushort,
-    pub irq: c_uchar,
-    pub pendirq: c_uchar,
+    pub rx: u8,
+    pub tx: u8,
+    pub rxnew: u8,
+    pub dlab: u8,
+    pub ien: u8,
+    pub iir: u8,
+    pub lcr: u8,
+    pub mcr: u8,
+    pub lsr: u8,
+    pub msr: u8,
+    pub lastmsr: u8,
+    pub scratch: u8,
+    pub divisor: u16,
+    pub irq: u8,
+    pub pendirq: u8,
     pub udata: *mut c_void,
     pub udata2: *mut c_void,
     pub txCb: Option<TxCb>,
@@ -43,10 +43,10 @@ pub struct UART_t {
 }
 
 //5, 6, 7, or 8 bit words based on bits 1-0 in LCR
-const UART_WORDMASK: [c_uchar; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
+const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let uart = uart as *mut UART_t;
         match addr & 0x07 {
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: c_uint, value: 
                         }
                     }
                 } else {
-                    (*uart).divisor = (*uart).divisor & 0xFF00 | value as c_ushort;
+                    (*uart).divisor = (*uart).divisor & 0xFF00 | value as u16;
                 }
             }
             0x01 => {
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: c_uint, value: 
                 if (*uart).dlab == 0 {
                     (*uart).ien = value;
                 } else {
-                    (*uart).divisor = (*uart).divisor & 0x00FF | (value as c_ushort) << 8;
+                    (*uart).divisor = (*uart).divisor & 0x00FF | (value as u16) << 8;
                 }
             }
             0x03 => {
@@ -102,9 +102,9 @@ pub unsafe extern "C" fn uart_writeport(uart: *mut c_void, addr: c_uint, value: 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: c_uint) -> c_uchar {
+pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: u32) -> u8 {
     unsafe {
-        let mut ret: c_char = 0; // xFF;
+        let mut ret: u8 = 0; // xFF;
         let uart = uart as *mut UART_t;
 
         match addr & 0x07 {
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: c_uint) -> c_uch
                     }
                     (*uart).rx
                 } else {
-                    (*uart).divisor as c_char
+                    (*uart).divisor as u8
                 };
             }
             0x01 => {
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: c_uint) -> c_uch
                 ret = if (*uart).dlab == 0 {
                     (*uart).ien
                 } else {
-                    ((*uart).divisor >> 8) as c_char
+                    ((*uart).divisor >> 8) as u8
                 };
             }
             0x02 => {
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn uart_readport(uart: *mut c_void, addr: c_uint) -> c_uch
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uart_rxdata(uart: *mut UART_t, value: c_uchar) {
+pub unsafe extern "C" fn uart_rxdata(uart: *mut UART_t, value: u8) {
     unsafe {
         (*uart).rx = value;
         (*uart).rxnew = 1;
@@ -206,8 +206,8 @@ pub unsafe extern "C" fn uart_rxdata(uart: *mut UART_t, value: c_uchar) {
 pub unsafe extern "C" fn uart_init(
     uart: *mut UART_t,
     i8259: *mut I8259_t,
-    base: c_ushort,
-    irq: c_uchar,
+    base: u16,
+    irq: u8,
     tx: Option<TxCb>,
     udata: *mut c_void,
     mcr: Option<McrCb>,
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn uart_init(
         (*uart).mcrCb = mcr;
         (*uart).msr = 0x30;
         ports_cbRegister(
-            base as c_uint,
+            base as u32,
             8,
             uart_readport as *mut ReadB,
             null_mut(),

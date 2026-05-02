@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use core::ffi::{c_float, c_int, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use std::ptr::{null_mut, write_bytes};
 
 use crate::chipset::{i8259::I8259_t, i8259::i8259_doirq};
@@ -20,25 +20,25 @@ pub struct I8253CB_t {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8253_t {
-    pub chandata: [c_ushort; 3usize],
-    pub accessmode: [c_uchar; 3usize],
-    pub bytetoggle: [c_uchar; 3usize],
-    pub effectivedata: [c_uint; 3usize],
-    pub chanfreq: [c_float; 3usize],
-    pub active: [c_uchar; 3usize],
-    pub counter: [c_int; 3usize],
-    pub reload: [c_int; 3usize],
-    pub mode: [c_uchar; 3usize],
-    pub dataflipflop: [c_uchar; 3usize],
-    pub bcd: [c_uchar; 3usize],
-    pub rlmode: [c_uchar; 3usize],
-    pub latch: [c_ushort; 3usize],
-    pub out: [c_uchar; 3usize],
+    pub chandata: [u16; 3usize],
+    pub accessmode: [u8; 3usize],
+    pub bytetoggle: [u8; 3usize],
+    pub effectivedata: [u32; 3usize],
+    pub chanfreq: [f32; 3usize],
+    pub active: [u8; 3usize],
+    pub counter: [i32; 3usize],
+    pub reload: [i32; 3usize],
+    pub mode: [u8; 3usize],
+    pub dataflipflop: [u8; 3usize],
+    pub bcd: [u8; 3usize],
+    pub rlmode: [u8; 3usize],
+    pub latch: [u16; 3usize],
+    pub out: [u8; 3usize],
     pub cbdata: I8253CB_t,
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8) {
     unsafe {
         let i8253 = i8253 as *mut I8253_t;
         let portnum = portnum as usize & 3;
@@ -50,13 +50,13 @@ pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: c_uint, value:
                 match (*i8253).rlmode[portnum] {
                     1 => {
                         //MSB only
-                        (*i8253).reload[portnum] = (value as c_int) << 8;
+                        (*i8253).reload[portnum] = (value as i32) << 8;
                         (*i8253).active[portnum] = 1;
                         loaded = true;
                     }
                     2 => {
                         //LSB only
-                        (*i8253).reload[portnum] = value as c_int;
+                        (*i8253).reload[portnum] = value as i32;
                         (*i8253).active[portnum] = 1;
                         loaded = true;
                     }
@@ -65,11 +65,11 @@ pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: c_uint, value:
                         if (*i8253).dataflipflop[portnum] == 0 {
                             //LSB
                             (*i8253).reload[portnum] =
-                                ((*i8253).reload[portnum] & 0xFF00) | value as c_int;
+                                ((*i8253).reload[portnum] & 0xFF00) | value as i32;
                         } else {
                             //MSB
                             (*i8253).reload[portnum] =
-                                ((*i8253).reload[portnum] & 0x00FF) | ((value as c_int) << 8);
+                                ((*i8253).reload[portnum] & 0x00FF) | ((value as i32) << 8);
                             (*i8253).counter[portnum] = (*i8253).reload[portnum];
                             if (*i8253).reload[portnum] == 0 {
                                 (*i8253).reload[portnum] = 65536;
@@ -100,10 +100,10 @@ pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: c_uint, value:
                     return;
                 } //illegal 
 
-                let rl: c_uchar = (value >> 4) & 3; //read/load mode
+                let rl: u8 = (value >> 4) & 3; //read/load mode
                 if rl == 0 {
                     //counter latching operation
-                    (*i8253).latch[sel] = (*i8253).counter[sel] as c_ushort;
+                    (*i8253).latch[sel] = (*i8253).counter[sel] as u16;
                 } else {
                     //set mode
                     (*i8253).rlmode[sel] = rl;
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn i8253_write(i8253: *mut c_void, portnum: c_uint, value:
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: c_uint) -> c_uchar {
+pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
     unsafe {
         let i8253 = i8253 as *mut I8253_t;
         let portnum = portnum as usize & 3;
@@ -133,21 +133,21 @@ pub unsafe extern "C" fn i8253_read(i8253: *mut c_void, portnum: c_uint) -> c_uc
         match (*i8253).rlmode[portnum] {
             1 => {
                 //MSB only
-                ((*i8253).latch[portnum] >> 8) as c_uchar
+                ((*i8253).latch[portnum] >> 8) as u8
             }
             2 => {
                 //LSB only
-                (*i8253).latch[portnum] as c_uchar
+                (*i8253).latch[portnum] as u8
             }
             _ => {
                 //LSB, then MSB (case 3, but say default so MSVC stops warning me about control paths not all returning a value)
                 (*i8253).dataflipflop[portnum] ^= 1;
                 if (*i8253).dataflipflop[portnum] == 0 {
                     //LSB
-                    (*i8253).latch[portnum] as c_uchar
+                    (*i8253).latch[portnum] as u8
                 } else {
                     //MSB
-                    ((*i8253).latch[portnum] >> 8) as c_uchar
+                    ((*i8253).latch[portnum] >> 8) as u8
                 }
             }
         }

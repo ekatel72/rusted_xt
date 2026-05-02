@@ -3,32 +3,32 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::uart;
-use core::ffi::{c_int, c_uchar, c_void};
+use core::ffi::c_void;
 use core::{ptr, ptr::null_mut};
 
 pub const MOUSE_BUFFER_LEN: usize = 60;
-pub const MOUSE_ACTION_MOVE: c_uchar = 0;
-pub const MOUSE_ACTION_LEFT: c_uchar = 1;
-pub const MOUSE_ACTION_RIGHT: c_uchar = 2;
-pub const MOUSE_PRESSED: c_uchar = 0;
+pub const MOUSE_ACTION_MOVE: u8 = 0;
+pub const MOUSE_ACTION_LEFT: u8 = 1;
+pub const MOUSE_ACTION_RIGHT: u8 = 2;
+pub const MOUSE_PRESSED: u8 = 0;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct MOUSE_t {
-    pub left: c_uchar,
-    pub right: c_uchar,
+    pub left: u8,
+    pub right: u8,
 }
 
 static mut mouse_state: MOUSE_t = MOUSE_t { left: 0, right: 0 };
 static mut mouse_uart: *mut uart::UART_t = null_mut();
-static mut mouse_buf: [c_uchar; MOUSE_BUFFER_LEN] = [0; MOUSE_BUFFER_LEN]; //room for six events
-static mut mouse_bufpos: c_uchar = 0;
-static mut mouse_lasttoggle: c_uchar = 0;
+static mut mouse_buf: [u8; MOUSE_BUFFER_LEN] = [0; MOUSE_BUFFER_LEN]; //room for six events
+static mut mouse_bufpos: u8 = 0;
+static mut mouse_lasttoggle: u8 = 0;
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mouse_addbuf(value: c_uchar) {
+unsafe extern "C" fn mouse_addbuf(value: u8) {
     unsafe {
-        if mouse_bufpos >= MOUSE_BUFFER_LEN as c_uchar {
+        if mouse_bufpos >= MOUSE_BUFFER_LEN as u8 {
             return;
         }
 
@@ -38,18 +38,18 @@ unsafe extern "C" fn mouse_addbuf(value: c_uchar) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mouse_togglereset(_: *mut c_void, value: c_uchar) {
+pub unsafe extern "C" fn mouse_togglereset(_: *mut c_void, value: u8) {
     unsafe {
         if (mouse_lasttoggle != 0x03) && ((value & 0x03) == 0x03) {
             mouse_bufpos = 0;
-            mouse_addbuf('M' as c_uchar);
+            mouse_addbuf('M' as u8);
         }
         mouse_lasttoggle = value & 0x03;
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mouse_action(action: c_uchar, state: c_uchar, xrel: c_int, yrel: c_int) {
+pub unsafe extern "C" fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i32) {
     unsafe {
         if mouse_uart == null_mut() {
             return;
@@ -67,11 +67,9 @@ pub unsafe extern "C" fn mouse_action(action: c_uchar, state: c_uchar, xrel: c_i
         }
         let v1 = if mouse_state.left != 0 { 0x20 } else { 0x00 };
         let v2 = if mouse_state.right != 0 { 0x10 } else { 0x00 };
-        mouse_addbuf(
-            0x40 | ((yrel as c_uchar & 0xC0) >> 4) | ((xrel as c_uchar & 0xC0) >> 6) | v1 | v2,
-        );
-        mouse_addbuf(xrel as c_uchar & 0x3F);
-        mouse_addbuf(yrel as c_uchar & 0x3F);
+        mouse_addbuf(0x40 | ((yrel as u8 & 0xC0) >> 4) | ((xrel as u8 & 0xC0) >> 6) | v1 | v2);
+        mouse_addbuf(xrel as u8 & 0x3F);
+        mouse_addbuf(yrel as u8 & 0x3F);
     }
 }
 

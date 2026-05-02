@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use core::ffi::{c_uchar, c_uint, c_void};
+use core::ffi::c_void;
 use std::ptr::{null_mut, write_bytes};
 
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_selectGate, pcspeaker_setGateState};
@@ -14,15 +14,15 @@ use crate::types::{
 #[allow(unused)]
 #[derive(Debug, Copy, Clone)]
 pub struct I8255_t {
-    pub sw2: c_uchar,
-    pub portA: c_uchar,
-    pub portB: c_uchar,
-    pub portC: c_uchar,
+    pub sw2: u8,
+    pub portA: u8,
+    pub portB: u8,
+    pub portC: u8,
     pub keystate: *mut KEYSTATE_t,
     pub pcspeaker: *mut PCSPEAKER_t,
 }
 
-pub unsafe extern "C" fn i8255_readport(i8255: *mut c_void, portnum: c_uint) -> c_uchar {
+pub unsafe extern "C" fn i8255_readport(i8255: *mut c_void, portnum: u16) -> u8 {
     unsafe {
         let i8255 = i8255 as *mut I8255_t;
         match portnum & 7 {
@@ -41,7 +41,7 @@ pub unsafe extern "C" fn i8255_readport(i8255: *mut c_void, portnum: c_uint) -> 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn i8255_writeport(i8255: *mut c_void, portnum: c_uint, value: u8) {
+pub unsafe extern "C" fn i8255_writeport(i8255: *mut c_void, portnum: u16, value: u8) {
     unsafe {
         let i8255 = i8255 as *mut I8255_t;
         match portnum & 7 {

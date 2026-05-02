@@ -9,7 +9,7 @@ use crate::running;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{ReadB, WriteB};
 use core::cmp::min;
-use core::ffi::{c_int, c_uchar, c_uint, c_ushort, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
 use std::fs;
@@ -17,34 +17,34 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-pub const CGA_BLACK: c_uchar = 0;
-// pub const CGA_BLUE: c_uchar = 1;
-// pub const CGA_GREEN: c_uchar = 2;
-// pub const CGA_CYAN: c_uchar = 3;
-// pub const CGA_RED: c_uchar = 4;
-// pub const CGA_MAGENTA: c_uchar = 5;
-// pub const CGA_BROWN: c_uchar = 6;
-// pub const CGA_LIGHT_GRAY: c_uchar = 7;
-// pub const CGA_DARK_GRAY: c_uchar = 8;
-// pub const CGA_LIGHT_BLUE: c_uchar = 9;
-// pub const CGA_LIGHT_GREEN: c_uchar = 10;
-// pub const CGA_LIGHT_CYAN: c_uchar = 11;
-// pub const CGA_LIGHT_RED: c_uchar = 12;
-// pub const CGA_LIGHT_MAGENTA: c_uchar = 13;
-// pub const CGA_YELLOW: c_uchar = 14;
-// pub const CGA_WHITE: c_uchar = 15;
-pub const CGA_REG_DATA_CURSOR_BEGIN: c_uint = 10;
-pub const CGA_REG_DATA_CURSOR_END: c_uint = 11;
-pub const CGA_MODE_TEXT_40X25: c_uint = 0;
-pub const CGA_MODE_TEXT_80X25: c_uint = 1;
-pub const CGA_MODE_GRAPHICS_LO: c_uint = 2;
-pub const CGA_MODE_GRAPHICS_HI: c_uint = 3;
+pub const CGA_BLACK: u8 = 0;
+// pub const CGA_BLUE: u8 = 1;
+// pub const CGA_GREEN: u8 = 2;
+// pub const CGA_CYAN: u8 = 3;
+// pub const CGA_RED: u8 = 4;
+// pub const CGA_MAGENTA: u8 = 5;
+// pub const CGA_BROWN: u8 = 6;
+// pub const CGA_LIGHT_GRAY: u8 = 7;
+// pub const CGA_DARK_GRAY: u8 = 8;
+// pub const CGA_LIGHT_BLUE: u8 = 9;
+// pub const CGA_LIGHT_GREEN: u8 = 10;
+// pub const CGA_LIGHT_CYAN: u8 = 11;
+// pub const CGA_LIGHT_RED: u8 = 12;
+// pub const CGA_LIGHT_MAGENTA: u8 = 13;
+// pub const CGA_YELLOW: u8 = 14;
+// pub const CGA_WHITE: u8 = 15;
+pub const CGA_REG_DATA_CURSOR_BEGIN: u32 = 10;
+pub const CGA_REG_DATA_CURSOR_END: u32 = 11;
+pub const CGA_MODE_TEXT_40X25: u32 = 0;
+pub const CGA_MODE_TEXT_80X25: u32 = 1;
+pub const CGA_MODE_GRAPHICS_LO: u32 = 2;
+pub const CGA_MODE_GRAPHICS_HI: u32 = 3;
 
 const CGA_VRAM_SIZE: usize = 16384;
-const HEIGHT_2: c_uint = 400;
-const WIDTH: c_uint = 640;
+const HEIGHT_2: u32 = 400;
+const WIDTH: u32 = 640;
 
-pub const cga_palette: [[c_uchar; 3usize]; 16usize] = [
+pub const cga_palette: [[u8; 3usize]; 16usize] = [
     [0x00, 0x00, 0x00], //black
     [0x00, 0x00, 0xAA], //blue
     [0x00, 0xAA, 0x00], //green
@@ -63,7 +63,7 @@ pub const cga_palette: [[c_uchar; 3usize]; 16usize] = [
     [0xFF, 0xFF, 0xFF], //white
 ];
 
-const cga_gfxpal: [[[c_uchar; 4]; 2]; 2] = [
+const cga_gfxpal: [[[u8; 4]; 2]; 2] = [
     //palettes for 320x200 graphics mode
     [
         [0, 2, 4, 6], //normal palettes
@@ -76,23 +76,23 @@ const cga_gfxpal: [[[c_uchar; 4]; 2]; 2] = [
 ];
 
 static mut cga_font: Vec<u8> = Vec::new();
-static mut cga_framebuffer: [[c_uint; HEIGHT_2 as usize]; WIDTH as usize] =
+static mut cga_framebuffer: [[u32; HEIGHT_2 as usize]; WIDTH as usize] =
     [[0; HEIGHT_2 as usize]; WIDTH as usize];
-static mut cga_indexreg: c_uchar = 0;
-static mut cga_datareg: [c_uchar; 256] = [0; 256];
-static mut cga_regs: [c_uchar; 16] = [0; 16];
-static mut cga_cursor_blink_state: c_uchar = 0;
-static mut cga_RAM: [c_uchar; CGA_VRAM_SIZE] = [0; CGA_VRAM_SIZE];
+static mut cga_indexreg: u8 = 0;
+static mut cga_datareg: [u8; 256] = [0; 256];
+static mut cga_regs: [u8; 16] = [0; 16];
+static mut cga_cursor_blink_state: u8 = 0;
+static mut cga_RAM: [u8; CGA_VRAM_SIZE] = [0; CGA_VRAM_SIZE];
 static mut cga_doDraw: bool = true;
 static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 
-fn cga_color(c: c_uchar) -> c_uint {
+fn cga_color(c: u8) -> u32 {
     if c >= 16 {
         return 0;
     }
-    cga_palette[c as usize][2] as c_uint
-        | ((cga_palette[c as usize][1] as c_uint) << 8)
-        | ((cga_palette[c as usize][0] as c_uint) << 16)
+    cga_palette[c as usize][2] as u32
+        | ((cga_palette[c as usize][1] as u32) << 8)
+        | ((cga_palette[c as usize][0] as u32) << 16)
 }
 
 pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
@@ -115,10 +115,10 @@ pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
             }
         }
         console.lock().unwrap().blit(
-            cga_framebuffer.as_mut_ptr() as *mut c_uint,
-            WIDTH as c_int,
-            HEIGHT_2 as c_int,
-            WIDTH as c_int * size_of::<c_uint>() as c_int,
+            cga_framebuffer.as_mut_ptr() as *mut u32,
+            WIDTH as i32,
+            HEIGHT_2 as i32,
+            WIDTH as i32 * size_of::<u32>() as i32,
         );
 
         timing_addTimer(
@@ -171,21 +171,16 @@ pub fn cga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_update(
-    start_x: c_uint,
-    start_y: c_uint,
-    end_x: c_uint,
-    end_y: c_uint,
-) {
+pub unsafe extern "C" fn cga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     unsafe {
-        let (mode, colorset, intensity, blinkenable): (c_uchar, c_uchar, c_uchar, c_uchar) =
+        let (mode, colorset, intensity, blinkenable): (u8, u8, u8, u8) =
             if (cga_regs[0x8] & 0x02) != 0 {
                 //graphics modes
                 (
                     if (cga_regs[0x8] & 0x10) != 0 {
-                        CGA_MODE_GRAPHICS_HI as c_uchar
+                        CGA_MODE_GRAPHICS_HI as u8
                     } else {
-                        CGA_MODE_GRAPHICS_LO as c_uchar
+                        CGA_MODE_GRAPHICS_LO as u8
                     },
                     if (cga_regs[0x9] & 0x20) != 0 { 1 } else { 0 },
                     if (cga_regs[0x9] & 0x10) != 0 { 1 } else { 0 },
@@ -195,24 +190,24 @@ pub unsafe extern "C" fn cga_update(
                 //text modes
                 (
                     if (cga_regs[0x8] & 0x01) != 0 {
-                        CGA_MODE_TEXT_80X25 as c_uchar
+                        CGA_MODE_TEXT_80X25 as u8
                     } else {
-                        CGA_MODE_TEXT_40X25 as c_uchar
+                        CGA_MODE_TEXT_40X25 as u8
                     },
                     0,
                     0,
                     if (cga_regs[0x8] & 0x20) != 0 { 1 } else { 0 },
                 )
             };
-        let startaddr = ((cga_datareg[0x12] as c_uint & 0x3F) << 8) | cga_datareg[0x13] as c_uint;
-        let cursorloc = (((cga_datareg[0xE] as c_uint) << 8) & 0xFF00) | cga_datareg[0xF] as c_uint;
+        let startaddr = ((cga_datareg[0x12] as u32 & 0x3F) << 8) | cga_datareg[0x13] as u32;
+        let cursorloc = (((cga_datareg[0xE] as u32) << 8) & 0xFF00) | cga_datareg[0xF] as u32;
 
-        match mode as c_uint {
+        match mode as u32 {
             CGA_MODE_TEXT_80X25 => {
                 let cursor_x = cursorloc % 80;
                 let cursor_y = cursorloc / 80;
                 for scy in start_y..=end_y {
-                    let y = scy / (((cga_datareg[0x09] as c_uint & 0x1F) + 1) * 2);
+                    let y = scy / (((cga_datareg[0x09] as u32 & 0x1F) + 1) * 2);
                     let scy = scy as usize;
                     for scx in start_x..=end_x {
                         let x = scx / 8;
@@ -236,11 +231,11 @@ pub unsafe extern "C" fn cga_update(
                         let mut fontdata = cga_font[fd_size];
                         fontdata = (fontdata >> (7 - (scx % 8))) & 1;
                         let scx = scx as usize;
-                        if (y == cursor_y as c_uint)
-                            && (x == cursor_x as c_uint)
-                            && ((scy % 16) as c_uchar
+                        if (y == cursor_y as u32)
+                            && (x == cursor_x as u32)
+                            && ((scy % 16) as u8
                                 >= (cga_datareg[CGA_REG_DATA_CURSOR_BEGIN as usize] & 31) * 2)
-                            && ((scy % 16) as c_uchar
+                            && ((scy % 16) as u8
                                 <= (cga_datareg[CGA_REG_DATA_CURSOR_END as usize] & 31) * 2)
                             && cga_cursor_blink_state != 0
                             && blinkenable != 0
@@ -292,11 +287,11 @@ pub unsafe extern "C" fn cga_update(
                         fontdata = (fontdata >> (7 - ((scx / 2) % 8))) & 1;
                         let scx = scx as usize;
                         let scy = scy as usize;
-                        if (y == cursor_y as c_uint)
-                            && (x == cursor_x as c_uint)
-                            && (((scy % 16) as c_uchar)
+                        if (y == cursor_y as u32)
+                            && (x == cursor_x as u32)
+                            && (((scy % 16) as u8)
                                 >= (cga_datareg[CGA_REG_DATA_CURSOR_BEGIN as usize] & 31) * 2)
-                            && (((scy % 16) as c_uchar)
+                            && (((scy % 16) as u8)
                                 <= (cga_datareg[CGA_REG_DATA_CURSOR_END as usize] & 31) * 2)
                             && cga_cursor_blink_state != 0
                             && blinkenable != 0
@@ -408,15 +403,15 @@ pub unsafe extern "C" fn cga_update(
 
         let con = sdl_console.get_mut().unwrap();
         con.lock().unwrap().blit(
-            cga_framebuffer.as_mut_ptr() as *mut c_uint,
-            WIDTH as c_int,
-            HEIGHT_2 as c_int,
-            WIDTH as c_int * (size_of::<c_uint>() as c_int),
+            cga_framebuffer.as_mut_ptr() as *mut u32,
+            WIDTH as i32,
+            HEIGHT_2 as i32,
+            WIDTH as i32 * (size_of::<u32>() as i32),
         );
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: u32, value: u8) {
     unsafe {
         match port {
             0x3D4 => {
@@ -433,7 +428,7 @@ pub unsafe extern "C" fn cga_writeport(_: *mut c_void, port: c_uint, value: c_uc
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: c_uint) -> c_uchar {
+pub unsafe extern "C" fn cga_readport(_: *mut c_void, port: u32) -> u8 {
     unsafe {
         match port {
             0x3D4 => {
@@ -466,8 +461,8 @@ pub unsafe extern "C" fn cga_scanlineCallback(_: *mut c_void) {
 
             TODO: Look into whether this is true? So far, things are working fine.
         */
-        static mut scanline: c_ushort = 0;
-        static mut hpart: c_ushort = 0;
+        static mut scanline: u16 = 0;
+        static mut hpart: u16 = 0;
 
         cga_regs[0xA] = 6; //light pen bits always high
         cga_regs[0xA] |= if hpart == 3 { 1 } else { 0 };
@@ -496,7 +491,7 @@ fn renderer() -> impl FnMut() {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: c_uint, value: c_uchar) {
+pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: u32, value: u8) {
     unsafe {
         let addr = addr - 0xB8000;
         if addr < CGA_VRAM_SIZE as u32 {
@@ -505,7 +500,7 @@ pub unsafe extern "C" fn cga_writememory(_: *mut c_void, addr: c_uint, value: c_
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: c_uint) -> c_uchar {
+pub unsafe extern "C" fn cga_readmemory(_: *mut c_void, addr: u32) -> u8 {
     unsafe {
         let addr = addr - 0xB8000;
         if addr >= CGA_VRAM_SIZE as u32 {

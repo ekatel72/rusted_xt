@@ -5,10 +5,10 @@
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 use chrono::{Datelike, Local, Timelike};
-use core::ffi::{c_uchar, c_ushort, c_void};
+use core::ffi::c_void;
 use core::ptr::null_mut;
 
-fn rtc_read(_: *mut c_void, addr: c_ushort) -> c_uchar {
+fn rtc_read(_: *mut c_void, addr: u16) -> u8 {
     let td = Local::now();
     let addr = addr & 0x1F;
     let ret = match addr {
@@ -29,7 +29,7 @@ fn rtc_read(_: *mut c_void, addr: c_ushort) -> c_uchar {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtc_write(_: *mut c_void, _: c_ushort, _: c_uchar) {}
+pub unsafe extern "C" fn rtc_write(_: *mut c_void, _: u16, _: u8) {}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtc_init() {
