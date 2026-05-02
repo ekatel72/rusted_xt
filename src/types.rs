@@ -140,8 +140,6 @@ pub union _bytewordregs_ {
     pub byteregs: [c_uchar; 8usize],
 }
 
-pub type CbFunc = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CPU_t {
@@ -196,14 +194,16 @@ pub struct CPU_t {
     pub result: c_int,
     pub trap_toggle: c_ushort,
     pub totalexec: c_ulong,
-    pub int_callback: [Option<CbFunc>; 256usize],
+    pub firstip: u16,
+    pub int_callback: [Option<CpuRegIntCb>; 256usize],
 }
 
 pub type ReadB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_uchar;
 pub type ReadW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint) -> c_ushort;
 pub type WriteB = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_uchar);
 pub type WriteW = unsafe extern "C" fn(udata: *mut c_void, addr: c_uint, data: c_ushort);
-pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut CPU_t, arg2: c_uchar);
+
+pub type CpuRegIntCb = unsafe extern "C" fn(arg1: *mut c_void, arg2: c_uchar);
 unsafe extern "C" {
     pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: c_uchar, cb: *mut CpuRegIntCb);
     pub fn cpu_reset(cpu: *mut CPU_t);

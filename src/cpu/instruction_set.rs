@@ -1,0 +1,1038 @@
+#![allow(non_snake_case)]
+#![allow(non_camel_case_types)]
+#![allow(non_upper_case_globals)]
+
+use std::{mem::transmute, os::raw::c_void};
+
+use crate::{
+    chipset::i8259::{I8259_t, i8259_nextintr},
+    memory::{cpu_read, cpu_write},
+    types::{
+        CPU_t, CpuRegIntCb, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs,
+        regdh, regdi, regdl, regdx, regsi, regsp, regss,
+    },
+};
+
+#[unsafe(no_mangle)]
+pub static byteregtable: [u8; 8] = [
+    regal as u8,
+    regcl as u8,
+    regdl as u8,
+    regbl as u8,
+    regah as u8,
+    regch as u8,
+    regdh as u8,
+    regbh as u8,
+];
+
+#[unsafe(no_mangle)]
+pub static parity: [u8; 0x100] = [
+    1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0,
+    0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
+    0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
+    1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0,
+    0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
+    1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0,
+    1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0,
+    0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
+];
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cpu_readw(cpu: *mut CPU_t, addr32: u32) -> u16 {
+    cpu_read(cpu, addr32) as u16 | (cpu_read(cpu, addr32 + 1) as u16) << 8
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cpu_writew(cpu: *mut CPU_t, addr32: u32, value: u16) {
+    cpu_write(cpu, addr32, value as u8);
+    cpu_write(cpu, addr32 + 1, (value >> 8) as u8);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_szp8(cpu: *mut CPU_t, value: u8) {
+    (*cpu).zf = (value == 0) as u8; /* set or clear zero flag */
+    (*cpu).sf = ((value & 0x80) != 0) as u8; /* set or clear sign flag */
+    (*cpu).pf = parity[value as usize]; /* retrieve parity state from lookup table */
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_szp16(cpu: *mut CPU_t, value: u16) {
+    (*cpu).zf = (value == 0) as u8; /* set or clear zero flag */
+    (*cpu).sf = ((value & 0x8000) != 0) as u8; /* set or clear sign flag */
+    (*cpu).pf = parity[(value & 255) as usize]; /* retrieve parity state from lookup table */
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_log8(cpu: *mut CPU_t, value: u8) {
+    flag_szp8(cpu, value);
+    (*cpu).cf = 0;
+    (*cpu).of = 0; /* bitwise logic ops always clear carry and overflow */
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_log16(cpu: *mut CPU_t, value: u16) {
+    flag_szp16(cpu, value);
+    (*cpu).cf = 0;
+    (*cpu).of = 0; /* bitwise logic ops always clear carry and overflow */
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_adc8(cpu: *mut CPU_t, v1: u8, v2: u8, v3: u8) {
+    /* v1 = destination operand, v2 = source operand, v3 = carry flag */
+    let dst: u16 = v1 as u16 + v2 as u16 + v3 as u16;
+    flag_szp8(cpu, dst as u8);
+    (*cpu).of = (((dst ^ v1 as u16) & (dst ^ v2 as u16) & 0x80) == 0x80) as u8; /* set or clear overflow flag */
+    (*cpu).cf = ((dst & 0xFF00) != 0) as u8; /* set or clear carry flag */
+    (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8; /* set or clear auxilliary flag */
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_adc16(cpu: *mut CPU_t, v1: u16, v2: u16, v3: u16) {
+    let dst: u32 = v1 as u32 + v2 as u32 + v3 as u32;
+    flag_szp16(cpu, dst as u16);
+    (*cpu).of = ((((dst ^ v1 as u32) & (dst ^ v2 as u32)) & 0x8000) == 0x8000) as u8;
+    (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
+    (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_add8(cpu: *mut CPU_t, v1: u8, v2: u8) {
+    /* v1 = destination operand, v2 = source operand */
+    let dst = v1 as u16 + v2 as u16;
+    flag_szp8(cpu, dst as u8);
+    (*cpu).cf = ((dst & 0xFF00) != 0) as u8;
+    (*cpu).of = (((dst ^ v1 as u16) & (dst ^ v2 as u16) & 0x80) == 0x80) as u8;
+    (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_add16(cpu: *mut CPU_t, v1: u16, v2: u16) {
+    /* v1 = destination operand, v2 = source operand */
+    let dst = v1 as u32 + v2 as u32;
+    flag_szp16(cpu, dst as u16);
+    (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
+    (*cpu).of = (((dst ^ v1 as u32) & (dst ^ v2 as u32) & 0x8000) == 0x8000) as u8;
+    (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_sbb8(cpu: *mut CPU_t, v1: u8, v2: u8, v3: u8) {
+    /* v1 = destination operand, v2 = source operand, v3 = carry flag */
+    let v2 = v2 + v3;
+    let dst = v1 as u16 - v2 as u16;
+    flag_szp8(cpu, dst as u8);
+    (*cpu).cf = ((dst & 0xFF00) != 0) as u8;
+    (*cpu).of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;
+    (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_sbb16(cpu: *mut CPU_t, v1: u16, v2: u16, v3: u16) {
+    /* v1 = destination operand, v2 = source operand, v3 = carry flag */
+    let v2 = v2 + v3;
+    let dst = v1 as u32 - v2 as u32;
+    flag_szp16(cpu, dst as u16);
+    (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
+    (*cpu).of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) == 0x8000) as u8;
+    (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_sub8(cpu: *mut CPU_t, v1: u8, v2: u8) {
+    /* v1 = destination operand, v2 = source operand */
+    let dst = v1 as u16 - v2 as u16;
+    flag_szp8(cpu, dst as u8);
+    (*cpu).cf = ((dst & 0xFF00) != 0) as u8;
+    (*cpu).of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;
+    (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flag_sub16(cpu: *mut CPU_t, v1: u16, v2: u16) {
+    /* v1 = destination operand, v2 = source operand */
+    let dst = v1 as u32 - v2 as u32;
+    flag_szp16(cpu, dst as u16);
+    (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
+    (*cpu).of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) == 0x8000) as u8;
+    (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_adc8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b + (*cpu).oper2b + (*cpu).cf;
+    flag_adc8(cpu, (*cpu).oper1b, (*cpu).oper2b, (*cpu).cf);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_adc16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 + (*cpu).oper2 + (*cpu).cf as u16;
+    flag_adc16(cpu, (*cpu).oper1, (*cpu).oper2, (*cpu).cf as u16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_add8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b + (*cpu).oper2b;
+    flag_add8(cpu, (*cpu).oper1b, (*cpu).oper2b);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_add16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 + (*cpu).oper2;
+    flag_add16(cpu, (*cpu).oper1, (*cpu).oper2);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_and8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b & (*cpu).oper2b;
+    flag_log8(cpu, (*cpu).res8);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_and16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 & (*cpu).oper2;
+    flag_log16(cpu, (*cpu).res16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_or8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b | (*cpu).oper2b;
+    flag_log8(cpu, (*cpu).res8);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_or16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 | (*cpu).oper2;
+    flag_log16(cpu, (*cpu).res16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_xor8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b ^ (*cpu).oper2b;
+    flag_log8(cpu, (*cpu).res8);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_xor16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 ^ (*cpu).oper2;
+    flag_log16(cpu, (*cpu).res16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_sub8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b - (*cpu).oper2b;
+    flag_sub8(cpu, (*cpu).oper1b, (*cpu).oper2b);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_sub16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 - (*cpu).oper2;
+    flag_sub16(cpu, (*cpu).oper1, (*cpu).oper2);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_sbb8(cpu: *mut CPU_t) {
+    (*cpu).res8 = (*cpu).oper1b - ((*cpu).oper2b + (*cpu).cf);
+    flag_sbb8(cpu, (*cpu).oper1b, (*cpu).oper2b, (*cpu).cf);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_sbb16(cpu: *mut CPU_t) {
+    (*cpu).res16 = (*cpu).oper1 - ((*cpu).oper2 + (*cpu).cf as u16);
+    flag_sbb16(cpu, (*cpu).oper1, (*cpu).oper2, (*cpu).cf as u16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn getea(cpu: *mut CPU_t, rmval: u8) {
+    let mut tempea: u32 = 0;
+
+    match (*cpu).mode {
+        0 => match rmval {
+            0 => tempea = (*cpu).regs.wordregs[regbx] as u32 + (*cpu).regs.wordregs[regsi] as u32,
+            1 => tempea = (*cpu).regs.wordregs[regbx] as u32 + (*cpu).regs.wordregs[regdi] as u32,
+            2 => tempea = (*cpu).regs.wordregs[regbp] as u32 + (*cpu).regs.wordregs[regsi] as u32,
+            3 => tempea = (*cpu).regs.wordregs[regbp] as u32 + (*cpu).regs.wordregs[regdi] as u32,
+            4 => tempea = (*cpu).regs.wordregs[regsi] as u32,
+            5 => tempea = (*cpu).regs.wordregs[regdi] as u32,
+            6 => tempea = (*cpu).disp16 as u32,
+            7 => tempea = (*cpu).regs.wordregs[regbx] as u32,
+            _ => {}
+        },
+        1 | 2 => match rmval {
+            0 => {
+                tempea = (*cpu).regs.wordregs[regbx] as u32
+                    + (*cpu).regs.wordregs[regsi] as u32
+                    + (*cpu).disp16 as u32
+            }
+            1 => {
+                tempea = (*cpu).regs.wordregs[regbx] as u32
+                    + (*cpu).regs.wordregs[regdi] as u32
+                    + (*cpu).disp16 as u32
+            }
+            2 => {
+                tempea = (*cpu).regs.wordregs[regbp] as u32
+                    + (*cpu).regs.wordregs[regsi] as u32
+                    + (*cpu).disp16 as u32
+            }
+            3 => {
+                tempea = (*cpu).regs.wordregs[regbp] as u32
+                    + (*cpu).regs.wordregs[regdi] as u32
+                    + (*cpu).disp16 as u32
+            }
+            4 => tempea = (*cpu).regs.wordregs[regsi] as u32 + (*cpu).disp16 as u32,
+            5 => tempea = (*cpu).regs.wordregs[regdi] as u32 + (*cpu).disp16 as u32,
+            6 => tempea = (*cpu).regs.wordregs[regbp] as u32 + (*cpu).disp16 as u32,
+            7 => tempea = (*cpu).regs.wordregs[regbx] as u32 + (*cpu).disp16 as u32,
+            _ => {}
+        },
+        _ => {}
+    }
+
+    (*cpu).ea = (tempea & 0xFFFF) + (((*cpu).useseg as u32) << 4);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn push(cpu: *mut CPU_t, pushval: u16) {
+    (*cpu).regs.wordregs[regsp] = (*cpu).regs.wordregs[regsp].wrapping_sub(2);
+    cpu_writew(
+        cpu,
+        (((*cpu).segregs[regss] as u32) << 4).wrapping_add((*cpu).regs.wordregs[regsp] as u32),
+        pushval,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pop(cpu: *mut CPU_t) -> u16 {
+    let tempval: u16 = cpu_readw(
+        cpu,
+        (((*cpu).segregs[regss] as u32) << 4).wrapping_add((*cpu).regs.wordregs[regsp] as u32),
+    );
+    (*cpu).regs.wordregs[regsp] = (*cpu).regs.wordregs[regsp].wrapping_add(2);
+    tempval
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cpu_reset(cpu: *mut CPU_t) {
+    for i in 0..256 {
+        (*cpu).int_callback[i] = None;
+    }
+    (*cpu).segregs[regcs] = 0xFFFF;
+    (*cpu).ip = 0x0000;
+    (*cpu).hltstate = 0;
+    (*cpu).trap_toggle = 0;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn readrm16(cpu: *mut CPU_t, rmval: u8) -> u16 {
+    if (*cpu).mode < 3 {
+        getea(cpu, rmval);
+        return cpu_read(cpu, (*cpu).ea) as u16
+            | ((cpu_read(cpu, (*cpu).ea.wrapping_add(1)) as u16) << 8);
+    }
+    (*cpu).regs.wordregs[rmval as usize]
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn readrm8(cpu: *mut CPU_t, rmval: u8) -> u8 {
+    if (*cpu).mode < 3 {
+        getea(cpu, rmval);
+        return cpu_read(cpu, (*cpu).ea);
+    }
+    (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize]
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn writerm16(cpu: *mut CPU_t, rmval: u8, value: u16) {
+    if (*cpu).mode < 3 {
+        getea(cpu, rmval);
+        cpu_write(cpu, (*cpu).ea, (value & 0xFF) as u8);
+        cpu_write(cpu, (*cpu).ea.wrapping_add(1), (value >> 8) as u8);
+    } else {
+        (*cpu).regs.wordregs[rmval as usize] = value;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn writerm8(cpu: *mut CPU_t, rmval: u8, value: u8) {
+    if (*cpu).mode < 3 {
+        getea(cpu, rmval);
+        cpu_write(cpu, (*cpu).ea, value);
+    } else {
+        (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize] = value;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_grp2_8(cpu: *mut CPU_t, cnt: u8) -> u8 {
+    let mut s: u16;
+    let mut oldcf: u16;
+    let mut msb: u16;
+
+    s = (*cpu).oper1b as u16;
+    let cnt = cnt & 0x1F;
+
+    match (*cpu).reg {
+        0 => {
+            /* ROL r/m8 */
+            for _ in 1..=cnt as u16 {
+                (*cpu).cf = if (s & 0x80) != 0 { 1 } else { 0 };
+                s = s << 1;
+                s = s | ((*cpu).cf as u16);
+            }
+            (*cpu).of = if cnt == 1 {
+                if ((s & 0x80) != 0) && ((*cpu).cf != 0) {
+                    1
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+        }
+        1 => {
+            /* ROR r/m8 */
+            for _ in 1..=cnt as u16 {
+                (*cpu).cf = (s & 1) as u8;
+                s = (s >> 1) | (((*cpu).cf as u16) << 7);
+            }
+            if cnt == 1 {
+                (*cpu).of = ((s >> 7) ^ ((s >> 6) & 1)) as u8;
+            }
+        }
+        2 => {
+            /* RCL r/m8 */
+            for _ in 1..=cnt as u16 {
+                oldcf = (*cpu).cf as u16;
+                (*cpu).cf = if (s & 0x80) != 0 { 1 } else { 0 };
+                s = s << 1;
+                s = s | oldcf;
+            }
+            if cnt == 1 {
+                (*cpu).of = ((*cpu).cf as u16 ^ ((s >> 7) & 1)) as u8;
+            }
+        }
+        3 => {
+            /* RCR r/m8 */
+            for _ in 1..=cnt as u16 {
+                oldcf = (*cpu).cf as u16;
+                (*cpu).cf = (s & 1) as u8;
+                s = (s >> 1) | (oldcf << 7);
+            }
+            if cnt == 1 {
+                (*cpu).of = (((s >> 7) ^ ((s >> 6) & 1)) & 0xFF) as u8;
+            }
+        }
+        4 | 6 => {
+            /* SHL r/m8 */
+            for _ in 1..=cnt as u16 {
+                (*cpu).cf = if (s & 0x80) != 0 { 1 } else { 0 };
+                s = (s << 1) & 0xFF;
+            }
+            (*cpu).of = if (cnt == 1) && (((*cpu).cf as u16) == (s >> 7)) {
+                0
+            } else {
+                1
+            };
+            flag_szp8(cpu, s as u8);
+        }
+        5 => {
+            /* SHR r/m8 */
+            (*cpu).of = if (cnt == 1) && ((s & 0x80) != 0) {
+                1
+            } else {
+                0
+            };
+            for _ in 1..=cnt as u16 {
+                (*cpu).cf = (s & 1) as u8;
+                s = s >> 1;
+            }
+            flag_szp8(cpu, s as u8);
+        }
+        7 => {
+            /* SAR r/m8 */
+            for _ in 1..=cnt as u16 {
+                msb = s & 0x80;
+                (*cpu).cf = (s & 1) as u8;
+                s = (s >> 1) | msb;
+            }
+            (*cpu).of = 0;
+            flag_szp8(cpu, s as u8);
+        }
+        _ => {}
+    }
+
+    (s & 0xFF) as u8
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_grp2_16(cpu: *mut CPU_t, cnt: u8) -> u16 {
+    let mut s: u32 = (*cpu).oper1 as u32;
+    let mut oldcf: u32;
+    let mut msb: u32;
+    let cnt = cnt & 0x1F;
+
+    match (*cpu).reg {
+        0 => {
+            /* ROL r/m8 */
+            for _ in 1..=cnt as u32 {
+                (*cpu).cf = ((s & 0x8000) != 0) as u8;
+                s = s << 1;
+                s = s | (*cpu).cf as u32;
+            }
+            if cnt == 1 {
+                (*cpu).of = ((*cpu).cf as u32 ^ ((s >> 15) & 1)) as u8;
+            }
+        }
+        1 => {
+            /* ROR r/m8 */
+            for _ in 1..=cnt as u32 {
+                (*cpu).cf = (s & 1) as u8;
+                s = (s >> 1) | (((*cpu).cf as u32) << 15);
+            }
+            if cnt == 1 {
+                (*cpu).of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
+            }
+        }
+        2 => {
+            /* RCL r/m8 */
+            for _ in 1..=cnt as u32 {
+                oldcf = (*cpu).cf as u32;
+                (*cpu).cf = ((s & 0x8000) != 0) as u8;
+                s = s << 1;
+                s = s | oldcf;
+            }
+            if cnt == 1 {
+                (*cpu).of = ((*cpu).cf as u32 ^ ((s >> 15) & 1)) as u8;
+            }
+        }
+        3 => {
+            /* RCR r/m8 */
+            for _ in 1..=cnt as u32 {
+                oldcf = (*cpu).cf as u32;
+                (*cpu).cf = (s & 1) as u8;
+                s = (s >> 1) | (oldcf << 15);
+            }
+            if cnt == 1 {
+                (*cpu).of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
+            }
+        }
+        4 | 6 => {
+            /* SHL r/m8 */
+            for _ in 1..=cnt as u32 {
+                (*cpu).cf = ((s & 0x8000) != 0) as u8;
+                s = (s << 1) & 0xFFFF;
+            }
+            (*cpu).of = if cnt == 1 && (*cpu).cf as u32 == (s >> 15) {
+                0
+            } else {
+                1
+            };
+            flag_szp16(cpu, s as u16);
+        }
+        5 => {
+            /* SHR r/m8 */
+            (*cpu).of = if cnt == 1 && (s & 0x8000) != 0 { 1 } else { 0 };
+            for _ in 1..=cnt as u32 {
+                (*cpu).cf = (s & 1) as u8;
+                s = s >> 1;
+            }
+            flag_szp16(cpu, s as u16);
+        }
+        7 => {
+            /* SAR r/m8 */
+            for _ in 1..=cnt as u32 {
+                msb = s & 0x8000;
+                (*cpu).cf = (s & 1) as u8;
+                s = (s >> 1) | msb;
+            }
+            (*cpu).of = 0;
+            flag_szp16(cpu, s as u16);
+        }
+        _ => {}
+    }
+    (s & 0xFFFF) as u16
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_div8(cpu: *mut CPU_t, valdiv: u16, divisor: u8) {
+    if divisor == 0 {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    if (valdiv / divisor as u16) > 0xFF {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    (*cpu).regs.byteregs[regah] = (valdiv % divisor as u16) as u8;
+    (*cpu).regs.byteregs[regal] = (valdiv / divisor as u16) as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_idiv8(cpu: *mut CPU_t, valdiv: u16, divisor: u8) {
+    let s1: u16;
+    let s2: u16;
+    let d1: u16;
+    let d2: u16;
+    let sign: bool;
+
+    if divisor == 0 {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    s1 = valdiv;
+    s2 = divisor as u16;
+    sign = ((s1 ^ s2) & 0x8000) != 0;
+    let s1 = if s1 < 0x8000 { s1 } else { (!s1 + 1) & 0xffff };
+    let s2 = if s2 < 0x8000 { s2 } else { (!s2 + 1) & 0xffff };
+    d1 = s1 / s2;
+    d2 = s1 % s2;
+    if (d1 & 0xFF00) != 0 {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    let d1 = if sign { (!d1 + 1) & 0xff } else { d1 };
+    let d2 = if sign { (!d2 + 1) & 0xff } else { d2 };
+
+    (*cpu).regs.byteregs[regah] = d2 as u8;
+    (*cpu).regs.byteregs[regal] = d1 as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn makeflagsword(x: *mut CPU_t) -> u16 {
+    unsafe {
+        2 | (*x).cf as u16
+            | ((*x).pf as u16) << 2
+            | ((*x).af as u16) << 4
+            | ((*x).zf as u16) << 6
+            | ((*x).sf as u16) << 7
+            | ((*x).tf as u16) << 8
+            | ((*x).ifl as u16) << 9
+            | ((*x).df as u16) << 10
+            | ((*x).of as u16) << 11
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn StepIP(mycpu: *mut CPU_t, x: u16) {
+    (*mycpu).ip += x;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn segbase(x: u16) -> u32 {
+    (x as u32) << 4
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn getmem16(mycpu: *mut CPU_t, x: u16, y: u16) -> u16 {
+    unsafe { cpu_readw(mycpu, segbase(x) + y as u32) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cpu_interruptCheck(cpu: *mut CPU_t, i8259: *mut I8259_t) {
+    /* get next interrupt from the i8259, if any */
+    if (*cpu).trap_toggle == 0 && ((*cpu).ifl != 0 && ((*i8259).irr & (!(*i8259).imr)) != 0) {
+        (*cpu).hltstate = 0;
+        cpu_intcall(cpu, i8259_nextintr(i8259));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cpu_intcall(cpu: *mut CPU_t, intnum: u8) {
+    if let Some(cb) = (*cpu).int_callback[intnum as usize] {
+        cb(cpu as *mut c_void, intnum);
+        return;
+    }
+    push(cpu, makeflagsword(cpu));
+    push(cpu, (*cpu).segregs[regcs]);
+    push(cpu, (*cpu).ip);
+    (*cpu).segregs[regcs] = getmem16(cpu, 0, (intnum * 4 + 2) as u16);
+    (*cpu).ip = getmem16(cpu, 0, (intnum * 4) as u16);
+    (*cpu).ifl = 0;
+    (*cpu).tf = 0;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn getmem8(mycpu: *mut CPU_t, x: u16, y: u16) -> u8 {
+    unsafe { cpu_read(mycpu, segbase(x) + y as u32) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signext(value: u8) -> i16 {
+    value as i8 as i16
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn putmem8(mycpu: *mut CPU_t, x: u16, y: u16, z: u8) {
+    cpu_write(mycpu, segbase(x) + y as u32, z);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn putmem16(mycpu: *mut CPU_t, x: u16, y: u16, z: u16) {
+    cpu_writew(mycpu, segbase(x) + y as u32, z);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signext32(value: i16) -> i32 {
+    value as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn getreg16(mycpu: *mut CPU_t, regid: u8) -> u16 {
+    (*mycpu).regs.wordregs[regid as usize]
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn getreg8(mycpu: *mut CPU_t, regid: u8) -> u8 {
+    (*mycpu).regs.byteregs[byteregtable[regid as usize] as usize]
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn putreg16(mycpu: *mut CPU_t, regid: u8, writeval: u16) {
+    (*mycpu).regs.wordregs[regid as usize] = writeval
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn putreg8(mycpu: *mut CPU_t, regid: u8, writeval: u16) {
+    (*mycpu).regs.byteregs[byteregtable[regid as usize] as usize] = writeval as u8;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn getsegreg(mycpu: *mut CPU_t, regid: u8) -> u16 {
+    (*mycpu).segregs[regid as usize]
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn putsegreg(mycpu: *mut CPU_t, regid: u8, writeval: u16) {
+    (*mycpu).segregs[regid as usize] = writeval
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn decodeflagsword(x: *mut CPU_t, y: u16) {
+    unsafe {
+        let tmp = y;
+        (*x).cf = (tmp & 1) as u8;
+        (*x).pf = ((tmp >> 2) & 1) as u8;
+        (*x).af = ((tmp >> 4) & 1) as u8;
+        (*x).zf = ((tmp >> 6) & 1) as u8;
+        (*x).sf = ((tmp >> 7) & 1) as u8;
+        (*x).tf = ((tmp >> 8) & 1) as u8;
+        (*x).ifl = ((tmp >> 9) & 1) as u8;
+        (*x).df = ((tmp >> 10) & 1) as u8;
+        (*x).of = ((tmp >> 11) & 1) as u8;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn modregrm(x: *mut CPU_t) {
+    unsafe {
+        (*x).addrbyte = getmem8(x, (*x).segregs[regcs], (*x).ip);
+        StepIP(x, 1);
+        (*x).mode = (*x).addrbyte >> 6;
+        (*x).reg = ((*x).addrbyte >> 3) & 7;
+        (*x).rm = (*x).addrbyte & 7;
+        match (*x).mode {
+            0 => {
+                if (*x).rm == 6 {
+                    (*x).disp16 = getmem16(x, (*x).segregs[regcs], (*x).ip);
+                    StepIP(x, 2);
+                }
+                if (((*x).rm == 2) || ((*x).rm == 3)) && (*x).segoverride == 0 {
+                    (*x).useseg = (*x).segregs[regss];
+                }
+            }
+            1 => {
+                (*x).disp16 = signext(getmem8(x, (*x).segregs[regcs], (*x).ip)) as u16;
+                StepIP(x, 1);
+                if (((*x).rm == 2) || ((*x).rm == 3) || ((*x).rm == 6)) && (*x).segoverride == 0 {
+                    (*x).useseg = (*x).segregs[regss];
+                }
+            }
+            2 => {
+                (*x).disp16 = getmem16(x, (*x).segregs[regcs], (*x).ip);
+                StepIP(x, 2);
+                if (((*x).rm == 2) || ((*x).rm == 3) || ((*x).rm == 6)) && (*x).segoverride == 0 {
+                    (*x).useseg = (*x).segregs[regss];
+                }
+            }
+            _ => {
+                (*x).disp8 = 0;
+                (*x).disp16 = 0;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_grp3_8(cpu: *mut CPU_t) {
+    (*cpu).oper1 = signext((*cpu).oper1b) as u16;
+    (*cpu).oper2 = signext((*cpu).oper2b) as u16;
+
+    match (*cpu).reg {
+        0 | 1 => {
+            /* TEST */
+            flag_log8(
+                cpu,
+                (*cpu).oper1b & getmem8(cpu, (*cpu).segregs[regcs], (*cpu).ip),
+            );
+            (*cpu).ip = (*cpu).ip.wrapping_add(1);
+        }
+        2 => {
+            /* NOT */
+            (*cpu).res8 = !(*cpu).oper1b;
+        }
+        3 => {
+            /* NEG */
+            (*cpu).res8 = (!(*cpu).oper1b).wrapping_add(1);
+            flag_sub8(cpu, 0, (*cpu).oper1b);
+            (*cpu).cf = if (*cpu).res8 == 0 { 0 } else { 1 };
+        }
+        4 => {
+            /* MUL */
+            (*cpu).temp1 = (*cpu).oper1b as u32 * (*cpu).regs.byteregs[regal] as u32;
+            (*cpu).regs.wordregs[regax] = ((*cpu).temp1 & 0xFFFF) as u16;
+            flag_szp8(cpu, (*cpu).temp1 as u8);
+            if (*cpu).regs.byteregs[regah] != 0 {
+                (*cpu).cf = 1;
+                (*cpu).of = 1;
+            } else {
+                (*cpu).cf = 0;
+                (*cpu).of = 0;
+            }
+        }
+        5 => {
+            /* IMUL */
+            (*cpu).oper1 = signext((*cpu).oper1b) as u16;
+            (*cpu).temp1 = signext((*cpu).regs.byteregs[regal]) as u32;
+            (*cpu).temp2 = (*cpu).oper1 as u32;
+            if ((*cpu).temp1 & 0x80) == 0x80 {
+                (*cpu).temp1 |= 0xFFFFFF00;
+            }
+            if ((*cpu).temp2 & 0x80) == 0x80 {
+                (*cpu).temp2 |= 0xFFFFFF00;
+            }
+            (*cpu).temp3 = (((*cpu).temp1 as i32 * (*cpu).temp2 as i32) as u32) & 0xFFFF;
+            (*cpu).regs.wordregs[regax] = ((*cpu).temp3 & 0xFFFF) as u16;
+            if (*cpu).regs.byteregs[regah] != 0 {
+                (*cpu).cf = 1;
+                (*cpu).of = 1;
+            } else {
+                (*cpu).cf = 0;
+                (*cpu).of = 0;
+            }
+        }
+        6 => {
+            /* DIV */
+            op_div8(cpu, (*cpu).regs.wordregs[regax], (*cpu).oper1b);
+        }
+        7 => {
+            /* IDIV */
+            op_idiv8(cpu, (*cpu).regs.wordregs[regax], (*cpu).oper1b);
+        }
+        _ => {}
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_div16(cpu: *mut CPU_t, valdiv: u32, divisor: u16) {
+    if divisor == 0 {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    if (valdiv / divisor as u32) > 0xFFFF {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    (*cpu).regs.wordregs[regdx] = (valdiv % divisor as u32) as u16;
+    (*cpu).regs.wordregs[regax] = (valdiv / divisor as u32) as u16;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_idiv16(cpu: *mut CPU_t, valdiv: u32, divisor: u16) {
+    let mut d1: u32;
+    let mut d2: u32;
+    let mut s1: u32;
+    let mut s2: u32;
+    let sign: bool;
+
+    if divisor == 0 {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    s1 = valdiv;
+    s2 = divisor as u32;
+    s2 = if (s2 & 0x8000) != 0 {
+        s2 | 0xffff0000
+    } else {
+        s2
+    };
+    sign = ((s1 ^ s2) & 0x80000000) != 0;
+    s1 = if s1 < 0x80000000 {
+        s1
+    } else {
+        (!s1 + 1) & 0xffffffff
+    };
+    s2 = if s2 < 0x80000000 {
+        s2
+    } else {
+        (!s2 + 1) & 0xffffffff
+    };
+    d1 = s1 / s2;
+    d2 = s1 % s2;
+    if (d1 & 0xFFFF0000) != 0 {
+        cpu_intcall(cpu, 0);
+        return;
+    }
+
+    if sign {
+        d1 = (!d1 + 1) & 0xffff;
+        d2 = (!d2 + 1) & 0xffff;
+    }
+
+    (*cpu).regs.wordregs[regax] = d1 as u16;
+    (*cpu).regs.wordregs[regdx] = d2 as u16;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_grp3_16(cpu: *mut CPU_t) {
+    match (*cpu).reg {
+        0 | 1 => {
+            /* test */
+            flag_log16(
+                cpu,
+                (*cpu).oper1 & getmem16(cpu, (*cpu).segregs[regcs], (*cpu).ip),
+            );
+            (*cpu).ip = (*cpu).ip.wrapping_add(2);
+        }
+        2 => {
+            /* not */
+            (*cpu).res16 = !(*cpu).oper1;
+        }
+        3 => {
+            /* neg */
+            (*cpu).res16 = (!(*cpu).oper1).wrapping_add(1);
+            flag_sub16(cpu, 0, (*cpu).oper1);
+            (*cpu).cf = if (*cpu).res16 != 0 { 1 } else { 0 };
+        }
+        4 => {
+            /* mul */
+            (*cpu).temp1 = (*cpu).oper1 as u32 * (*cpu).regs.wordregs[regax] as u32;
+            (*cpu).regs.wordregs[regax] = ((*cpu).temp1 & 0xffff) as u16;
+            (*cpu).regs.wordregs[regdx] = ((*cpu).temp1 >> 16) as u16;
+            flag_szp16(cpu, (*cpu).temp1 as u16);
+            if (*cpu).regs.wordregs[regdx] != 0 {
+                (*cpu).cf = 1;
+                (*cpu).of = 1;
+            } else {
+                (*cpu).cf = 0;
+                (*cpu).of = 0;
+            }
+        }
+        5 => {
+            /* imul */
+            (*cpu).temp1 = (*cpu).regs.wordregs[regax] as u32;
+            (*cpu).temp2 = (*cpu).oper1 as u32;
+            if ((*cpu).temp1 & 0x8000) != 0 {
+                (*cpu).temp1 |= 0xffff0000;
+            }
+            if ((*cpu).temp2 & 0x8000) != 0 {
+                (*cpu).temp2 |= 0xffff0000;
+            }
+            (*cpu).temp3 = (*cpu).temp1 * (*cpu).temp2;
+            (*cpu).regs.wordregs[regax] = ((*cpu).temp3 & 0xffff) as u16;
+            (*cpu).regs.wordregs[regdx] = ((*cpu).temp3 >> 16) as u16;
+            if (*cpu).regs.wordregs[regdx] != 0 {
+                (*cpu).cf = 1;
+                (*cpu).of = 1;
+            } else {
+                (*cpu).cf = 0;
+                (*cpu).of = 0;
+            }
+        }
+        6 => {
+            /* div */
+            op_div16(
+                cpu,
+                ((*cpu).regs.wordregs[regdx] as u32) << 16 | (*cpu).regs.wordregs[regax] as u32,
+                (*cpu).oper1,
+            );
+        }
+        7 => {
+            /* idiv */
+            op_idiv16(
+                cpu,
+                ((*cpu).regs.wordregs[regdx] as u32) << 16 | (*cpu).regs.wordregs[regax] as u32,
+                (*cpu).oper1,
+            );
+        }
+        _ => {}
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cpu_registerIntCallback(
+    cpu: *mut CPU_t,
+    interrupt: u8,
+    cb: *mut CpuRegIntCb,
+) {
+    (*cpu).int_callback[interrupt as usize] = transmute(cb);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn op_grp5(cpu: *mut CPU_t) {
+    match (*cpu).reg {
+        0 => {
+            /* inc ev */
+            (*cpu).oper2 = 1;
+            (*cpu).tempcf = (*cpu).cf;
+            op_add16(cpu);
+            (*cpu).cf = (*cpu).tempcf;
+            writerm16(cpu, (*cpu).rm, (*cpu).res16);
+        }
+        1 => {
+            /* dec ev */
+            (*cpu).oper2 = 1;
+            (*cpu).tempcf = (*cpu).cf;
+            op_sub16(cpu);
+            (*cpu).cf = (*cpu).tempcf;
+            writerm16(cpu, (*cpu).rm, (*cpu).res16);
+        }
+        2 => {
+            /* call ev */
+            push(cpu, (*cpu).ip);
+            (*cpu).ip = (*cpu).oper1;
+        }
+        3 => {
+            /* call mp */
+            push(cpu, (*cpu).segregs[regcs]);
+            push(cpu, (*cpu).ip);
+            getea(cpu, (*cpu).rm);
+            (*cpu).ip = cpu_read(cpu, (*cpu).ea) as u16
+                | (cpu_read(cpu, (*cpu).ea.wrapping_add(1)) as u16) << 8;
+            (*cpu).segregs[regcs] = cpu_read(cpu, (*cpu).ea.wrapping_add(2)) as u16
+                | (cpu_read(cpu, (*cpu).ea.wrapping_add(3)) as u16) << 8;
+        }
+        4 => {
+            /* jmp ev */
+            (*cpu).ip = (*cpu).oper1;
+        }
+        5 => {
+            /* jmp mp */
+            getea(cpu, (*cpu).rm);
+            (*cpu).ip = cpu_read(cpu, (*cpu).ea) as u16
+                | (cpu_read(cpu, (*cpu).ea.wrapping_add(1)) as u16) << 8;
+            (*cpu).segregs[regcs] = cpu_read(cpu, (*cpu).ea.wrapping_add(2)) as u16
+                | (cpu_read(cpu, (*cpu).ea.wrapping_add(3)) as u16) << 8;
+        }
+        6 => {
+            /* push ev */
+            push(cpu, (*cpu).oper1);
+        }
+        _ => {}
+    }
+}
