@@ -6,45 +6,30 @@
 use crate::chipset::{
     i8237::I8237_t, i8253::I8253_t, i8255::I8255_t, i8259::I8259_t, uart::UART_t,
 };
-use crate::machine::machine_init_generic_xt;
-use crate::memory::MEMORY_RANGE;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::opl3_chip, pcspeaker::PCSPEAKER_t};
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::types::{CPU_t, KEYSTATE_t, VideoType};
+use crate::types::{CPU_t, KEYSTATE_t};
 use core::mem::zeroed;
-use core::ptr::null_mut;
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub const MACHINE_MEM_RAM: u8 = 0;
 pub const MACHINE_MEM_ROM: u8 = 1;
-pub const MACHINE_MEM_ENDLIST: u8 = 2;
-pub const MACHINE_ROM_OPTIONAL: u8 = 0;
 pub const MACHINE_ROM_REQUIRED: u8 = 1;
 pub const MACHINE_ROM_ISNOTROM: u8 = 2;
 pub const MACHINE_HW_OPL: u64 = 1;
 pub const MACHINE_HW_BLASTER: u64 = 2;
 pub const MACHINE_HW_UART0_NONE: u64 = 4;
 pub const MACHINE_HW_UART0_MOUSE: u64 = 8;
-pub const MACHINE_HW_UART0_TCPMODEM: u64 = 16;
 pub const MACHINE_HW_UART1_NONE: u64 = 32;
 pub const MACHINE_HW_UART1_MOUSE: u64 = 64;
-pub const MACHINE_HW_UART1_TCPMODEM: u64 = 128;
 pub const MACHINE_HW_RTC: u64 = 256;
 pub const MACHINE_HW_DISK_HLE: u64 = 512;
-pub const MACHINE_HW_NE2000: u64 = 1024;
 pub const MACHINE_HW_SKIP_OPL: i64 = -9223372036854775808;
 pub const MACHINE_HW_SKIP_BLASTER: u64 = 4611686018427387904;
 pub const MACHINE_HW_SKIP_UART0: u64 = 2305843009213693952;
 pub const MACHINE_HW_SKIP_UART1: u64 = 1152921504606846976;
-pub const MACHINE_HW_SKIP_DISK: u64 = 576460752303423488;
 pub const MACHINE_HW_SKIP_RTC: u64 = 288230376151711744;
-pub const VIDEO_CARD_MDA: u8 = 0;
-pub const VIDEO_CARD_CGA: u8 = 1;
-pub const VIDEO_CARD_EGA: u8 = 2;
-pub const VIDEO_CARD_VGA: u8 = 3;
-
-// const uint8_t mac[6] = { 0xac, 0xde, 0x48, 0x88, 0xbb, 0xab };
 
 // #[derive(Clone)]
 pub struct MACHINE_t {
@@ -64,7 +49,6 @@ pub struct MACHINE_t {
     pub pcap_if: i32,
     pub baudrate: u32,
     pub speed: f64,
-    pub videocard: Option<VideoType>,
     pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
     pub memory: Vec<Vec<u8>>,
     pub bios_disk: BiosDisk,
@@ -89,7 +73,6 @@ impl MACHINE_t {
                 pcap_if: 0,
                 baudrate: 0,
                 speed: 0.0,
-                videocard: None,
                 console: OnceLock::new(),
                 memory: Vec::new(),
                 bios_disk: BiosDisk::build(),
@@ -107,344 +90,8 @@ pub struct MACHINEMEM_t<'a> {
     pub filename: &'a str,
 }
 
-pub type MachInit = fn(machine: *mut MACHINE_t) -> i32;
 #[derive(Debug, Copy, Clone)]
-pub struct MACHINEDEF_t<'a> {
-    pub id: &'a str,
-    pub description: &'a str,
-    pub init: *mut MachInit,
-    pub video: VideoType,
+pub struct MACHINEDEF_t {
     pub speed: f64,
     pub hwflags: u64,
 }
-
-pub const mac: [u8; 6] = [0xac, 0xde, 0x48, 0x88, 0xbb, 0xab];
-
-pub static mut machine_defs: [MACHINEDEF_t; 8] = [
-    MACHINEDEF_t {
-        id: "generic_xt",
-        description: "Generic XT clone with VGA, speed unlimited",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::VGA,
-        speed: -1.0,
-        hwflags: MACHINE_HW_BLASTER | MACHINE_HW_UART1_MOUSE | MACHINE_HW_DISK_HLE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "ibm_xt",
-        description: "IBM XT",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::CGA,
-        speed: 4.77,
-        hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "ami_xt",
-        description: "AMI XT clone",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::CGA,
-        speed: 4.77,
-        hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "phoenix_xt",
-        description: "Pheonix XT clone",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::CGA,
-        speed: 4.77,
-        hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "xi8088",
-        description: "Xi 8088",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::CGA,
-        speed: 4.77,
-        hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "zenithss",
-        description: "Zenith SuperSport 8088",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::CGA,
-        speed: 4.77,
-        hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "landmark",
-        description: "Supersoft/Landmark diagnostic ROM",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::CGA,
-        speed: 4.77,
-        hwflags: MACHINE_HW_UART1_MOUSE | MACHINE_HW_RTC,
-    },
-    MACHINEDEF_t {
-        id: "",
-        description: "",
-        init: machine_init_generic_xt as *mut MachInit,
-        video: VideoType::VGA,
-        speed: 0.0,
-        hwflags: MACHINE_HW_DISK_HLE | MACHINE_HW_RTC,
-    },
-];
-
-pub static mut machine_mem: [[MACHINEMEM_t; 5]; 7] = [
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xD0000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/disk/ide_xt.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xFE000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/generic_xt/pcxtbios.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xD0000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/disk/ide_xt.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xF0000,
-            size: 0x08000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/ibm_xt/5000027.u19",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xF8000,
-            size: 0x08000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/ibm_xt/1501512.u18",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xD0000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/disk/ide_xt.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xFE000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/ami_xt/ami_8088_bios_31jan89.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xD0000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/disk/ide_xt.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xFE000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/phoenix_xt/000p001.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xD0000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/disk/ide_xt.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xF0000,
-            size: 0x10000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/xi8088/bios128k-2.0.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xD0000,
-            size: 0x02000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/disk/ide_xt.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0xF0000,
-            size: 0x04000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xF8000,
-            size: 0x08000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-    [
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_RAM,
-            start: 0x00000,
-            size: 0xA0000,
-            required: MACHINE_ROM_ISNOTROM,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ROM,
-            start: 0xF8000,
-            size: 0x08000,
-            required: MACHINE_ROM_REQUIRED,
-            filename: "roms/machine/landmark/landmark.bin",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-        MACHINEMEM_t {
-            memtype: MACHINE_MEM_ENDLIST,
-            start: 0,
-            size: 0,
-            required: 0,
-            filename: "",
-        },
-    ],
-];

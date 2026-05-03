@@ -7,8 +7,7 @@ use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_selectGate, pcspea
 use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{
-    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB,
-    VideoType, WriteB,
+    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, WriteB,
 };
 
 #[allow(unused)]
@@ -76,21 +75,12 @@ pub fn i8255_refreshToggle(i8255: *mut c_void) {
     }
 }
 
-pub fn i8255_init(
-    i8255: *mut I8255_t,
-    vt: &VideoType,
-    keystate: *mut KEYSTATE_t,
-    pcspeaker: *mut PCSPEAKER_t,
-) {
+pub fn i8255_init(i8255: *mut I8255_t, keystate: *mut KEYSTATE_t, pcspeaker: *mut PCSPEAKER_t) {
     unsafe {
         write_bytes(i8255, 0, 1);
         (*i8255).keystate = keystate;
         (*i8255).pcspeaker = pcspeaker;
-
-        match vt {
-            VideoType::VGA => (*i8255).sw2 = 0x46,
-            VideoType::CGA => (*i8255).sw2 = 0x66,
-        }
+        (*i8255).sw2 = 0x46;
         ports_cbRegister(
             0x60,
             6,

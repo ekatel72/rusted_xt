@@ -33,6 +33,7 @@ use crate::ports::ports_init;
 use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
 use crate::timing::{timing_loop, timing_timerEnable};
 use crate::types::{STR_TITLE, STR_VERSION};
+use anyhow::Result;
 use clap::Parser;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -76,7 +77,7 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
     }
 }
 
-fn main() {
+fn main() -> Result<()> {
     unsafe {
         let mut machine = MACHINE_t::new();
         let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
@@ -98,9 +99,7 @@ fn main() {
         if sdlaudio_init(&mut machine) != 0 {
             panic!("[WARNING] SDL audio initialization failure");
         }
-        if machine_init(&mut machine, &args.machine) < 0 {
-            panic!("[ERROR] Machine initialization failure");
-        }
+        machine_init(&mut machine)?;
 
         timing_addTimer(optimer as *mut c_void, null_mut(), 10.0, TIMING_ENABLED);
         cpuLimitTimer = timing_addTimer(
@@ -143,5 +142,6 @@ fn main() {
             }
         }
         con.lock().unwrap().destroy_all();
+        Ok(())
     }
 }

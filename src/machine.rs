@@ -2,7 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::args::MachineId;
 use crate::chipset::uart::UART_t;
 use crate::chipset::{
     i8237::I8237_t, i8237::i8237_init, i8253::I8253_t, i8253::i8253_init, i8255::I8255_t,
@@ -16,23 +15,21 @@ use crate::modules::{
     audio::nukedopl::{OPL3_init, opl3_chip},
     audio::pcspeaker::{PCSPEAKER_t, pcspeaker_init},
     input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset},
-    video::cga::cga_init,
     video::vga::vga_init,
 };
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{CPU_t, KEYSTATE_t, STR_TITLE, VideoType};
+use crate::types::{CPU_t, KEYSTATE_t};
+use anyhow::{Result, anyhow};
 use core::ffi::c_void;
-use core::mem::transmute;
 use core::ptr::null_mut;
 use std::fs;
 
-pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
+pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> Result<()> {
     unsafe {
         if machine.is_null() {
-            return -1;
+            return Err(anyhow!("*macheine is null"));
         }
-
         let i8259 = (&mut (*machine).i8259) as *mut I8259_t;
         let i8253 = (&mut (*machine).i8253) as *mut I8253_t;
         let i8255 = (&mut (*machine).i8255) as *mut I8255_t;
@@ -48,7 +45,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
         i8259_init(i8259);
         i8253_init(i8253, i8259, pcspeaker);
         i8237_init(i8237, CPU);
-        i8255_init(i8255, &(*machine).videocard.unwrap(), KeyState, pcspeaker);
+        i8255_init(i8255, KeyState, pcspeaker);
         pcspeaker_init(pcspeaker);
 
         //check machine HW flags and init devices accordingly
@@ -61,7 +58,6 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
             (*machine).mixOPL = 1;
         } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL as u64) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            //opl2_init(&(*machine).OPL2);
             OPL3_init(OPL3);
             (*machine).mixOPL = 1;
         }
@@ -118,58 +114,63 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
         cpu_reset(CPU);
         (*machine).bios_disk.init(CPU);
 
-        match &(*machine).videocard.unwrap() {
-            VideoType::CGA => {
-                if !cga_init((*machine).console.get_mut().unwrap().clone()) {
-                    return -1;
-                };
-            }
-            VideoType::VGA => {
-                if !vga_init((*machine).console.get_mut().unwrap().clone()) {
-                    return -1;
-                };
-            }
-        }
-        0
+        if !vga_init((*machine).console.get_mut().unwrap().clone()) {
+            return Err(anyhow!("vga_init() failed"));
+        };
+        Ok(())
     }
 }
 
-pub fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -> i32 {
+pub fn machine_init(machine: *mut MACHINE_t) -> Result<()> {
     unsafe {
-        let mut arr: Option<&[MACHINEMEM_t; 5]> = None;
-        let mut def: Option<&MACHINEDEF_t> = None;
-        let mut ret: i32 = 0;
-        let id = id.to_string();
-
-        for (i, md) in machine_defs.iter().enumerate() {
-            if md.id.is_empty() {
-                return -1;
-            }
-            if md.id == id {
-                arr = Some(machine_mem.get(i).unwrap());
-                def = Some(md);
-                ret = i as i32;
-                break;
-            }
-        }
+        //description: "Generic XT clone with VGA, speed unlimited",
+        let def = MACHINEDEF_t {
+            speed: -1.0,
+            hwflags: MACHINE_HW_BLASTER
+                | MACHINE_HW_UART1_MOUSE
+                | MACHINE_HW_DISK_HLE
+                | MACHINE_HW_RTC,
+        };
+        let arr = [
+            MACHINEMEM_t {
+                memtype: MACHINE_MEM_RAM,
+                start: 0x00000,
+                size: 0xA0000,
+                required: MACHINE_ROM_ISNOTROM,
+                filename: "",
+            },
+            MACHINEMEM_t {
+                memtype: MACHINE_MEM_ROM,
+                start: 0xD0000,
+                size: 0x02000,
+                required: MACHINE_ROM_REQUIRED,
+                filename: "roms/disk/ide_xt.bin",
+            },
+            MACHINEMEM_t {
+                memtype: MACHINE_MEM_ROM,
+                start: 0xFE000,
+                size: 0x02000,
+                required: MACHINE_ROM_REQUIRED,
+                filename: "roms/machine/generic_xt/pcxtbios.bin",
+            },
+        ];
         //Initialize machine memory map
-        let arr = arr.unwrap_unchecked();
-        let def = def.unwrap_unchecked();
         for mem in arr.iter() {
-            if mem.memtype == MACHINE_MEM_ENDLIST {
-                break;
-            }
             let mut temp: Vec<u8> = vec![0; mem.size as usize];
             if mem.memtype == MACHINE_MEM_RAM {
                 memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), temp.as_mut_ptr());
             } else if mem.memtype == MACHINE_MEM_ROM {
                 if let Ok(buf) = fs::read(mem.filename) {
                     if buf.len() != mem.size as usize {
-                        panic!("readed size:{} memsize: {}", buf.len(), mem.size);
+                        return Err(anyhow!(
+                            "Mismatch! readed size:{} memsize: {}",
+                            buf.len(),
+                            mem.size
+                        ));
                     }
                     temp = buf;
                 } else if mem.required == MACHINE_ROM_REQUIRED {
-                    return -1;
+                    return Err(anyhow!("Reading ROM failed"));
                 }
                 memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
             }
@@ -177,33 +178,14 @@ pub fn machine_init(machine: *mut MACHINE_t, id: &MachineId) -> i32 {
         }
 
         (*machine).hwflags |= def.hwflags;
-        if (*machine).videocard.is_none() {
-            (*machine).videocard = Some(def.video);
-        }
 
         if (*machine).speed == 0.0 {
             (*machine).speed = def.speed;
         } else if (*machine).speed < 0.0 {
             (*machine).speed = -1.0;
         }
+        machine_init_generic_xt(machine)?;
 
-        let init: MachInit = transmute(def.init);
-        if init(machine) != 0 {
-            //call machine-specific init routine
-            return -1;
-        }
-        ret
-    }
-}
-
-pub fn machine_list() {
-    unsafe {
-        println!("Valid {} machines:", STR_TITLE);
-
-        for mach in machine_defs {
-            if !mach.id.is_empty() {
-                println!("{}: \"{}\"", mach.id, mach.description);
-            }
-        }
+        Ok(())
     }
 }

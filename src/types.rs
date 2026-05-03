@@ -39,22 +39,6 @@ pub const regdh: usize = 5;
 pub const regbl: usize = 6;
 pub const regbh: usize = 7;
 
-#[derive(Debug, Copy, Clone, ValueEnum)]
-#[clap(rename_all = "lowercase")]
-pub enum VideoType {
-    CGA,
-    VGA,
-}
-impl std::fmt::Display for VideoType {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let s = match self {
-            Self::CGA => "cga",
-            Self::VGA => "vga",
-        };
-        write!(f, "{}", s)
-    }
-}
-
 #[repr(u8)]
 #[derive(Debug, Clone, ValueEnum)]
 #[clap(rename_all = "lowercase")]

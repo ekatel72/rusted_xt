@@ -4,7 +4,6 @@
 
 use crate::chipset::i8259::I8259_t;
 use crate::chipset::uart::{UART_t, uart_init};
-use crate::machine::machine_list;
 use crate::machine_defines::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
@@ -14,40 +13,11 @@ use crate::modules::input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset};
 use crate::modules::video::vga::vga_lockFPS;
 use crate::showMIPS;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{BootDrive, VideoType};
+use crate::types::BootDrive;
 use clap::{Parser, ValueEnum};
 use core::ffi::c_void;
 use core::ptr::null_mut;
 use std::path::PathBuf;
-
-#[derive(Debug, Clone, PartialEq, ValueEnum)]
-#[clap(rename_all = "snake_case")]
-pub enum MachineId {
-    GenericXt,
-    IbmXt,
-    AmiXt,
-    PhoeniXt,
-    Xi8088,
-    Zenithss,
-    Landmark,
-    List,
-}
-
-impl std::fmt::Display for MachineId {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let s = match self {
-            Self::GenericXt => "generic_xt",
-            Self::IbmXt => "ibm_xt",
-            Self::AmiXt => "ami_xt",
-            Self::PhoeniXt => "phoeni_xt",
-            Self::Xi8088 => "xi8088",
-            Self::Zenithss => "zenithss",
-            Self::Landmark => "landmark",
-            Self::List => "list",
-        };
-        write!(f, "{}", s)
-    }
-}
 
 #[derive(Debug, Clone, ValueEnum)]
 #[clap(rename_all = "lowercase")]
@@ -78,10 +48,6 @@ enum HardwareOption {
 
 #[derive(Debug, Parser)]
 pub struct Args {
-    #[arg(long, default_value_t = MachineId::GenericXt, help=r#"Emulate machine definition defined by <id>. (Default is generic_xt)
-Use -machine list to display <id> options."#)]
-    pub machine: MachineId,
-
     #[arg(
         long,
         default_value_t = 0.0,
@@ -106,9 +72,6 @@ There will be more accurate speed-throttling at some point in the future."#
 
     #[arg(long, help = "Use <disk> (fd0, fd1, hd0 or hd1) as boot disk.")]
     boot: Option<BootDrive>,
-
-    #[arg(long, help = "Use <type> (CGA or VGA) video card emulation.")]
-    video: Option<VideoType>,
 
     #[arg(
         long,
@@ -179,11 +142,6 @@ fn init_uart(
 
 pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
     unsafe {
-        if args.machine == MachineId::List {
-            machine_list();
-            return;
-        }
-
         machine.speed = args.speed;
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
@@ -230,7 +188,6 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
         };
         machine.bios_disk.set_boot(bootdrive);
 
-        machine.videocard = args.video;
         if let Some(v) = args.fpslock {
             if (1.0..=144.0).contains(&v) {
                 vga_lockFPS = v;
