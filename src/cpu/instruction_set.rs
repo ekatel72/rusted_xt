@@ -2,14 +2,15 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::{mem::transmute, os::raw::c_void};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::{
     chipset::i8259::{I8259_t, i8259_nextintr},
     memory::{cpu_read, cpu_write},
     types::{
-        CPU_t, CpuRegIntCb, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs,
-        regdh, regdi, regdl, regdx, regsi, regsp, regss,
+        CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
+        regdl, regdx, regsi, regsp, regss,
     },
 };
 
@@ -690,8 +691,9 @@ pub fn cpu_interruptCheck(cpu: *mut CPU_t, i8259: *mut I8259_t) {
 
 pub fn cpu_intcall(cpu: *mut CPU_t, intnum: u8) {
     unsafe {
-        if let Some(cb) = (*cpu).int_callback[intnum as usize] {
-            cb(cpu as *mut c_void, intnum);
+        if let Some(elem) = (*cpu).int_callback[intnum as usize].as_mut() {
+            let mut cb = elem.borrow_mut();
+            cb(cpu as *mut CPU_t, intnum);
             return;
         }
         push(cpu, makeflagsword(cpu));
@@ -1017,9 +1019,13 @@ pub fn op_grp3_16(cpu: *mut CPU_t) {
     }
 }
 
-pub fn cpu_registerIntCallback(cpu: *mut CPU_t, interrupt: u8, cb: *mut CpuRegIntCb) {
+pub fn cpu_registerIntCallback(
+    cpu: *mut CPU_t,
+    interrupt: u8,
+    cb: Rc<RefCell<dyn FnMut(*mut CPU_t, u8)>>,
+) {
     unsafe {
-        (*cpu).int_callback[interrupt as usize] = transmute(cb);
+        (*cpu).int_callback[interrupt as usize] = Some(cb);
     }
 }
 

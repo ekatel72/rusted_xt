@@ -9,6 +9,7 @@ use crate::chipset::{
 use crate::machine::machine_init_generic_xt;
 use crate::memory::MEMORY_RANGE;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::opl3_chip, pcspeaker::PCSPEAKER_t};
+use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::{CPU_t, KEYSTATE_t, VideoType};
 use core::mem::zeroed;
@@ -45,7 +46,7 @@ pub const VIDEO_CARD_VGA: u8 = 3;
 
 // const uint8_t mac[6] = { 0xac, 0xde, 0x48, 0x88, 0xbb, 0xab };
 
-#[derive(Clone)]
+// #[derive(Clone)]
 pub struct MACHINE_t {
     pub CPU: CPU_t,
     pub i8259: I8259_t,
@@ -66,6 +67,7 @@ pub struct MACHINE_t {
     pub videocard: Option<VideoType>,
     pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
     pub memory: Vec<Vec<u8>>,
+    pub bios_disk: BiosDisk,
 }
 impl MACHINE_t {
     pub fn new() -> MACHINE_t {
@@ -90,6 +92,7 @@ impl MACHINE_t {
                 videocard: None,
                 console: OnceLock::new(),
                 memory: Vec::new(),
+                bios_disk: BiosDisk::build(),
             }
         }
     }

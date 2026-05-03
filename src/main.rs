@@ -25,7 +25,6 @@ use crate::machine::machine_init;
 use crate::machine_defines::MACHINE_t;
 use crate::memory::memory_init;
 use crate::modules::audio::sdlaudio::{sdlaudio_init, sdlaudio_updateSampleTiming};
-use crate::modules::disk::biosdisk::{biosdisk, bootdrive};
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
@@ -101,14 +100,6 @@ fn main() {
         }
         if machine_init(&mut machine, &args.machine) < 0 {
             panic!("[ERROR] Machine initialization failure");
-        }
-
-        if bootdrive == 0xFF {
-            bootdrive = if biosdisk[2].inserted != 0 {
-                0x80
-            } else {
-                0x00
-            };
         }
 
         timing_addTimer(optimer as *mut c_void, null_mut(), 10.0, TIMING_ENABLED);

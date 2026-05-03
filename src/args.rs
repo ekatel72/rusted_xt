@@ -10,12 +10,11 @@ use crate::machine_defines::{
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
     MACHINE_t,
 };
-use crate::modules::disk::biosdisk::biosdisk_insert;
 use crate::modules::input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset};
 use crate::modules::video::vga::vga_lockFPS;
+use crate::showMIPS;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::VideoType;
-use crate::{bootdrive, showMIPS};
+use crate::types::{BootDrive, VideoType};
 use clap::{Parser, ValueEnum};
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -48,16 +47,6 @@ impl std::fmt::Display for MachineId {
         };
         write!(f, "{}", s)
     }
-}
-
-#[repr(u8)]
-#[derive(Debug, Clone, ValueEnum)]
-#[clap(rename_all = "lowercase")]
-enum BootDrive {
-    Fd0 = 0x00,
-    Fd1 = 0x01,
-    Hd0 = 0x80,
-    Hd1 = 0x81,
 }
 
 #[derive(Debug, Clone, ValueEnum)]
@@ -198,39 +187,48 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
         machine.speed = args.speed;
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
-            let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 0, ptr as *const i8);
+            let fname = dsk_path.to_str().unwrap();
+            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 0, fname) {
+                panic!("Read {} failed", fname);
+            }
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.fd1 {
-            let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 1, ptr as *const i8);
+            let fname = dsk_path.to_str().unwrap();
+            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 1, fname) {
+                panic!("Read {} failed", fname);
+            }
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd0 {
-            let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 2, ptr as *const i8);
+            let fname = dsk_path.to_str().unwrap();
+            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 2, fname) {
+                panic!("Read {} failed", fname);
+            }
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd1 {
-            let ptr = dsk_path.to_str().unwrap().as_ptr();
-            biosdisk_insert(&mut machine.CPU, 3, ptr as *const i8);
+            let fname = dsk_path.to_str().unwrap();
+            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 3, fname) {
+                panic!("Read {} failed", fname);
+            }
             dsk_inserted = true;
         }
         if !dsk_inserted {
             panic!("Please insert the bootable disk.");
         }
-        bootdrive = if args.boot.is_none() {
+        let bootdrive = if args.boot.is_none() {
             if !args.hd0.is_none() {
-                BootDrive::Hd0 as u8
+                BootDrive::Hd0
             } else if !args.fd0.is_none() {
-                BootDrive::Fd0 as u8
+                BootDrive::Fd0
             } else {
                 panic!("Please select the bootable disk.");
             }
         } else {
-            args.boot.clone().unwrap() as u8
+            args.boot.clone().unwrap()
         };
+        machine.bios_disk.set_boot(bootdrive);
 
         machine.videocard = args.video;
         if let Some(v) = args.fpslock {

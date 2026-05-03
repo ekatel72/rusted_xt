@@ -11,7 +11,6 @@ use crate::chipset::{
 use crate::cpu::instruction_set::cpu_reset;
 use crate::machine_defines::*;
 use crate::memory::memory_mapRegister;
-use crate::modules::disk::biosdisk::biosdisk_init;
 use crate::modules::{
     audio::blaster::{BLASTER_t, blaster_init},
     audio::nukedopl::{OPL3_init, opl3_chip},
@@ -117,7 +116,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> i32 {
         }
 
         cpu_reset(CPU);
-        biosdisk_init(CPU);
+        (*machine).bios_disk.init(CPU);
 
         match &(*machine).videocard.unwrap() {
             VideoType::CGA => {
