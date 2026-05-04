@@ -232,7 +232,7 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
     }
 }
 
-pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
+pub fn vga_init(console: Arc<Mutex<SdlConsole>>) {
     unsafe {
         if let Err(_) = sdl_console.set(console.clone()) {
             panic!("OnceLock.set() failed.");
@@ -301,12 +301,12 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) -> bool {
             if buf.len() == 32768 {
                 VBIOS = buf;
                 memory_mapRegister(0xC0000, 32768, VBIOS.as_mut_ptr(), null_mut());
-                return true;
+                return;
             }
-            println!("VBIOS size mismatched: {}", buf.len());
+            panic!("VBIOS size mismatched: {}", buf.len());
         }
+        panic!("Reading VBIOS failed")
     }
-    false
 }
 
 pub fn vga_updateScanlineTiming() {

@@ -84,7 +84,7 @@ pub fn memory_mapCallbackRegister(
     }
 }
 
-pub fn memory_init() -> i32 {
+pub fn memory_init() {
     unsafe {
         for i in 0..MEMORY_RANGE {
             memory_mapRead[i] = null_mut();
@@ -93,6 +93,5 @@ pub fn memory_init() -> i32 {
         }
         memory_mapReadCallback = None;
         memory_mapWriteCallback = None;
-        0
     }
 }

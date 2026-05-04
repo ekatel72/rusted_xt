@@ -14,6 +14,7 @@ use crate::modules::video::vga::vga_lockFPS;
 use crate::showMIPS;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::BootDrive;
+use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -140,36 +141,28 @@ fn init_uart(
     }
 }
 
-pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
+pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) -> Result<()> {
     unsafe {
         machine.speed = args.speed;
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let fname = dsk_path.to_str().unwrap();
-            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 0, fname) {
-                panic!("Read {} failed", fname);
-            }
+            machine.bios_disk.insert(&mut machine.CPU, 0, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.fd1 {
             let fname = dsk_path.to_str().unwrap();
-            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 1, fname) {
-                panic!("Read {} failed", fname);
-            }
+            machine.bios_disk.insert(&mut machine.CPU, 1, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd0 {
             let fname = dsk_path.to_str().unwrap();
-            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 2, fname) {
-                panic!("Read {} failed", fname);
-            }
+            machine.bios_disk.insert(&mut machine.CPU, 2, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd1 {
             let fname = dsk_path.to_str().unwrap();
-            if let Err(_) = machine.bios_disk.insert(&mut machine.CPU, 3, fname) {
-                panic!("Read {} failed", fname);
-            }
+            machine.bios_disk.insert(&mut machine.CPU, 3, fname)?;
             dsk_inserted = true;
         }
         if !dsk_inserted {
@@ -219,5 +212,6 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) {
                 }
             }
         }
+        Ok(())
     }
 }

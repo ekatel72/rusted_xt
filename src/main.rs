@@ -33,7 +33,7 @@ use crate::ports::ports_init;
 use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
 use crate::timing::{timing_loop, timing_timerEnable};
 use crate::types::{STR_TITLE, STR_VERSION};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Parser;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -91,15 +91,13 @@ fn main() -> Result<()> {
 
         machine.pcap_if = -1;
         let args = crate::args::Args::parse();
-        apply_args(&args, &mut machine);
+        apply_args(&args, &mut machine)?;
 
         if let Err(_) = machine.console.set(SdlConsole::build(title)) {
-            panic!("SdlCosole::build failed");
+            bail!("OnceLock::set() failed");
         }
-        if sdlaudio_init(&mut machine) != 0 {
-            panic!("[WARNING] SDL audio initialization failure");
-        }
-        machine_init(&mut machine)?;
+        sdlaudio_init(&mut machine);
+        machine_init(&mut machine);
 
         timing_addTimer(optimer as *mut c_void, null_mut(), 10.0, TIMING_ENABLED);
         cpuLimitTimer = timing_addTimer(

@@ -7,9 +7,10 @@ use crate::memory::{cpu_read, cpu_write};
 use crate::types::{
     BootDrive, CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges,
 };
+use anyhow::{Result, bail};
 use std::cell::RefCell;
 use std::fs;
-use std::io::{Cursor, Error, Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
 pub const NUM_DISKS: usize = 4;
@@ -74,12 +75,7 @@ impl BiosDisk {
         cpu_registerIntCallback(cpu, 0x19, cb19);
     }
 
-    pub fn insert(
-        &mut self,
-        cpu: *mut CPU_t,
-        drivenum: usize,
-        filename: &str,
-    ) -> Result<(), Error> {
+    pub fn insert(&mut self, cpu: *mut CPU_t, drivenum: usize, filename: &str) -> Result<()> {
         self.__bios_disk
             .borrow_mut()
             .insert(cpu, drivenum, filename)
@@ -91,17 +87,12 @@ impl BiosDisk {
 }
 
 impl __BiosDisk {
-    pub fn insert(
-        &mut self,
-        cpu: *mut CPU_t,
-        drivenum: usize,
-        filename: &str,
-    ) -> Result<(), Error> {
+    pub fn insert(&mut self, cpu: *mut CPU_t, drivenum: usize, filename: &str) -> Result<()> {
         let disk = self.disks.get_mut(drivenum).unwrap();
         let res = fs::read(filename);
         if res.is_err() {
             disk.inserted = false;
-            return Err(res.err().unwrap());
+            bail!("fs::read() failed file:{}", filename);
         }
         let bs = res.unwrap();
         disk.inserted = true;

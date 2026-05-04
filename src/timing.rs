@@ -37,10 +37,9 @@ pub fn timing_getCur() -> u64 {
     dur.as_secs() * 1000000 + dur.subsec_micros() as u64
 }
 
-pub fn timing_init() -> i32 {
+pub fn timing_init() {
     unsafe {
         timing_freq = 1000000;
-        0
     }
 }
 

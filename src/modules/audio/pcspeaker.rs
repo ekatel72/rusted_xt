@@ -64,9 +64,7 @@ pub fn pcspeaker_selectGate(spk: *mut PCSPEAKER_t, value: u8) {
 }
 
 pub fn pcspeaker_getSample(spk: *mut PCSPEAKER_t) -> i16 {
-    unsafe {
-        return (*spk).pcspeaker_amplitude;
-    }
+    unsafe { (*spk).pcspeaker_amplitude }
 }
 
 pub fn pcspeaker_init(spk: *mut PCSPEAKER_t) {

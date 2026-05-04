@@ -20,15 +20,14 @@ use crate::modules::{
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{CPU_t, KEYSTATE_t};
-use anyhow::{Result, anyhow};
 use core::ffi::c_void;
 use core::ptr::null_mut;
 use std::fs;
 
-pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> Result<()> {
+pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
     unsafe {
         if machine.is_null() {
-            return Err(anyhow!("*macheine is null"));
+            panic!("*macheine is null");
         }
         let i8259 = (&mut (*machine).i8259) as *mut I8259_t;
         let i8253 = (&mut (*machine).i8253) as *mut I8253_t;
@@ -114,14 +113,11 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) -> Result<()> {
         cpu_reset(CPU);
         (*machine).bios_disk.init(CPU);
 
-        if !vga_init((*machine).console.get_mut().unwrap().clone()) {
-            return Err(anyhow!("vga_init() failed"));
-        };
-        Ok(())
+        vga_init((*machine).console.get_mut().unwrap().clone());
     }
 }
 
-pub fn machine_init(machine: *mut MACHINE_t) -> Result<()> {
+pub fn machine_init(machine: *mut MACHINE_t) {
     unsafe {
         //description: "Generic XT clone with VGA, speed unlimited",
         let def = MACHINEDEF_t {
@@ -162,15 +158,11 @@ pub fn machine_init(machine: *mut MACHINE_t) -> Result<()> {
             } else if mem.memtype == MACHINE_MEM_ROM {
                 if let Ok(buf) = fs::read(mem.filename) {
                     if buf.len() != mem.size as usize {
-                        return Err(anyhow!(
-                            "Mismatch! readed size:{} memsize: {}",
-                            buf.len(),
-                            mem.size
-                        ));
+                        panic!("Mismatch! readed size:{} memsize: {}", buf.len(), mem.size);
                     }
                     temp = buf;
                 } else if mem.required == MACHINE_ROM_REQUIRED {
-                    return Err(anyhow!("Reading ROM failed"));
+                    panic!("Reading ROM failed");
                 }
                 memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
             }
@@ -184,8 +176,6 @@ pub fn machine_init(machine: *mut MACHINE_t) -> Result<()> {
         } else if (*machine).speed < 0.0 {
             (*machine).speed = -1.0;
         }
-        machine_init_generic_xt(machine)?;
-
-        Ok(())
+        machine_init_generic_xt(machine);
     }
 }

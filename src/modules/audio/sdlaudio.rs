@@ -139,13 +139,13 @@ pub fn sdlaudio_fill(_: *mut c_void, stream: *mut u8, len: i32) {
     sdlaudio_moveBuffer(stream, len as usize);
 }
 
-pub fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
+pub fn sdlaudio_init(machine: *mut MACHINE_t) {
     unsafe {
         if machine.is_null() {
-            return -1;
+            panic!("*machine is null");
         }
         if SDL_Init(SDL_INIT_AUDIO) != 0 {
-            return -1;
+            panic!("SDL_Init() failed");
         }
 
         sdlaudio_mutex = SDL_CreateMutex();
@@ -165,7 +165,7 @@ pub fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
         };
 
         if SDL_OpenAudio(&mut wanted, null_mut()) < 0 {
-            return -1;
+            panic!("SDL_OpenAudio() failed");
         }
 
         sdlaudio_useMachine = machine;
@@ -182,8 +182,6 @@ pub fn sdlaudio_init(machine: *mut MACHINE_t) -> i32 {
         SDL_PauseAudio(1);
         SDL_CondSignal(sdlaudio_canFill);
         SDL_CondSignal(sdlaudio_canBuffer);
-
-        return 0;
     }
 }
 

@@ -612,7 +612,7 @@ fn OPL3_EnvelopeCalcExp(level: u32) -> i16 {
         let shift = ((min(level, 0x1fff)) >> 8) as u8;
         let idx = (level & 0xff) as usize;
         let l_trimed = (exprom[idx] << 1) as u32;
-        return (l_trimed >> shift) as i16;
+        (l_trimed >> shift) as i16
     }
 }
 
@@ -626,7 +626,7 @@ fn OPL3_EnvelopeCalcSin0(phase: Bit16u, envelope: Bit16u) -> Bit16s {
             logsinrom[(phase & 0xff) as usize]
         };
         let ret = OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-        return (ret as Bit16u ^ neg) as Bit16s;
+        (ret as Bit16u ^ neg) as Bit16s
     }
 }
 
@@ -640,7 +640,7 @@ fn OPL3_EnvelopeCalcSin1(phase: Bit16u, envelope: Bit16u) -> Bit16s {
         } else {
             logsinrom[(phase & 0xff) as usize]
         };
-        return OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 }
 
@@ -652,7 +652,7 @@ fn OPL3_EnvelopeCalcSin2(phase: Bit16u, envelope: Bit16u) -> Bit16s {
         } else {
             logsinrom[(phase & 0xff) as usize]
         };
-        return OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 }
 
@@ -664,7 +664,7 @@ fn OPL3_EnvelopeCalcSin3(phase: Bit16u, envelope: Bit16u) -> Bit16s {
         } else {
             logsinrom[(phase & 0xff) as usize]
         };
-        return OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 }
 
@@ -680,7 +680,7 @@ fn OPL3_EnvelopeCalcSin4(phase: Bit16u, envelope: Bit16u) -> Bit16s {
             logsinrom[((phase << 1) & 0xff) as usize]
         };
         let ret = OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-        return (ret as Bit16u ^ neg) as Bit16s;
+        (ret as Bit16u ^ neg) as Bit16s
     }
 }
 
@@ -694,7 +694,7 @@ fn OPL3_EnvelopeCalcSin5(phase: Bit16u, envelope: Bit16u) -> Bit16s {
         } else {
             logsinrom[((phase << 1) & 0xff) as usize]
         };
-        return OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 }
 
@@ -703,7 +703,7 @@ fn OPL3_EnvelopeCalcSin6(phase: Bit16u, envelope: Bit16u) -> Bit16s {
         let phase = phase & 0x3ff;
         let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
         let ret = OPL3_EnvelopeCalcExp((envelope << 3) as Bit32u);
-        return (ret as Bit16u ^ neg) as Bit16s;
+        (ret as Bit16u ^ neg) as Bit16s
     }
 }
 
@@ -719,7 +719,7 @@ fn OPL3_EnvelopeCalcSin7(phase: Bit16u, envelope: Bit16u) -> Bit16s {
 
         let out = phase << 3;
         let ret = OPL3_EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-        return (ret as Bit16u ^ neg) as Bit16s;
+        (ret as Bit16u ^ neg) as Bit16s
     }
 }
 
@@ -844,23 +844,22 @@ fn OPL3_EnvelopeCalc(slot: *mut opl3_slot) {
 
 fn OPL3_read(chip: *mut opl3_chip, portnum: u32) -> u8 {
     unsafe {
-        if (portnum & 1) == 0 {
-            //status port
-            let mut ret;
-            ret = if ((*chip).data4 & 0x01) != 0 {
-                0x40
-            } else {
-                0x00
-            };
-            ret |= if ((*chip).data4 & 0x02) != 0 {
-                0x20
-            } else {
-                0x00
-            };
-            ret |= if ret != 0 { 0x80 } else { 0x00 };
-            return ret;
+        if (portnum & 1) != 0 {
+            return 0xFF;
         }
-        return 0xFF;
+        //status port
+        let mut ret;
+        ret = if ((*chip).data4 & 0x01) != 0 {
+            0x40
+        } else {
+            0x00
+        };
+        ret |= if ((*chip).data4 & 0x02) != 0 {
+            0x20
+        } else {
+            0x00
+        };
+        ret | if ret != 0 { 0x80 } else { 0x00 }
     }
 }
 
@@ -1269,7 +1268,7 @@ pub fn OPL3_getSample(chip: *mut opl3_chip) -> i16 {
     unsafe {
         let mut ret: [i16; 2] = [0, 0];
         OPL3_Generate(chip, &mut ret as *mut i16, 2);
-        return ret[0];
+        ret[0]
     }
 }
 
