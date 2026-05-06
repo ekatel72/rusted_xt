@@ -172,12 +172,7 @@ pub fn sdlaudio_init(machine: *mut MACHINE_t) {
 
         sdlaudio_rateFast = SAMPLE_RATE * 1.01;
 
-        sdlaudio_timer = timing_addTimer(
-            sdlaudio_generateSample(),
-            null_mut(),
-            SAMPLE_RATE,
-            TIMING_ENABLED,
-        );
+        sdlaudio_timer = timing_addTimer(sdlaudio_generateSample(), SAMPLE_RATE, TIMING_ENABLED);
 
         SDL_PauseAudio(1);
         SDL_CondSignal(sdlaudio_canFill);
@@ -185,8 +180,8 @@ pub fn sdlaudio_init(machine: *mut MACHINE_t) {
     }
 }
 
-pub fn sdlaudio_generateSample() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+pub fn sdlaudio_generateSample() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         let mut val: i16 = pcspeaker_getSample(&mut (*sdlaudio_useMachine).pcspeaker) / 3;
         if (*sdlaudio_useMachine).mixOPL != 0 {
             let mut OPLsample: [i16; 2usize] = [0, 0];

@@ -69,8 +69,8 @@ pub fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i32) {
     }
 }
 
-pub fn mouse_rxpoll() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+pub fn mouse_rxpoll() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         if mouse_uart == null_mut() {
             return;
         };

@@ -149,9 +149,8 @@ pub fn i8253_timerCallback0(i8259: *mut I8259_t) {
     i8259_doirq(i8259, 0);
 }
 
-pub fn i8253_tickCallback() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|ptr| unsafe {
-        let i8253cb = ptr as *mut I8253CB_t;
+pub fn i8253_tickCallback(i8253cb: *mut I8253CB_t) -> Box<dyn FnMut()> {
+    Box::new(move || unsafe {
         let i8253: *mut I8253_t = (*i8253cb).i8253 as *mut I8253_t;
         let i8259: *mut I8259_t = (*i8253cb).i8259;
 
@@ -220,8 +219,8 @@ pub fn i8253_init(i8253: *mut I8253_t, i8259: *mut I8259_t, pcspeaker: *mut PCSP
         (*i8253).cbdata.i8259 = i8259;
         (*i8253).cbdata.pcspeaker = pcspeaker;
 
-        let pit_ptr = (&mut (*i8253).cbdata as *mut I8253CB_t) as *mut c_void;
-        timing_addTimer(i8253_tickCallback(), pit_ptr, 48000.0, TIMING_ENABLED); //79545.47
+        let pit_ptr = &mut (*i8253).cbdata as *mut I8253CB_t;
+        timing_addTimer(i8253_tickCallback(pit_ptr), 48000.0, TIMING_ENABLED); //79545.47
 
         ports_cbRegister(
             0x40,

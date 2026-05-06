@@ -80,7 +80,6 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             mouse_init(uart0);
             timing_addTimer(
                 mouse_rxpoll(),
-                null_mut(),
                 ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
             );
@@ -103,7 +102,6 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             mouse_init(uart1);
             timing_addTimer(
                 mouse_rxpoll(),
-                null_mut(),
                 ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
             );

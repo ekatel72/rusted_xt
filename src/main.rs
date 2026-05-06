@@ -35,8 +35,6 @@ use crate::timing::{timing_loop, timing_timerEnable};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::{Result, bail};
 use clap::Parser;
-use std::ffi::c_void;
-use std::ptr::null_mut;
 
 pub static mut ops: u64 = 0;
 pub static mut instructionsperloop: u32 = 100;
@@ -45,8 +43,8 @@ pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
 pub static mut running: bool = true;
 
-fn optimer() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+fn optimer() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         ops /= 10000;
         if showMIPS {
             println!("{}.{} MIPS          \n", ops / 10, ops % 10);
@@ -55,8 +53,8 @@ fn optimer() -> Box<dyn FnMut(*mut c_void)> {
     })
 }
 
-fn cputimer() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+fn cputimer() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         goCPU = true;
     })
 }
@@ -100,8 +98,8 @@ fn main() -> Result<()> {
         sdlaudio_init(&mut machine);
         machine_init(&mut machine);
 
-        timing_addTimer(optimer(), null_mut(), 10.0, TIMING_ENABLED);
-        cpuLimitTimer = timing_addTimer(cputimer(), null_mut(), 10000.0, TIMING_DISABLED);
+        timing_addTimer(optimer(), 10.0, TIMING_ENABLED);
+        cpuLimitTimer = timing_addTimer(cputimer(), 10000.0, TIMING_DISABLED);
         let limitCPU: bool = set_speed(&mut machine);
         let mut curloop: u32 = 0;
         let con = machine.console.get_mut().unwrap();

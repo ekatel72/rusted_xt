@@ -223,10 +223,9 @@ fn blaster_getreadbuf(blaster: *mut BLASTER_t) -> u8 {
     }
 }
 
-fn blaster_generateSample() -> Box<dyn FnMut(*mut c_void)> {
+fn blaster_generateSample(blaster: *mut BLASTER_t) -> Box<dyn FnMut()> {
     //for DMA mode
-    Box::new(|ptr| unsafe {
-        let blaster = ptr as *mut BLASTER_t;
+    Box::new(move || unsafe {
         if (*blaster).silencedsp == 0 {
             if (*blaster).dorecord == 0 {
                 (*blaster).sample = i8237::i8237_read((*blaster).i8237, (*blaster).dmachan) as i16;
@@ -312,11 +311,7 @@ pub fn blaster_init(
             blaster as *mut c_void,
         );
 
-        (*blaster).timer = timing_addTimer(
-            blaster_generateSample(),
-            blaster as *mut c_void,
-            22050.0,
-            TIMING_DISABLED,
-        );
+        (*blaster).timer =
+            timing_addTimer(blaster_generateSample(blaster), 22050.0, TIMING_DISABLED);
     }
 }

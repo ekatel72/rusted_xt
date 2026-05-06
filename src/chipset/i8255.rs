@@ -67,9 +67,8 @@ pub fn i8255_writeport(i8255: *mut c_void, portnum: u16, value: u8) {
     }
 }
 
-pub fn i8255_refreshToggle() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|ptr| unsafe {
-        let i8255 = ptr as *mut I8255_t;
+pub fn i8255_refreshToggle(i8255: *mut I8255_t) -> Box<dyn FnMut()> {
+    Box::new(move || unsafe {
         //simulate DRAM refresh toggle, many BIOSes require this...
         (*i8255).portB ^= 0x10;
     })
@@ -90,11 +89,6 @@ pub fn i8255_init(i8255: *mut I8255_t, keystate: *mut KEYSTATE_t, pcspeaker: *mu
             null_mut(),
             i8255 as *mut c_void,
         );
-        timing_addTimer(
-            i8255_refreshToggle(),
-            i8255 as *mut c_void,
-            66667.0,
-            TIMING_ENABLED,
-        );
+        timing_addTimer(i8255_refreshToggle(i8255), 66667.0, TIMING_ENABLED);
     }
 }

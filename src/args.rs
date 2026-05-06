@@ -127,12 +127,7 @@ fn init_uart(
                 null_mut(),
             );
             mouse_init(uart);
-            timing_addTimer(
-                mouse_rxpoll(),
-                null_mut(),
-                baudrate as f64 / 9.0,
-                TIMING_ENABLED,
-            );
+            timing_addTimer(mouse_rxpoll(), baudrate as f64 / 9.0, TIMING_ENABLED);
         }
         UartType::None => {
             uart_init(uart, i8259, base, irq, None, null_mut(), None, null_mut());

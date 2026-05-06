@@ -177,8 +177,7 @@ impl SdlConsole {
                 panic!("SDL_CreateTexture failed");
             }
 
-            sdlconsole_keyTimer =
-                timing_addTimer(sdlconsole_keyRepeat(), null_mut(), 2.0, TIMING_DISABLED);
+            sdlconsole_keyTimer = timing_addTimer(sdlconsole_keyRepeat(), 2.0, TIMING_DISABLED);
 
             Arc::new(Mutex::new(SdlConsole {
                 title,
@@ -416,8 +415,8 @@ impl SdlConsole {
     }
 }
 
-fn sdlconsole_keyRepeat() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+fn sdlconsole_keyRepeat() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         sdlconsole_doRepeat = true;
         timing_updateIntervalFreq(sdlconsole_keyTimer, 15.0);
     })

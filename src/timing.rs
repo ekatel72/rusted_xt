@@ -2,7 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use core::ffi::c_void;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TIMING_ENABLED: bool = true;
@@ -12,8 +11,7 @@ pub struct TIMER {
     pub interval: u64,
     pub previous: u64,
     pub enabled: bool,
-    pub callback: Box<dyn FnMut(*mut c_void)>,
-    pub data: *mut c_void,
+    pub callback: Box<dyn FnMut()>,
 }
 
 pub static mut timing_cur: u64 = 0;
@@ -45,7 +43,7 @@ pub fn timing_loop() {
         for tmr in timers.iter_mut() {
             if timing_cur >= (tmr.previous + tmr.interval) {
                 if tmr.enabled != TIMING_DISABLED {
-                    tmr.callback.as_mut()(tmr.data);
+                    tmr.callback.as_mut()();
                     tmr.previous += tmr.interval;
                     if timing_cur > tmr.previous
                         && timing_cur.wrapping_sub(tmr.previous) >= (tmr.interval * 100)
@@ -58,19 +56,9 @@ pub fn timing_loop() {
     }
 }
 
-pub fn timing_addTimer(
-    callback: Box<dyn FnMut(*mut c_void)>,
-    data: *mut c_void,
-    frequency: f64,
-    enabled: bool,
-) -> u32 {
+pub fn timing_addTimer(callback: Box<dyn FnMut()>, frequency: f64, enabled: bool) -> u32 {
     unsafe {
-        timing_addTimerUsingInterval(
-            callback,
-            data,
-            (timing_freq as f64 / frequency) as u64,
-            enabled,
-        )
+        timing_addTimerUsingInterval(callback, (timing_freq as f64 / frequency) as u64, enabled)
     }
 }
 
@@ -107,12 +95,7 @@ pub fn timing_timerDisable(tnum: u32) {
     }
 }
 
-fn timing_addTimerUsingInterval(
-    callback: Box<dyn FnMut(*mut c_void)>,
-    data: *mut c_void,
-    interval: u64,
-    enabled: bool,
-) -> u32 {
+fn timing_addTimerUsingInterval(callback: Box<dyn FnMut()>, interval: u64, enabled: bool) -> u32 {
     unsafe {
         timing_cur = timing_getCur();
         let last = TIMER {
@@ -120,7 +103,6 @@ fn timing_addTimerUsingInterval(
             previous: timing_cur,
             enabled,
             callback,
-            data,
         };
         timers.push(last);
         timers.len() as u32 - 1

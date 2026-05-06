@@ -1,6 +1,5 @@
 #![allow(non_snake_case)]
 
-use core::ffi::c_void;
 use std::ptr::write_bytes;
 
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
@@ -17,9 +16,8 @@ pub struct PCSPEAKER_t {
     pub pcspeaker_amplitude: i16,
 }
 
-pub fn pcspeaker_callback() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|ptr| unsafe {
-        let spk = ptr as *mut PCSPEAKER_t;
+pub fn pcspeaker_callback(spk: *mut PCSPEAKER_t) -> Box<dyn FnMut()> {
+    Box::new(move || unsafe {
         if (*spk).pcspeaker_gateSelect == PC_SPEAKER_USE_TIMER2 {
             if (*spk).pcspeaker_gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
                 && (*spk).pcspeaker_gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
@@ -72,11 +70,6 @@ pub fn pcspeaker_init(spk: *mut PCSPEAKER_t) {
     unsafe {
         write_bytes(spk, 0, 1);
         (*spk).pcspeaker_gateSelect = PC_SPEAKER_GATE_DIRECT;
-        timing_addTimer(
-            pcspeaker_callback(),
-            spk as *mut c_void,
-            SAMPLE_RATE,
-            TIMING_ENABLED,
-        );
+        timing_addTimer(pcspeaker_callback(spk), SAMPLE_RATE, TIMING_ENABLED);
     }
 }

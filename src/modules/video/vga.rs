@@ -252,17 +252,10 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) {
         if vga_lockFPS >= 1.0 {
             vga_targetFPS = vga_lockFPS;
         }
-        timing_addTimer(vga_blinkCallback(), null_mut(), 3.75, TIMING_ENABLED);
-        vga_drawTimer = timing_addTimer(
-            vga_drawCallback(),
-            null_mut(),
-            vga_targetFPS,
-            TIMING_ENABLED,
-        );
-        vga_hblankTimer =
-            timing_addTimer(vga_hblankCallback(), null_mut(), 10000.0, TIMING_ENABLED); //nonsense frequency values to begin with is fine
-        vga_hblankEndTimer =
-            timing_addTimer(vga_hblankEndCallback(), null_mut(), 100.0, TIMING_ENABLED); //same here
+        timing_addTimer(vga_blinkCallback(), 3.75, TIMING_ENABLED);
+        vga_drawTimer = timing_addTimer(vga_drawCallback(), vga_targetFPS, TIMING_ENABLED);
+        vga_hblankTimer = timing_addTimer(vga_hblankCallback(), 10000.0, TIMING_ENABLED); //nonsense frequency values to begin with is fine
+        vga_hblankEndTimer = timing_addTimer(vga_hblankEndCallback(), 100.0, TIMING_ENABLED); //same here
         vga_curScanline = 0;
 
         thread::spawn(renderer());
@@ -771,14 +764,14 @@ pub fn vga_readport(_: *mut c_void, port: u16) -> u8 {
     }
 }
 
-pub fn vga_blinkCallback() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+pub fn vga_blinkCallback() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         vga_cursor_blink_state ^= 1;
     })
 }
 
-pub fn vga_hblankCallback() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+pub fn vga_hblankCallback() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         timing_timerEnable(vga_hblankEndTimer);
         vga_status1 |= 0x01;
         vga_curScanline = vga_curScanline.wrapping_add(1);
@@ -791,15 +784,15 @@ pub fn vga_hblankCallback() -> Box<dyn FnMut(*mut c_void)> {
     })
 }
 
-pub fn vga_hblankEndCallback() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+pub fn vga_hblankEndCallback() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         timing_timerDisable(vga_hblankEndTimer);
         vga_status1 &= 0xFE;
     })
 }
 
-pub fn vga_drawCallback() -> Box<dyn FnMut(*mut c_void)> {
-    Box::new(|_| unsafe {
+pub fn vga_drawCallback() -> Box<dyn FnMut()> {
+    Box::new(|| unsafe {
         vga_doRender = true;
         vga_doBlit = true;
     })
