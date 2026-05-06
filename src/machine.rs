@@ -20,7 +20,6 @@ use crate::modules::{
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{CPU_t, KEYSTATE_t};
-use core::ffi::c_void;
 use core::ptr::null_mut;
 use std::fs;
 
@@ -80,7 +79,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             );
             mouse_init(uart0);
             timing_addTimer(
-                mouse_rxpoll as *mut c_void,
+                mouse_rxpoll(),
                 null_mut(),
                 ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
@@ -103,7 +102,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             );
             mouse_init(uart1);
             timing_addTimer(
-                mouse_rxpoll as *mut c_void,
+                mouse_rxpoll(),
                 null_mut(),
                 ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,

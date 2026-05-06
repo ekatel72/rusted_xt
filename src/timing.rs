@@ -3,22 +3,18 @@
 #![allow(non_upper_case_globals)]
 
 use core::ffi::c_void;
-use core::mem::transmute;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const TIMING_ENABLED: u8 = 1;
-pub const TIMING_DISABLED: u8 = 0;
+pub const TIMING_ENABLED: bool = true;
+pub const TIMING_DISABLED: bool = false;
 
-pub type TimerCb = fn(arg1: *mut c_void);
-#[derive(Debug, Copy, Clone)]
-pub struct TIMER_s {
+pub struct TIMER {
     pub interval: u64,
     pub previous: u64,
-    pub enabled: u8,
-    pub callback: *mut TimerCb,
+    pub enabled: bool,
+    pub callback: Box<dyn FnMut(*mut c_void)>,
     pub data: *mut c_void,
 }
-pub type TIMER = TIMER_s;
 
 pub static mut timing_cur: u64 = 0;
 pub static mut timing_freq: u64 = 0;
@@ -49,10 +45,7 @@ pub fn timing_loop() {
         for tmr in timers.iter_mut() {
             if timing_cur >= (tmr.previous + tmr.interval) {
                 if tmr.enabled != TIMING_DISABLED {
-                    if !tmr.callback.is_null() {
-                        let func: TimerCb = transmute(tmr.callback);
-                        func(tmr.data);
-                    }
+                    tmr.callback.as_mut()(tmr.data);
                     tmr.previous += tmr.interval;
                     if timing_cur > tmr.previous
                         && timing_cur.wrapping_sub(tmr.previous) >= (tmr.interval * 100)
@@ -66,10 +59,10 @@ pub fn timing_loop() {
 }
 
 pub fn timing_addTimer(
-    callback: *mut c_void,
+    callback: Box<dyn FnMut(*mut c_void)>,
     data: *mut c_void,
     frequency: f64,
-    enabled: u8,
+    enabled: bool,
 ) -> u32 {
     unsafe {
         timing_addTimerUsingInterval(
@@ -115,18 +108,18 @@ pub fn timing_timerDisable(tnum: u32) {
 }
 
 fn timing_addTimerUsingInterval(
-    callback: *mut c_void,
+    callback: Box<dyn FnMut(*mut c_void)>,
     data: *mut c_void,
     interval: u64,
-    enabled: u8,
+    enabled: bool,
 ) -> u32 {
     unsafe {
         timing_cur = timing_getCur();
-        let last = TIMER_s {
+        let last = TIMER {
             interval: interval,
             previous: timing_cur,
             enabled,
-            callback: callback as *mut TimerCb,
+            callback,
             data,
         };
         timers.push(last);

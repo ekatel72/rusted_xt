@@ -69,8 +69,8 @@ pub fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i32) {
     }
 }
 
-pub fn mouse_rxpoll(_: *mut c_void) {
-    unsafe {
+pub fn mouse_rxpoll() -> Box<dyn FnMut(*mut c_void)> {
+    Box::new(|_| unsafe {
         if mouse_uart == null_mut() {
             return;
         };
@@ -86,7 +86,7 @@ pub fn mouse_rxpoll(_: *mut c_void) {
         let src = (mouse_buf.as_ptr() as *mut c_void).add(1);
         ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
         mouse_bufpos -= 1;
-    }
+    })
 }
 
 pub fn mouse_init(uart: *mut uart::UART_t) {

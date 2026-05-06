@@ -6,6 +6,7 @@ use crate::types::{CPU_t, ReadB, ReadW, WriteB, WriteW};
 use core::ffi::c_void;
 use core::mem::transmute;
 use core::ptr::null_mut;
+use std::cmp::min;
 
 const PORTS_COUNT: usize = 4096;
 
@@ -69,15 +70,14 @@ pub fn ports_cbRegister(
 ) {
     unsafe {
         let start = start as usize;
-        for i in 0..(count as usize) {
-            if (start + i) >= PORTS_COUNT {
-                break;
-            }
-            ports_cbReadB[start + i] = transmute(readb);
-            ports_cbReadW[start + i] = transmute(readw);
-            ports_cbWriteB[start + i] = transmute(writeb);
-            ports_cbWriteW[start + i] = transmute(writew);
-            ports_udata[start + i] = udata;
+        let count = count as usize;
+        let end = min(start + count, PORTS_COUNT);
+        for i in start..end {
+            ports_cbReadB[i] = transmute(readb);
+            ports_cbReadW[i] = transmute(readw);
+            ports_cbWriteB[i] = transmute(writeb);
+            ports_cbWriteW[i] = transmute(writew);
+            ports_udata[i] = udata;
         }
     }
 }

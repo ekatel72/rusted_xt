@@ -45,19 +45,20 @@ pub static mut showMIPS: bool = false;
 pub static mut goCPU: bool = true;
 pub static mut running: bool = true;
 
-fn optimer(_: *mut c_void) {
-    unsafe {
+fn optimer() -> Box<dyn FnMut(*mut c_void)> {
+    Box::new(|_| unsafe {
         ops /= 10000;
         if showMIPS {
             println!("{}.{} MIPS          \n", ops / 10, ops % 10);
         }
         ops = 0;
-    }
+    })
 }
-fn cputimer(_: *mut c_void) {
-    unsafe {
+
+fn cputimer() -> Box<dyn FnMut(*mut c_void)> {
+    Box::new(|_| unsafe {
         goCPU = true;
-    }
+    })
 }
 
 fn set_speed(mach: *mut MACHINE_t) -> bool {
@@ -99,13 +100,8 @@ fn main() -> Result<()> {
         sdlaudio_init(&mut machine);
         machine_init(&mut machine);
 
-        timing_addTimer(optimer as *mut c_void, null_mut(), 10.0, TIMING_ENABLED);
-        cpuLimitTimer = timing_addTimer(
-            cputimer as *mut c_void,
-            null_mut(),
-            10000.0,
-            TIMING_DISABLED,
-        );
+        timing_addTimer(optimer(), null_mut(), 10.0, TIMING_ENABLED);
+        cpuLimitTimer = timing_addTimer(cputimer(), null_mut(), 10000.0, TIMING_DISABLED);
         let limitCPU: bool = set_speed(&mut machine);
         let mut curloop: u32 = 0;
         let con = machine.console.get_mut().unwrap();

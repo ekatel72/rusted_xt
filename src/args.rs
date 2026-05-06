@@ -16,7 +16,6 @@ use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::BootDrive;
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
-use core::ffi::c_void;
 use core::ptr::null_mut;
 use std::path::PathBuf;
 
@@ -129,7 +128,7 @@ fn init_uart(
             );
             mouse_init(uart);
             timing_addTimer(
-                mouse_rxpoll as *mut c_void,
+                mouse_rxpoll(),
                 null_mut(),
                 baudrate as f64 / 9.0,
                 TIMING_ENABLED,
