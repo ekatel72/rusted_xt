@@ -2,8 +2,8 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use core::ffi::c_void;
-use std::ptr::{null_mut, write_bytes};
+use std::collections::VecDeque;
+use std::ptr::write_bytes;
 
 use crate::memory::{cpu_read, cpu_write};
 use crate::ports::ports_cbRegister;
@@ -34,6 +34,8 @@ pub struct I8237_s {
 }
 pub type I8237_t = I8237_s;
 
+const NUM_PORTS: usize = 16;
+
 fn i8237_reset(i8237: *mut I8237_t) {
     unsafe {
         write_bytes(i8237, 0, 1);
@@ -44,9 +46,8 @@ fn i8237_reset(i8237: *mut I8237_t) {
     }
 }
 
-fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
-    unsafe {
-        let i8237 = i8237 as *mut I8237_t;
+fn i8237_readpage(i8237: *mut I8237_t) -> ReadB {
+    Box::new(move |addr| unsafe {
         let ch = match addr & 0x0F {
             0x07 => 0,
             0x03 => 1,
@@ -54,13 +55,12 @@ fn i8237_readpage(i8237: *mut c_void, addr: u32) -> u8 {
             0x02 => 3,
             _ => return 0xFF,
         };
-        return ((*i8237).chan[ch].page >> 16) as u8;
-    }
+        ((*i8237).chan[ch].page >> 16) as u8
+    })
 }
 
-fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
-    unsafe {
-        let i8237 = i8237 as *mut I8237_t;
+fn i8237_writepage(i8237: *mut I8237_t) -> WriteB {
+    Box::new(move |addr, value| unsafe {
         let ch: usize = match addr & 0x0F {
             0x07 => 0,
             0x03 => 1,
@@ -71,12 +71,11 @@ fn i8237_writepage(i8237: *mut c_void, addr: u32, value: u8) {
             }
         };
         (*i8237).chan[ch].page = (value as u32) << 16;
-    }
+    })
 }
 
-pub fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u8) {
-    unsafe {
-        let i8237 = i8237 as *mut I8237_t;
+pub fn i8237_writeport(i8237: *mut I8237_t) -> WriteB {
+    Box::new(move |addr, value| unsafe {
         let addr = addr & 0x0F;
         match addr {
             0..=7 => {
@@ -142,12 +141,11 @@ pub fn i8237_writeport(i8237: *mut c_void, addr: u32, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
-pub fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
-    unsafe {
-        let i8237 = i8237 as *mut I8237_t;
+pub fn i8237_readport(i8237: *mut I8237_t) -> ReadB {
+    Box::new(move |addr| unsafe {
         let mut ret: u8 = 0xFF;
 
         let addr = addr & 0x0F;
@@ -177,8 +175,8 @@ pub fn i8237_readport(i8237: *mut c_void, addr: u32) -> u8 {
             }
             _ => {}
         }
-        return ret;
-    }
+        ret
+    })
 }
 
 pub fn i8237_read(i8237: *mut I8237_t, ch: u8) -> u8 {
@@ -238,22 +236,26 @@ pub fn i8237_write(i8237: *mut I8237_t, ch: u8, value: u8) {
 pub fn i8237_init(i8237: *mut I8237_t, _: *mut CPU_t) {
     i8237_reset(i8237);
 
-    ports_cbRegister(
-        0x00,
-        16,
-        i8237_readport as *mut ReadB,
-        null_mut(),
-        i8237_writeport as *mut WriteB,
-        null_mut(),
-        i8237 as *mut c_void,
-    );
-    ports_cbRegister(
-        0x80,
-        16,
-        i8237_readpage as *mut ReadB,
-        null_mut(),
-        i8237_writepage as *mut WriteB,
-        null_mut(),
-        i8237 as *mut c_void,
-    );
+    let mut read_bs = VecDeque::new();
+    let mut read_ws = VecDeque::new();
+    let mut write_bs = VecDeque::new();
+    let mut write_ws = VecDeque::new();
+    for _ in 0..NUM_PORTS {
+        read_bs.push_back(Some(i8237_readport(i8237)));
+        read_ws.push_back(None);
+        write_bs.push_back(Some(i8237_writeport(i8237)));
+        write_ws.push_back(None);
+    }
+    ports_cbRegister(0x00, read_bs, read_ws, write_bs, write_ws);
+    let mut read_bs = VecDeque::new();
+    let mut read_ws = VecDeque::new();
+    let mut write_bs = VecDeque::new();
+    let mut write_ws = VecDeque::new();
+    for _ in 0..NUM_PORTS {
+        read_bs.push_back(Some(i8237_readpage(i8237)));
+        read_ws.push_back(None);
+        write_bs.push_back(Some(i8237_writepage(i8237)));
+        write_ws.push_back(None);
+    }
+    ports_cbRegister(0x80, read_bs, read_ws, write_bs, write_ws);
 }

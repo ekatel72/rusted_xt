@@ -122,7 +122,7 @@ pub struct CPU_t {
     pub int_callback: [Option<Rc<RefCell<dyn FnMut(*mut CPU_t, u8)>>>; 256usize],
 }
 
-pub type ReadB = fn(udata: *mut c_void, addr: u32) -> u8;
-pub type ReadW = fn(udata: *mut c_void, addr: u32) -> u16;
-pub type WriteB = fn(udata: *mut c_void, addr: u32, data: u8);
-pub type WriteW = fn(udata: *mut c_void, addr: u32, data: u16);
+pub type ReadB = Box<dyn FnMut(u32) -> u8>;
+pub type ReadW = Box<dyn FnMut(u32) -> u16>;
+pub type WriteB = Box<dyn FnMut(u32, u8)>;
+pub type WriteW = Box<dyn FnMut(u32, u16)>;

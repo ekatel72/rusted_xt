@@ -9,6 +9,7 @@ use core::ffi::c_void;
 use core::cmp::{max, min};
 use core::ptr::{null_mut, write_bytes};
 use core::slice::from_raw_parts_mut;
+use std::collections::VecDeque;
 
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
@@ -53,7 +54,7 @@ const OPL_WRITEBUF_SIZE: Bit32u = 1024;
 const OPL_WRITEBUF_DELAY: Bit64u = 2;
 const RSM_FRAC: Bit32u = 10;
 const kslshift: [Bit8u; 4] = [8, 1, 2, 0];
-
+const NUM_PORTS: usize = 2;
 const kslrom: [Bit8u; 16] = [
     0, 32, 40, 45, 48, 51, 53, 55, 56, 58, 59, 60, 61, 62, 63, 64,
 ];
@@ -842,8 +843,8 @@ fn OPL3_EnvelopeCalc(slot: *mut opl3_slot) {
     }
 }
 
-fn OPL3_read(chip: *mut opl3_chip, portnum: u32) -> u8 {
-    unsafe {
+fn OPL3_read(chip: *mut opl3_chip) -> ReadB {
+    Box::new(move |portnum| unsafe {
         if (portnum & 1) != 0 {
             return 0xFF;
         }
@@ -860,7 +861,7 @@ fn OPL3_read(chip: *mut opl3_chip, portnum: u32) -> u8 {
             0x00
         };
         ret | if ret != 0 { 0x80 } else { 0x00 }
-    }
+    })
 }
 
 fn OPL3_PhaseGenerate(slot: *mut opl3_slot) {
@@ -1272,8 +1273,8 @@ pub fn OPL3_getSample(chip: *mut opl3_chip) -> i16 {
     }
 }
 
-pub fn OPL3_write(chip: *mut opl3_chip, portnum: u32, value: u8) {
-    unsafe {
+pub fn OPL3_write(chip: *mut opl3_chip) -> WriteB {
+    Box::new(move |portnum, value| unsafe {
         match portnum {
             0x388 => (*chip).port = value as u16,
             0x389 => {
@@ -1284,20 +1285,23 @@ pub fn OPL3_write(chip: *mut opl3_chip, portnum: u32, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
 pub fn OPL3_init(chip: *mut opl3_chip) {
     unsafe {
         OPL3_Reset(chip, SAMPLE_RATE as Bit32u);
-        ports_cbRegister(
-            0x388,
-            2,
-            OPL3_read as *mut ReadB,
-            null_mut(),
-            OPL3_write as *mut WriteB,
-            null_mut(),
-            chip as *mut c_void,
-        );
+
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(OPL3_read(chip)));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(OPL3_write(chip)));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(0x388, read_bs, read_ws, write_bs, write_ws);
     }
 }

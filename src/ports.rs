@@ -3,25 +3,21 @@
 #![allow(non_upper_case_globals)]
 
 use crate::types::{CPU_t, ReadB, ReadW, WriteB, WriteW};
-use core::ffi::c_void;
-use core::mem::transmute;
-use core::ptr::null_mut;
 use std::cmp::min;
+use std::collections::VecDeque;
 
 const PORTS_COUNT: usize = 4096;
 
-static mut ports_cbReadB: [Option<ReadB>; PORTS_COUNT] = [None; PORTS_COUNT];
-static mut ports_cbReadW: [Option<ReadW>; PORTS_COUNT] = [None; PORTS_COUNT];
-static mut ports_cbWriteB: [Option<WriteB>; PORTS_COUNT] = [None; PORTS_COUNT];
-static mut ports_cbWriteW: [Option<WriteW>; PORTS_COUNT] = [None; PORTS_COUNT];
-
-pub static mut ports_udata: [*mut c_void; PORTS_COUNT] = [null_mut(); PORTS_COUNT];
+static mut ports_cbReadB: [Option<ReadB>; PORTS_COUNT] = [const { None }; PORTS_COUNT];
+static mut ports_cbReadW: [Option<ReadW>; PORTS_COUNT] = [const { None }; PORTS_COUNT];
+static mut ports_cbWriteB: [Option<WriteB>; PORTS_COUNT] = [const { None }; PORTS_COUNT];
+static mut ports_cbWriteW: [Option<WriteW>; PORTS_COUNT] = [const { None }; PORTS_COUNT];
 
 pub fn port_write(_: *mut CPU_t, portnum: u16, value: u8) {
     unsafe {
         let portnum = (portnum & 0x0FFF) as usize;
-        if let Some(cb) = ports_cbWriteB[portnum] {
-            cb(ports_udata[portnum], portnum as u32, value);
+        if let Some(cb) = ports_cbWriteB[portnum].as_mut() {
+            cb.as_mut()(portnum as u32, value);
         }
     }
 }
@@ -29,8 +25,8 @@ pub fn port_write(_: *mut CPU_t, portnum: u16, value: u8) {
 pub fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16) {
     unsafe {
         let portnum = portnum & 0x0FFF;
-        if let Some(cb) = ports_cbWriteW[portnum as usize] {
-            cb(ports_udata[portnum as usize], portnum as u32, value);
+        if let Some(cb) = ports_cbWriteW[portnum as usize].as_mut() {
+            cb.as_mut()(portnum as u32, value);
             return;
         }
         port_write(cpu, portnum, value as u8);
@@ -41,8 +37,8 @@ pub fn port_writew(cpu: *mut CPU_t, portnum: u16, value: u16) {
 pub fn port_read(_: *mut CPU_t, portnum: u16) -> u8 {
     unsafe {
         let portnum = (portnum & 0x0FFF) as usize;
-        if let Some(cb) = ports_cbReadB[portnum] {
-            return cb(ports_udata[portnum], portnum as u32);
+        if let Some(cb) = ports_cbReadB[portnum].as_mut() {
+            return cb.as_mut()(portnum as u32);
         }
         return 0xFF;
     }
@@ -51,8 +47,8 @@ pub fn port_read(_: *mut CPU_t, portnum: u16) -> u8 {
 pub fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16 {
     unsafe {
         let portnum = portnum & 0x0FFF;
-        if let Some(cb) = ports_cbReadW[portnum as usize] {
-            return cb(ports_udata[portnum as usize], portnum as u32);
+        if let Some(cb) = ports_cbReadW[portnum as usize].as_mut() {
+            return cb.as_mut()(portnum as u32);
         }
         let lo = port_read(cpu, portnum) as u16;
         lo | ((port_read(cpu, portnum + 1) as u16) << 8)
@@ -61,23 +57,20 @@ pub fn port_readw(cpu: *mut CPU_t, portnum: u16) -> u16 {
 
 pub fn ports_cbRegister(
     start: u32,
-    count: u32,
-    readb: *mut ReadB,
-    readw: *mut ReadW,
-    writeb: *mut WriteB,
-    writew: *mut WriteW,
-    udata: *mut c_void,
+    mut readb: VecDeque<Option<ReadB>>,
+    mut readw: VecDeque<Option<ReadW>>,
+    mut writeb: VecDeque<Option<WriteB>>,
+    mut writew: VecDeque<Option<WriteW>>,
 ) {
     unsafe {
         let start = start as usize;
-        let count = count as usize;
+        let count = readb.len();
         let end = min(start + count, PORTS_COUNT);
         for i in start..end {
-            ports_cbReadB[i] = transmute(readb);
-            ports_cbReadW[i] = transmute(readw);
-            ports_cbWriteB[i] = transmute(writeb);
-            ports_cbWriteW[i] = transmute(writew);
-            ports_udata[i] = udata;
+            ports_cbReadB[i] = readb.pop_front().unwrap();
+            ports_cbReadW[i] = readw.pop_front().unwrap();
+            ports_cbWriteB[i] = writeb.pop_front().unwrap();
+            ports_cbWriteW[i] = writew.pop_front().unwrap();
         }
     }
 }
@@ -89,7 +82,6 @@ pub fn ports_init() {
             ports_cbReadW[i] = None;
             ports_cbWriteB[i] = None;
             ports_cbWriteW[i] = None;
-            ports_udata[i] = null_mut();
         }
     }
 }

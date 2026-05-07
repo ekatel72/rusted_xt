@@ -5,7 +5,8 @@ use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
-use std::ptr::{null_mut, write_bytes};
+use std::collections::VecDeque;
+use std::ptr::write_bytes;
 
 const UART_IRQ_TX_ENABLE: u8 = 2;
 const UART_PENDING_TX: u8 = 2;
@@ -42,10 +43,10 @@ pub struct UART_t {
 
 //5, 6, 7, or 8 bit words based on bits 1-0 in LCR
 const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
+const NUM_PORTS: usize = 8;
 
-pub fn uart_writeport(uart: *mut c_void, addr: u32, value: u8) {
-    unsafe {
-        let uart = uart as *mut UART_t;
+pub fn uart_writeport(uart: *mut UART_t) -> WriteB {
+    Box::new(move |addr, value| unsafe {
         match addr & 0x07 {
             0x00 => {
                 if (*uart).dlab == 0 {
@@ -95,13 +96,12 @@ pub fn uart_writeport(uart: *mut c_void, addr: u32, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
-pub fn uart_readport(uart: *mut c_void, addr: u32) -> u8 {
-    unsafe {
+pub fn uart_readport(uart: *mut UART_t) -> ReadB {
+    Box::new(move |addr| unsafe {
         let mut ret: u8 = 0; // xFF;
-        let uart = uart as *mut UART_t;
 
         match addr & 0x07 {
             0x00 => {
@@ -183,8 +183,8 @@ pub fn uart_readport(uart: *mut c_void, addr: u32) -> u8 {
             }
             _ => {}
         }
-        return ret;
-    }
+        ret
+    })
 }
 
 pub fn uart_rxdata(uart: *mut UART_t, value: u8) {
@@ -217,14 +217,16 @@ pub fn uart_init(
         (*uart).udata2 = udata2;
         (*uart).mcrCb = mcr;
         (*uart).msr = 0x30;
-        ports_cbRegister(
-            base as u32,
-            8,
-            uart_readport as *mut ReadB,
-            null_mut(),
-            uart_writeport as *mut WriteB,
-            null_mut(),
-            uart as *mut c_void,
-        );
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(uart_readport(uart)));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(uart_writeport(uart)));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
     }
 }

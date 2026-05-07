@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::types::{CPU_t, ReadB, WriteB};
+use crate::types::CPU_t;
 use core::ffi::c_void;
 use core::mem::transmute;
 use core::option::Option;
@@ -14,8 +14,11 @@ pub const MEMORY_MASK: u32 = 1048575;
 pub static mut memory_mapRead: [*mut u8; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
 pub static mut memory_mapWrite: [*mut u8; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
 pub static mut memory_udata: [*mut c_void; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
-static mut memory_mapReadCallback: Option<ReadB> = None;
-static mut memory_mapWriteCallback: Option<WriteB> = None;
+static mut memory_mapReadCallback: Option<ReadBM> = None;
+static mut memory_mapWriteCallback: Option<WriteBM> = None;
+
+pub type ReadBM = fn(udata: *mut c_void, addr: u32) -> u8;
+pub type WriteBM = fn(udata: *mut c_void, addr: u32, data: u8);
 
 pub fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
     unsafe {
@@ -68,8 +71,8 @@ pub fn memory_mapRegister(start: u32, len: u32, readb: *mut u8, writeb: *mut u8)
 pub fn memory_mapCallbackRegister(
     start: u32,
     count: u32,
-    readb: *mut ReadB,
-    writeb: *mut WriteB,
+    readb: *mut ReadBM,
+    writeb: *mut WriteBM,
     udata: *mut c_void,
 ) {
     unsafe {

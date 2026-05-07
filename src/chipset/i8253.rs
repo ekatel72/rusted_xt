@@ -1,7 +1,8 @@
 #![allow(non_snake_case)]
 
 use core::ffi::c_void;
-use std::ptr::{null_mut, write_bytes};
+use std::collections::VecDeque;
+use std::ptr::write_bytes;
 
 use crate::chipset::{i8259::I8259_t, i8259::i8259_doirq};
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_setGateState};
@@ -30,9 +31,10 @@ pub struct I8253_t {
     pub cbdata: I8253CB_t,
 }
 
-pub fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8) {
-    unsafe {
-        let i8253 = i8253 as *mut I8253_t;
+const NUM_PORTS: usize = 4;
+
+pub fn i8253_write(i8253: *mut I8253_t) -> WriteB {
+    Box::new(move |portnum, value| unsafe {
         let portnum = portnum as usize & 3;
 
         match portnum {
@@ -109,12 +111,11 @@ pub fn i8253_write(i8253: *mut c_void, portnum: u32, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
-pub fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
-    unsafe {
-        let i8253 = i8253 as *mut I8253_t;
+pub fn i8253_read(i8253: *mut I8253_t) -> ReadB {
+    Box::new(move |portnum| unsafe {
         let portnum = portnum as usize & 3;
 
         if portnum == 3 {
@@ -142,7 +143,7 @@ pub fn i8253_read(i8253: *mut c_void, portnum: u32) -> u8 {
                 }
             }
         }
-    }
+    })
 }
 
 pub fn i8253_timerCallback0(i8259: *mut I8259_t) {
@@ -222,14 +223,16 @@ pub fn i8253_init(i8253: *mut I8253_t, i8259: *mut I8259_t, pcspeaker: *mut PCSP
         let pit_ptr = &mut (*i8253).cbdata as *mut I8253CB_t;
         timing_addTimer(i8253_tickCallback(pit_ptr), 48000.0, TIMING_ENABLED); //79545.47
 
-        ports_cbRegister(
-            0x40,
-            4,
-            i8253_read as *mut ReadB,
-            null_mut(),
-            i8253_write as *mut WriteB,
-            null_mut(),
-            i8253 as *mut c_void,
-        );
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(i8253_read(i8253)));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(i8253_write(i8253)));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(0x40, read_bs, read_ws, write_bs, write_ws);
     }
 }

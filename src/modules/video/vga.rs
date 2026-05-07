@@ -2,6 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::memory::{ReadBM, WriteBM};
 use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::ports::ports_cbRegister;
@@ -15,6 +16,7 @@ use core::cmp::{max, min};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
+use std::collections::VecDeque;
 use std::fs;
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
@@ -42,6 +44,7 @@ const VGA_DAC_MODE_READ: u32 = 0;
 const VGA_DAC_MODE_WRITE: u32 = 3;
 const VGA_REG_DATA_CURSOR_BEGIN: u32 = 10;
 const VGA_REG_DATA_CURSOR_END: u32 = 11;
+const NUM_PORTS: usize = 39;
 
 pub static mut vga_lockFPS: f64 = 0.0;
 
@@ -260,20 +263,23 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) {
 
         thread::spawn(renderer());
 
-        ports_cbRegister(
-            0x3B4,
-            39,
-            vga_readport as *mut ReadB,
-            null_mut(),
-            vga_writeport as *mut WriteB,
-            null_mut(),
-            null_mut(),
-        );
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(vga_readport()));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(vga_writeport()));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(0x3B4, read_bs, read_ws, write_bs, write_ws);
+
         memory_mapCallbackRegister(
             0xA0000,
             0x20000,
-            vga_readmemory as *mut ReadB,
-            vga_writememory as *mut WriteB,
+            vga_readmemory as *mut ReadBM,
+            vga_writememory as *mut WriteBM,
             null_mut(),
         );
 
@@ -572,8 +578,8 @@ pub fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
     }
 }
 
-pub fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
-    unsafe {
+pub fn vga_writeport() -> WriteB {
+    Box::new(move |port, value| unsafe {
         match port {
             0x3B4 => {
                 if (vga_misc & 1) == 0 {
@@ -680,11 +686,11 @@ pub fn vga_writeport(_: *mut c_void, port: u16, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
-pub fn vga_readport(_: *mut c_void, port: u16) -> u8 {
-    unsafe {
+pub fn vga_readport() -> ReadB {
+    Box::new(move |port| unsafe {
         let ret = match port {
             0x3B4 => {
                 if (vga_misc & 1) == 0 {
@@ -761,7 +767,7 @@ pub fn vga_readport(_: *mut c_void, port: u16) -> u8 {
             _ => 0xFF,
         };
         ret
-    }
+    })
 }
 
 pub fn vga_blinkCallback() -> Box<dyn FnMut()> {

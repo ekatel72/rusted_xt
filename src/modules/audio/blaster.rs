@@ -11,9 +11,11 @@ use crate::timing::{
 use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
-use std::{ptr, ptr::null_mut, ptr::write_bytes};
+use std::collections::VecDeque;
+use std::{ptr, ptr::write_bytes};
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
+const NUM_PORTS: usize = 16;
 
 #[derive(Debug, Copy, Clone)]
 pub struct BLASTER_t {
@@ -254,8 +256,8 @@ fn blaster_generateSample(blaster: *mut BLASTER_t) -> Box<dyn FnMut()> {
     })
 }
 
-pub fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value: u8) {
-    match addr & 0x0F {
+pub fn blaster_write(blaster: *mut BLASTER_t) -> WriteB {
+    Box::new(move |addr, value| match addr & 0x0F {
         0x06 => {
             if value == 0 {
                 blaster_reset(blaster);
@@ -263,11 +265,11 @@ pub fn blaster_write(blaster: *mut BLASTER_t, addr: u16, value: u8) {
         }
         0x0C => blaster_writecmd(blaster, value), //DSP write (command/data)
         _ => {}
-    }
+    })
 }
 
-pub fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 {
-    unsafe {
+pub fn blaster_read(blaster: *mut BLASTER_t) -> ReadB {
+    Box::new(move |addr| unsafe {
         match addr & 0x0F {
             0x0A => blaster_getreadbuf(blaster),
             0x0C => 0x00,
@@ -280,7 +282,7 @@ pub fn blaster_read(blaster: *mut BLASTER_t, addr: u16) -> u8 {
             }
             _ => 0xFF,
         }
-    }
+    })
 }
 
 pub fn blaster_getSample(blaster: *mut BLASTER_t) -> i16 {
@@ -301,16 +303,18 @@ pub fn blaster_init(
         (*blaster).i8259 = i8259;
         (*blaster).dmachan = dma;
         (*blaster).irq = irq;
-        ports_cbRegister(
-            base as u32,
-            16,
-            blaster_read as *mut ReadB,
-            null_mut(),
-            blaster_write as *mut WriteB,
-            null_mut(),
-            blaster as *mut c_void,
-        );
 
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(blaster_read(blaster)));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(blaster_write(blaster)));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
         (*blaster).timer =
             timing_addTimer(blaster_generateSample(blaster), 22050.0, TIMING_DISABLED);
     }

@@ -5,39 +5,46 @@
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 use chrono::{Datelike, Local, Timelike};
-use core::ffi::c_void;
-use core::ptr::null_mut;
+use std::collections::VecDeque;
 
-fn rtc_read(_: *mut c_void, addr: u16) -> u8 {
-    let td = Local::now();
-    let addr = addr & 0x1F;
-    let ret = match addr {
-        1 => 0,
-        2 => td.second(),
-        3 => td.minute(),
-        4 => td.hour(),
-        5 => td.weekday() as u32,
-        6 => td.day(),
-        7 => td.month0(), // tm_mon is 0-11, RTC expects 1-12
-        9 => td.year() as u32,
-        _ => return 0xFF,
-    };
+const NUM_PORTS: usize = 0x18;
 
-    let rh: u8 = ((ret / 10) % 10) as u8;
-    let rl: u8 = (ret % 10) as u8;
-    (rh << 4) | rl
+fn rtc_read() -> ReadB {
+    Box::new(move |addr| {
+        let td = Local::now();
+        let addr = addr & 0x1F;
+        let ret = match addr {
+            1 => 0,
+            2 => td.second(),
+            3 => td.minute(),
+            4 => td.hour(),
+            5 => td.weekday() as u32,
+            6 => td.day(),
+            7 => td.month0(), // tm_mon is 0-11, RTC expects 1-12
+            9 => td.year() as u32,
+            _ => return 0xFF,
+        };
+
+        let rh: u8 = ((ret / 10) % 10) as u8;
+        let rl: u8 = (ret % 10) as u8;
+        (rh << 4) | rl
+    })
 }
 
-pub fn rtc_write(_: *mut c_void, _: u16, _: u8) {}
+pub fn rtc_write() -> WriteB {
+    Box::new(|_, _| {})
+}
 
 pub fn rtc_init() {
-    ports_cbRegister(
-        0x240,
-        0x18,
-        rtc_read as *mut ReadB,
-        null_mut(),
-        rtc_write as *mut WriteB,
-        null_mut(),
-        null_mut(),
-    );
+    let mut read_bs = VecDeque::new();
+    let mut read_ws = VecDeque::new();
+    let mut write_bs = VecDeque::new();
+    let mut write_ws = VecDeque::new();
+    for _ in 0..NUM_PORTS {
+        read_bs.push_back(Some(rtc_read()));
+        read_ws.push_back(None);
+        write_bs.push_back(Some(rtc_write()));
+        write_ws.push_back(None);
+    }
+    ports_cbRegister(0x240, read_bs, read_ws, write_bs, write_ws);
 }

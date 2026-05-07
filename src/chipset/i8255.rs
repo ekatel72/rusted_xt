@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use core::ffi::c_void;
-use std::ptr::{null_mut, write_bytes};
+use std::collections::VecDeque;
+use std::ptr::write_bytes;
 
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_selectGate, pcspeaker_setGateState};
 use crate::ports::ports_cbRegister;
@@ -21,9 +21,10 @@ pub struct I8255_t {
     pub pcspeaker: *mut PCSPEAKER_t,
 }
 
-pub fn i8255_readport(i8255: *mut c_void, portnum: u16) -> u8 {
-    unsafe {
-        let i8255 = i8255 as *mut I8255_t;
+const NUM_PORTS: usize = 6;
+
+pub fn i8255_readport(i8255: *mut I8255_t) -> ReadB {
+    Box::new(move |portnum| unsafe {
         match portnum & 7 {
             0 => return (*(*i8255).keystate).scancode,
             1 => return (*i8255).portB,
@@ -35,13 +36,12 @@ pub fn i8255_readport(i8255: *mut c_void, portnum: u16) -> u8 {
             }
             _ => {}
         }
-    }
-    return 0xFF;
+        0xFF
+    })
 }
 
-pub fn i8255_writeport(i8255: *mut c_void, portnum: u16, value: u8) {
-    unsafe {
-        let i8255 = i8255 as *mut I8255_t;
+pub fn i8255_writeport(i8255: *mut I8255_t) -> WriteB {
+    Box::new(move |portnum, value| unsafe {
         match portnum & 7 {
             0 => {
                 (*(*i8255).keystate).scancode = 0xAA;
@@ -64,7 +64,7 @@ pub fn i8255_writeport(i8255: *mut c_void, portnum: u16, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
 pub fn i8255_refreshToggle(i8255: *mut I8255_t) -> Box<dyn FnMut()> {
@@ -80,15 +80,18 @@ pub fn i8255_init(i8255: *mut I8255_t, keystate: *mut KEYSTATE_t, pcspeaker: *mu
         (*i8255).keystate = keystate;
         (*i8255).pcspeaker = pcspeaker;
         (*i8255).sw2 = 0x46;
-        ports_cbRegister(
-            0x60,
-            6,
-            i8255_readport as *mut ReadB,
-            null_mut(),
-            i8255_writeport as *mut WriteB,
-            null_mut(),
-            i8255 as *mut c_void,
-        );
+
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(i8255_readport(i8255)));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(i8255_writeport(i8255)));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(0x60, read_bs, read_ws, write_bs, write_ws);
         timing_addTimer(i8255_refreshToggle(i8255), 66667.0, TIMING_ENABLED);
     }
 }

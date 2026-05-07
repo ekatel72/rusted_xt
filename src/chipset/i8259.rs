@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use core::ffi::c_void;
-use std::ptr::{null_mut, write_bytes};
+use std::collections::VecDeque;
+use std::ptr::write_bytes;
 
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
@@ -18,9 +18,10 @@ pub struct I8259_t {
     pub readmode: u8,
 }
 
-pub fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8) {
-    unsafe {
-        let i8259 = i8259 as *mut I8259_t;
+const NUM_PORTS: usize = 2;
+
+pub fn i8259_write(i8259: *mut I8259_t) -> WriteB {
+    Box::new(move |portnum, value| unsafe {
         if (portnum & 1) == 0 {
             if (value & 0x10) != 0 {
                 //ICW1
@@ -84,12 +85,11 @@ pub fn i8259_write(i8259: *mut c_void, portnum: u32, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
-pub fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
-    unsafe {
-        let i8259 = i8259 as *mut I8259_t;
+pub fn i8259_read(i8259: *mut I8259_t) -> ReadB {
+    Box::new(move |portnum| unsafe {
         if (portnum & 1) == 0 {
             if (*i8259).readmode == 0 {
                 return (*i8259).irr;
@@ -97,8 +97,8 @@ pub fn i8259_read(i8259: *mut c_void, portnum: u32) -> u8 {
                 return (*i8259).isr;
             }
         }
-        return (*i8259).imr;
-    }
+        (*i8259).imr
+    })
 }
 
 pub fn i8259_nextintr(i8259: *mut I8259_t) -> u8 {
@@ -126,14 +126,16 @@ pub fn i8259_init(i8259: *mut I8259_t) {
     unsafe {
         write_bytes(i8259, 0, 1);
         (*i8259).intoffset = 8;
-        ports_cbRegister(
-            0x20,
-            2,
-            i8259_read as *mut ReadB,
-            null_mut(),
-            i8259_write as *mut WriteB,
-            null_mut(),
-            i8259 as *mut c_void,
-        );
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(i8259_read(i8259)));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(i8259_write(i8259)));
+            write_ws.push_back(None);
+        }
+        ports_cbRegister(0x20, read_bs, read_ws, write_bs, write_ws);
     }
 }
