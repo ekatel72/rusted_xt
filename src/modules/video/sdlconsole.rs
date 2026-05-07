@@ -45,9 +45,6 @@ pub const SDL_MOUSEBUTTONUP: u32 = 1026;
 pub const SDL_BUTTON_LEFT: u32 = 1;
 pub const SDL_BUTTON_RIGHT: u32 = 3;
 
-static mut sdlconsole_doRepeat: bool = false;
-static mut sdlconsole_keyTimer: u32 = 0;
-
 unsafe extern "C" {
     pub fn SDL_Init(flags: u32) -> i32;
     pub fn SDL_CreateWindow(
@@ -136,6 +133,8 @@ pub struct SdlConsole {
     pub curh: i32,
     pub title: String,
     pub lasttime: u64,
+    pub doRepeat: bool,
+    pub keyTimer: Option<u32>,
 }
 
 impl SdlConsole {
@@ -177,9 +176,7 @@ impl SdlConsole {
                 panic!("SDL_CreateTexture failed");
             }
 
-            sdlconsole_keyTimer = timing_addTimer(sdlconsole_keyRepeat(), 2.0, TIMING_DISABLED);
-
-            Arc::new(Mutex::new(SdlConsole {
+            let inst = Arc::new(Mutex::new(SdlConsole {
                 title,
                 window,
                 renderer,
@@ -194,7 +191,12 @@ impl SdlConsole {
                 ctrl: 0,
                 alt: 0,
                 lasttime: 0,
-            }))
+                doRepeat: false,
+                keyTimer: None,
+            }));
+            let keyTimer = timing_addTimer(Self::keyRepeat(inst.clone()), 2.0, TIMING_DISABLED);
+            inst.lock().unwrap().keyTimer = Some(keyTimer);
+            inst
         }
     }
     pub fn mousegrab(&mut self) {
@@ -285,12 +287,12 @@ impl SdlConsole {
         }
     }
 
-    pub fn _loop(&mut self) -> i32 {
+    pub fn poll_event(&mut self) -> i32 {
         unsafe {
             let mut event: SDL_Event = zeroed::<SDL_Event>();
 
-            if sdlconsole_doRepeat {
-                sdlconsole_doRepeat = false;
+            if self.doRepeat {
+                self.doRepeat = false;
                 self.curkey = self.lastKey;
                 return SDLCONSOLE_EVENT_KEY;
             }
@@ -317,13 +319,13 @@ impl SdlConsole {
                             if (self.ctrl & self.alt) != 0 {
                                 self.mousegrab();
                             }
-                            self.curkey = sdlconsole_translateScancode(event.key.keysym.sym);
+                            self.curkey = Self::translateScancode(event.key.keysym.sym);
                             if self.curkey == 0x00 {
                                 return SDLCONSOLE_EVENT_NONE;
                             } else {
                                 self.lastKey = self.curkey;
-                                timing_updateIntervalFreq(sdlconsole_keyTimer, 2.0);
-                                timing_timerEnable(sdlconsole_keyTimer);
+                                timing_updateIntervalFreq(self.keyTimer.unwrap(), 2.0);
+                                timing_timerEnable(self.keyTimer.unwrap());
                                 return SDLCONSOLE_EVENT_KEY;
                             }
                         }
@@ -339,9 +341,9 @@ impl SdlConsole {
                     if event.key.keysym.sym == SDLK_LALT as i32 {
                         self.alt = 0;
                     }
-                    self.curkey = sdlconsole_translateScancode(event.key.keysym.sym) | 0x80;
+                    self.curkey = Self::translateScancode(event.key.keysym.sym) | 0x80;
                     if (self.curkey & 0x7F) == self.lastKey {
-                        timing_timerDisable(sdlconsole_keyTimer);
+                        timing_timerDisable(self.keyTimer.unwrap());
                     }
                     return if self.curkey == 0x80 {
                         SDLCONSOLE_EVENT_NONE
@@ -413,20 +415,21 @@ impl SdlConsole {
             SDL_SetWindowTitle(self.window, s.as_ptr() as *const i8);
         }
     }
-}
 
-fn sdlconsole_keyRepeat() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        sdlconsole_doRepeat = true;
-        timing_updateIntervalFreq(sdlconsole_keyTimer, 15.0);
-    })
-}
-
-fn sdlconsole_translateScancode(keyval: SDL_Keycode) -> u8 {
-    for i in 0usize..95 {
-        if keyval == sdlconsole_translateMatrix[i][0] as SDL_Keycode {
-            return sdlconsole_translateMatrix[i][1] as u8;
-        }
+    fn keyRepeat(con: Arc<Mutex<SdlConsole>>) -> Box<dyn FnMut()> {
+        Box::new(move || {
+            let mut con = con.lock().unwrap();
+            con.doRepeat = true;
+            timing_updateIntervalFreq(con.keyTimer.unwrap(), 15.0);
+        })
     }
-    0x00
+
+    fn translateScancode(keyval: SDL_Keycode) -> u8 {
+        for i in 0usize..95 {
+            if keyval == sdlconsole_translateMatrix[i][0] as SDL_Keycode {
+                return sdlconsole_translateMatrix[i][1] as u8;
+            }
+        }
+        0x00
+    }
 }

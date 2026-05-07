@@ -117,7 +117,7 @@ fn main() -> Result<()> {
             machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {
-                let evt = con.lock().unwrap()._loop();
+                let evt = con.lock().unwrap().poll_event();
                 match evt {
                     SDLCONSOLE_EVENT_KEY => {
                         machine.KeyState.scancode = con.lock().unwrap().scancode();
