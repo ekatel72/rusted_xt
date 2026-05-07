@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8237, i8259};
+use crate::chipset::{i8237::I8237_t, i8259::I8259_t};
 use crate::ports::ports_cbRegister;
 use crate::timing::{
     TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
@@ -20,8 +20,8 @@ const NUM_PORTS: usize = 16;
 
 #[derive(Debug, Copy, Clone)]
 pub struct BLASTER_t {
-    pub i8237: *mut i8237::I8237_t,
-    pub i8259: *mut i8259::I8259_t,
+    pub i8237: *mut I8237_t,
+    pub i8259: *mut I8259_t,
     pub dspenable: u8,
     pub sample: i16,
     pub readbuf: [u8; 16usize],
@@ -170,7 +170,7 @@ fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
                     }
                 }
                 val += cmd_E2_table[8];
-                i8237::i8237_write((*blaster).i8237, (*blaster).dmachan, val as u8);
+                I8237_t::write((*blaster).i8237, (*blaster).dmachan, val as u8);
                 (*blaster).lastcmd = 0;
                 return;
             }
@@ -231,7 +231,7 @@ fn blaster_writecmd(blaster: *mut BLASTER_t, value: u8) {
             0xE2 => {} //DMA identification write
             0xE4 => {} //write test register
             0xE8 => blaster_putreadbuf(blaster, (*blaster).testreg), //read test register
-            0xF2 => i8259::i8259_doirq((*blaster).i8259, (*blaster).irq), //trigger 8-bit IRQ
+            0xF2 => I8259_t::doirq((*blaster).i8259, (*blaster).irq), //trigger 8-bit IRQ
             0xF8 => blaster_putreadbuf(blaster, 0), //Undocumented
             _ => {}
         }
@@ -258,11 +258,11 @@ fn blaster_generateSample(blaster: *mut BLASTER_t) -> Box<dyn FnMut()> {
     Box::new(move || unsafe {
         if (*blaster).silencedsp == 0 {
             if (*blaster).dorecord == 0 {
-                (*blaster).sample = i8237::i8237_read((*blaster).i8237, (*blaster).dmachan) as i16;
+                (*blaster).sample = I8237_t::read((*blaster).i8237, (*blaster).dmachan) as i16;
                 (*blaster).sample -= 128;
                 (*blaster).sample *= 256;
             } else {
-                i8237::i8237_write((*blaster).i8237, (*blaster).dmachan, 128); //silence
+                I8237_t::write((*blaster).i8237, (*blaster).dmachan, 128); //silence
             }
         } else {
             (*blaster).sample = 0;
@@ -271,7 +271,7 @@ fn blaster_generateSample(blaster: *mut BLASTER_t) -> Box<dyn FnMut()> {
         (*blaster).dmacount += 1;
         if (*blaster).dmacount == (*blaster).dmalen {
             (*blaster).dmacount = 0;
-            i8259::i8259_doirq((*blaster).i8259, (*blaster).irq);
+            I8259_t::doirq((*blaster).i8259, (*blaster).irq);
             if (*blaster).autoinit == 0 {
                 (*blaster).activedma = 0;
                 timing_timerDisable((*blaster).timer);
@@ -319,8 +319,8 @@ pub fn blaster_getSample(blaster: *mut BLASTER_t) -> i16 {
 
 pub fn blaster_init(
     blaster: *mut BLASTER_t,
-    i8237: *mut i8237::I8237_t,
-    i8259: *mut i8259::I8259_t,
+    i8237: *mut I8237_t,
+    i8259: *mut I8259_t,
     base: u16,
     dma: u8,
     irq: u8,

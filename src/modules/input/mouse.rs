@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::uart;
+use crate::chipset::uart::UART_t;
 use core::ffi::c_void;
 use core::{ptr, ptr::null_mut};
 
@@ -19,7 +19,7 @@ pub struct MOUSE_t {
 }
 
 static mut mouse_state: MOUSE_t = MOUSE_t { left: 0, right: 0 };
-static mut mouse_uart: *mut uart::UART_t = null_mut();
+static mut mouse_uart: *mut UART_t = null_mut();
 static mut mouse_buf: [u8; MOUSE_BUFFER_LEN] = [0; MOUSE_BUFFER_LEN]; //room for six events
 static mut mouse_bufpos: u8 = 0;
 static mut mouse_lasttoggle: u8 = 0;
@@ -81,7 +81,7 @@ pub fn mouse_rxpoll() -> Box<dyn FnMut()> {
             return;
         };
 
-        uart::uart_rxdata(mouse_uart, mouse_buf[0]);
+        UART_t::rxdata(mouse_uart, mouse_buf[0]);
         let dst = mouse_buf.as_mut_ptr() as *mut c_void;
         let src = (mouse_buf.as_ptr() as *mut c_void).add(1);
         ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
@@ -89,7 +89,7 @@ pub fn mouse_rxpoll() -> Box<dyn FnMut()> {
     })
 }
 
-pub fn mouse_init(uart: *mut uart::UART_t) {
+pub fn mouse_init(uart: *mut UART_t) {
     unsafe {
         mouse_uart = uart;
     }

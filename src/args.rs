@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::i8259::I8259_t;
-use crate::chipset::uart::{UART_t, uart_init};
+use crate::chipset::uart::UART_t;
 use crate::machine_types::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
@@ -116,7 +116,7 @@ fn init_uart(
 ) {
     match type_ {
         UartType::Mouse => {
-            uart_init(
+            UART_t::init(
                 uart,
                 i8259,
                 base,
@@ -130,7 +130,7 @@ fn init_uart(
             timing_addTimer(mouse_rxpoll(), baudrate as f64 / 9.0, TIMING_ENABLED);
         }
         UartType::None => {
-            uart_init(uart, i8259, base, irq, None, null_mut(), None, null_mut());
+            UART_t::init(uart, i8259, base, irq, None, null_mut(), None, null_mut());
         }
     }
 }
