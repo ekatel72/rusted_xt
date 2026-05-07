@@ -2,7 +2,7 @@
 
 use core::ffi::c_void;
 use std::collections::VecDeque;
-use std::ptr::write_bytes;
+use std::ptr::{null_mut, write_bytes};
 
 use crate::chipset::{i8259::I8259_t, i8259::i8259_doirq};
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_setGateState};
@@ -29,6 +29,27 @@ pub struct I8253_t {
     pub latch: [u16; 3usize],
     pub out: [u8; 3usize],
     pub cbdata: I8253CB_t,
+}
+
+impl I8253_t {
+    pub fn new() -> I8253_t {
+        I8253_t {
+            active: [0; 3usize],
+            counter: [0; 3usize],
+            reload: [0; 3usize],
+            mode: [0; 3usize],
+            dataflipflop: [0; 3usize],
+            bcd: [0; 3usize],
+            rlmode: [0; 3usize],
+            latch: [0; 3usize],
+            out: [0; 3usize],
+            cbdata: I8253CB_t {
+                i8253: null_mut(),
+                i8259: null_mut(),
+                pcspeaker: null_mut(),
+            },
+        }
+    }
 }
 
 const NUM_PORTS: usize = 4;

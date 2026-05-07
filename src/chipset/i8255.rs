@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use std::collections::VecDeque;
-use std::ptr::write_bytes;
+use std::ptr::{null_mut, write_bytes};
 
 use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_selectGate, pcspeaker_setGateState};
 use crate::ports::ports_cbRegister;
@@ -19,6 +19,19 @@ pub struct I8255_t {
     pub portC: u8,
     pub keystate: *mut KEYSTATE_t,
     pub pcspeaker: *mut PCSPEAKER_t,
+}
+
+impl I8255_t {
+    pub fn new() -> I8255_t {
+        I8255_t {
+            sw2: 0,
+            portA: 0,
+            portB: 0,
+            portC: 0,
+            keystate: null_mut(),
+            pcspeaker: null_mut(),
+        }
+    }
 }
 
 const NUM_PORTS: usize = 6;

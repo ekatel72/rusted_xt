@@ -3,13 +3,15 @@
 #![allow(non_upper_case_globals)]
 
 use crate::{
-    cpu::instruction_set::*,
+    cpu::{
+        instruction_set::*,
+        types::{
+            CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regcx,
+            regdh, regdi, regdl, regds, regdx, reges, regsi, regsp, regss,
+        },
+    },
     memory::cpu_read,
     ports::{port_read, port_readw, port_write, port_writew},
-    types::{
-        CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regcx, regdh,
-        regdi, regdl, regds, regdx, reges, regsi, regsp, regss,
-    },
 };
 
 pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {

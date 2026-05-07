@@ -12,6 +12,7 @@ use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
 use std::collections::VecDeque;
+use std::ptr::null_mut;
 use std::{ptr, ptr::write_bytes};
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
@@ -39,6 +40,33 @@ pub struct BLASTER_t {
     pub silencedsp: u8,
     pub dorecord: u8,
     pub activedma: u8,
+}
+
+impl BLASTER_t {
+    pub fn new() -> BLASTER_t {
+        BLASTER_t {
+            i8237: null_mut(),
+            i8259: null_mut(),
+            dspenable: 0,
+            sample: 0,
+            readbuf: [0; 16usize],
+            readlen: 0,
+            timeconst: 0,
+            samplerate: 0.0,
+            timer: 0,
+            dmalen: 0,
+            dmachan: 0,
+            irq: 0,
+            lastcmd: 0,
+            writehilo: 0,
+            dmacount: 0,
+            autoinit: 0,
+            testreg: 0,
+            silencedsp: 0,
+            dorecord: 0,
+            activedma: 0,
+        }
+    }
 }
 
 fn blaster_putreadbuf(blaster: *mut BLASTER_t, value: u8) {

@@ -2,7 +2,8 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::types::{CPU_t, ReadB, WriteB};
+use crate::cpu::types::CPU_t;
+use crate::types::{ReadB, WriteB};
 use core::option::Option;
 use core::ptr::null_mut;
 

@@ -8,7 +8,8 @@ use crate::chipset::{
     i8255::i8255_init, i8259::I8259_t, i8259::i8259_init, uart::uart_init,
 };
 use crate::cpu::instruction_set::cpu_reset;
-use crate::machine_defines::*;
+use crate::cpu::types::CPU_t;
+use crate::machine_types::*;
 use crate::memory::memory_mapRegister;
 use crate::modules::{
     audio::blaster::{BLASTER_t, blaster_init},
@@ -19,7 +20,7 @@ use crate::modules::{
 };
 use crate::rtc::rtc_init;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
-use crate::types::{CPU_t, KEYSTATE_t};
+use crate::types::KEYSTATE_t;
 use core::ptr::null_mut;
 use std::fs;
 
@@ -54,7 +55,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             OPL3_init(OPL3);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
-        } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL as u64) == 0 {
+        } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
             OPL3_init(OPL3);
             (*machine).mixOPL = 1;

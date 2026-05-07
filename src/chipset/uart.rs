@@ -6,7 +6,7 @@ use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
 use std::collections::VecDeque;
-use std::ptr::write_bytes;
+use std::ptr::{null_mut, write_bytes};
 
 const UART_IRQ_TX_ENABLE: u8 = 2;
 const UART_PENDING_TX: u8 = 2;
@@ -39,6 +39,31 @@ pub struct UART_t {
     pub txCb: Option<TxCb>,
     pub mcrCb: Option<McrCb>,
     pub i8259: *mut I8259_t,
+}
+
+impl UART_t {
+    pub fn new() -> UART_t {
+        UART_t {
+            rx: 0,
+            tx: 0,
+            rxnew: 0,
+            dlab: 0,
+            ien: 0,
+            lcr: 0,
+            mcr: 0,
+            msr: 0,
+            lastmsr: 0,
+            scratch: 0,
+            divisor: 0,
+            irq: 0,
+            pendirq: 0,
+            udata: null_mut(),
+            udata2: null_mut(),
+            txCb: None,
+            mcrCb: None,
+            i8259: null_mut(),
+        }
+    }
 }
 
 //5, 6, 7, or 8 bit words based on bits 1-0 in LCR

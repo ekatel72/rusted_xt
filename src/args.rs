@@ -4,7 +4,7 @@
 
 use crate::chipset::i8259::I8259_t;
 use crate::chipset::uart::{UART_t, uart_init};
-use crate::machine_defines::{
+use crate::machine_types::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
     MACHINE_t,
@@ -198,7 +198,7 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) -> Result<()> {
             for opt in opts {
                 match opt {
                     HardwareOption::Opl => machine.hwflags |= MACHINE_HW_OPL,
-                    HardwareOption::NoOpl => machine.hwflags |= MACHINE_HW_SKIP_OPL as u64,
+                    HardwareOption::NoOpl => machine.hwflags |= MACHINE_HW_SKIP_OPL,
                     HardwareOption::Blaster => machine.hwflags |= MACHINE_HW_BLASTER,
                     HardwareOption::NoBlaster => machine.hwflags |= MACHINE_HW_SKIP_BLASTER,
                     HardwareOption::Rtc => machine.hwflags |= MACHINE_HW_RTC,

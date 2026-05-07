@@ -2,11 +2,12 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::cpu::instruction_set::cpu_registerIntCallback;
-use crate::memory::{cpu_read, cpu_write};
-use crate::types::{
-    BootDrive, CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges,
+use crate::cpu::{
+    instruction_set::cpu_registerIntCallback,
+    types::{CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges},
 };
+use crate::memory::{cpu_read, cpu_write};
+use crate::types::BootDrive;
 use anyhow::{Result, bail};
 use std::cell::RefCell;
 use std::fs;

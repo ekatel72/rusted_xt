@@ -3,14 +3,15 @@
 #![allow(non_upper_case_globals)]
 
 use std::collections::VecDeque;
-use std::ptr::write_bytes;
+use std::ptr::{null_mut, write_bytes};
 
+use crate::cpu::types::CPU_t;
 use crate::memory::{cpu_read, cpu_write};
 use crate::ports::ports_cbRegister;
-use crate::types::{CPU_t, ReadB, WriteB};
+use crate::types::{ReadB, WriteB};
 
-#[derive(Debug, Copy, Clone)]
-pub struct I8237_s__bindgen_ty_1 {
+#[derive(Debug, Default, Copy, Clone)]
+pub struct I8237_s {
     pub page: u32,
     pub addr: u32,
     pub reloadaddr: u32,
@@ -25,14 +26,35 @@ pub struct I8237_s__bindgen_ty_1 {
     pub operation: u8,
 }
 
+impl I8237_s {
+    pub fn new() -> I8237_s {
+        I8237_s::default() 
+    }
+}
+
 #[derive(Debug, Copy, Clone)]
-pub struct I8237_s {
-    pub chan: [I8237_s__bindgen_ty_1; 4usize],
+pub struct I8237_t {
+    pub chan: [I8237_s; 4usize],
     pub flipflop: u8,
     pub memtomem: u8,
     pub cpu: *mut CPU_t,
 }
-pub type I8237_t = I8237_s;
+
+impl I8237_t {
+    pub fn new() -> I8237_t {
+        I8237_t {
+            chan: [
+                I8237_s::new(),
+                I8237_s::new(),
+                I8237_s::new(),
+                I8237_s::new(),
+            ],
+            flipflop: 0,
+            memtomem: 0,
+            cpu: null_mut(),
+        }
+    }
+}
 
 const NUM_PORTS: usize = 16;
 

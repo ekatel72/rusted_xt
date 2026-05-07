@@ -6,7 +6,9 @@ use std::ptr::write_bytes;
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 
-#[derive(Debug, Copy, Clone)]
+const NUM_PORTS: usize = 2;
+
+#[derive(Debug, Default, Copy, Clone)]
 pub struct I8259_t {
     pub imr: u8,
     pub irr: u8,
@@ -18,7 +20,11 @@ pub struct I8259_t {
     pub readmode: u8,
 }
 
-const NUM_PORTS: usize = 2;
+impl I8259_t {
+    pub fn new() -> I8259_t {
+        I8259_t::default()
+    }
+}
 
 pub fn i8259_write(i8259: *mut I8259_t) -> WriteB {
     Box::new(move |portnum, value| unsafe {

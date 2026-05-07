@@ -26,21 +26,23 @@ pub type Bit8u = u8;
 pub type Bit8s = i8;
 
 #[repr(u8)]
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Default, Clone, Debug, PartialEq)]
 pub enum EnvelopeGenNum {
+    #[default]
     Attack = 0,
-    Decay,
-    Sustain,
-    Release,
+    Decay = 1,
+    Sustain = 2,
+    Release = 3,
 }
 
 #[repr(u8)]
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Default, Copy, Clone, Debug, PartialEq)]
 pub enum ChType {
+    #[default]
     Op2 = 0,
-    Op4,
-    Op4_2,
-    Drum,
+    Op4 = 1,
+    Op4_2 = 2,
+    Drum = 3,
 }
 
 #[repr(u8)]
@@ -138,7 +140,7 @@ const envelope_sin: [envelope_sinfunc; 8] = [
     OPL3_EnvelopeCalcSin7_Ptr as envelope_sinfunc,
 ];
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Default, Copy, Clone)]
 pub struct _opl3_writebuf {
     pub time: Bit64u,
     pub reg: Bit16u,
@@ -147,7 +149,7 @@ pub struct _opl3_writebuf {
 pub type opl3_writebuf = _opl3_writebuf;
 
 #[derive(Debug, Copy, Clone)]
-pub struct _opl3_chip {
+pub struct opl3_chip {
     pub channel: [opl3_channel; 18usize],
     pub slot: [opl3_slot; 36usize],
     pub timer: Bit16u,
@@ -184,9 +186,50 @@ pub struct _opl3_chip {
     pub data4: Bit8u,
     pub port: u16,
 }
-pub type opl3_chip = _opl3_chip;
 
-#[derive(Debug, Copy, Clone)]
+impl opl3_chip {
+    pub fn new() -> opl3_chip {
+        opl3_chip {
+            channel: [opl3_channel::default(); 18usize],
+            slot: [opl3_slot::default(); 36usize],
+            timer: 0,
+            eg_timer: 0,
+            eg_timerrem: 0,
+            eg_state: 0,
+            eg_add: 0,
+            newm: 0,
+            nts: 0,
+            rhy: 0,
+            vibpos: 0,
+            vibshift: 0,
+            tremolo: 0,
+            tremolopos: 0,
+            tremoloshift: 0,
+            noise: 0,
+            zeromod: 0,
+            mixbuff: [0; 2usize],
+            rm_hh_bit2: 0,
+            rm_hh_bit3: 0,
+            rm_hh_bit7: 0,
+            rm_hh_bit8: 0,
+            rm_tc_bit3: 0,
+            rm_tc_bit5: 0,
+            rateratio: 0,
+            samplecnt: 0,
+            oldsamples: [0; 2usize],
+            samples: [0; 2usize],
+            writebuf_samplecnt: 0,
+            writebuf_cur: 0,
+            writebuf_last: 0,
+            writebuf_lasttime: 0,
+            writebuf: [opl3_writebuf::default(); OPL_WRITEBUF_SIZE as usize],
+            data4: 0,
+            port: 0,
+        }
+    }
+}
+
+#[derive(Debug, Default, Copy, Clone)]
 pub struct _opl3_slot {
     pub channel: *mut opl3_channel,
     pub chip: *mut opl3_chip,
@@ -220,7 +263,7 @@ pub struct _opl3_slot {
 }
 pub type opl3_slot = _opl3_slot;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Default, Copy, Clone)]
 pub struct _opl3_channel {
     pub slots: [*mut opl3_slot; 2usize],
     pub pair: *mut opl3_channel,

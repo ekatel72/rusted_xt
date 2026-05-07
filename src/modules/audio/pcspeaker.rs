@@ -16,6 +16,16 @@ pub struct PCSPEAKER_t {
     pub pcspeaker_amplitude: i16,
 }
 
+impl PCSPEAKER_t {
+    pub fn new() -> PCSPEAKER_t {
+        PCSPEAKER_t {
+            pcspeaker_gateSelect: 0,
+            pcspeaker_gate: [0; 2usize],
+            pcspeaker_amplitude: 0,
+        }
+    }
+}
+
 pub fn pcspeaker_callback(spk: *mut PCSPEAKER_t) -> Box<dyn FnMut()> {
     Box::new(move || unsafe {
         if (*spk).pcspeaker_gateSelect == PC_SPEAKER_USE_TIMER2 {

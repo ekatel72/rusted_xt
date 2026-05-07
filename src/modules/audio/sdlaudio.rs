@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
 use std::ptr::{null_mut, write_bytes};
 
-use crate::machine_defines::MACHINE_t;
+use crate::machine_types::MACHINE_t;
 use crate::modules::audio::blaster::blaster_getSample;
 use crate::timing::{
     TIMING_ENABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,

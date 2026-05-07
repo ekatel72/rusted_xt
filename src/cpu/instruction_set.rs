@@ -7,11 +7,11 @@ use std::rc::Rc;
 
 use crate::{
     chipset::i8259::{I8259_t, i8259_nextintr},
-    memory::{cpu_read, cpu_write},
-    types::{
+    cpu::types::{
         CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
         regdl, regdx, regsi, regsp, regss,
     },
+    memory::{cpu_read, cpu_write},
 };
 
 pub static byteregtable: [u8; 8] = [
