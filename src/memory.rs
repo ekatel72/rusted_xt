@@ -2,23 +2,17 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::types::CPU_t;
-use core::ffi::c_void;
-use core::mem::transmute;
+use crate::types::{CPU_t, ReadB, WriteB};
 use core::option::Option;
 use core::ptr::null_mut;
 
-pub const MEMORY_RANGE: usize = 1048576;
-pub const MEMORY_MASK: u32 = 1048575;
+pub const MEMORY_RANGE: usize = 0x100000;
+pub const MEMORY_MASK: u32 = 0x0FFFFF;
 
 pub static mut memory_mapRead: [*mut u8; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
 pub static mut memory_mapWrite: [*mut u8; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
-pub static mut memory_udata: [*mut c_void; MEMORY_RANGE] = [null_mut(); MEMORY_RANGE];
-static mut memory_mapReadCallback: Option<ReadBM> = None;
-static mut memory_mapWriteCallback: Option<WriteBM> = None;
-
-pub type ReadBM = fn(udata: *mut c_void, addr: u32) -> u8;
-pub type WriteBM = fn(udata: *mut c_void, addr: u32, data: u8);
+static mut memory_mapReadCallback: Option<ReadB> = None;
+static mut memory_mapWriteCallback: Option<WriteB> = None;
 
 pub fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
     unsafe {
@@ -26,8 +20,8 @@ pub fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
 
         if memory_mapWrite[addr32] != null_mut() {
             *(memory_mapWrite[addr32]) = value;
-        } else if let Some(cb) = memory_mapWriteCallback {
-            cb(memory_udata[addr32], addr32 as u32, value);
+        } else if let Some(cb) = memory_mapWriteCallback.as_mut() {
+            cb(addr32 as u32, value);
         }
     }
 }
@@ -40,11 +34,10 @@ pub fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
             let v = *memory_mapRead[addr32 as usize];
             return v;
         }
-        if let Some(cb) = memory_mapReadCallback {
-            let ud = memory_udata[addr32 as usize];
-            return cb(ud, addr32);
+        if let Some(cb) = memory_mapReadCallback.as_mut() {
+            return cb(addr32);
         }
-        return 0xFF;
+        0xFF
     }
 }
 
@@ -68,22 +61,11 @@ pub fn memory_mapRegister(start: u32, len: u32, readb: *mut u8, writeb: *mut u8)
     }
 }
 
-pub fn memory_mapCallbackRegister(
-    start: u32,
-    count: u32,
-    readb: *mut ReadBM,
-    writeb: *mut WriteBM,
-    udata: *mut c_void,
-) {
+pub fn memory_mapCallbackRegister(readb: ReadB, writeb: WriteB) {
+    // start:0xA0000, count:0x20000
     unsafe {
-        for i in 0..count {
-            if (start + i) >= MEMORY_RANGE as u32 {
-                break;
-            }
-            memory_udata[(start + i) as usize] = udata;
-        }
-        memory_mapReadCallback = transmute(readb);
-        memory_mapWriteCallback = transmute(writeb);
+        memory_mapReadCallback = Some(readb);
+        memory_mapWriteCallback = Some(writeb);
     }
 }
 
@@ -92,7 +74,6 @@ pub fn memory_init() {
         for i in 0..MEMORY_RANGE {
             memory_mapRead[i] = null_mut();
             memory_mapWrite[i] = null_mut();
-            memory_udata[i] = null_mut();
         }
         memory_mapReadCallback = None;
         memory_mapWriteCallback = None;

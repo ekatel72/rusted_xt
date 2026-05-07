@@ -2,7 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::memory::{ReadBM, WriteBM};
 use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::ports::ports_cbRegister;
@@ -13,7 +12,6 @@ use crate::timing::{
 };
 use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
 use std::collections::VecDeque;
@@ -275,13 +273,7 @@ pub fn vga_init(console: Arc<Mutex<SdlConsole>>) {
         }
         ports_cbRegister(0x3B4, read_bs, read_ws, write_bs, write_ws);
 
-        memory_mapCallbackRegister(
-            0xA0000,
-            0x20000,
-            vga_readmemory as *mut ReadBM,
-            vga_writememory as *mut WriteBM,
-            null_mut(),
-        );
+        memory_mapCallbackRegister(vga_readmemory(), vga_writememory());
 
         if let Ok(buf) = fs::read("roms/video/et4000.bin") {
             if buf.len() == 32768 {
@@ -828,24 +820,24 @@ fn renderer() -> impl FnMut() {
     }
 }
 
-pub fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
-    unsafe {
+pub fn vga_writememory() -> WriteB {
+    Box::new(move |addr, value| unsafe {
         if (vga_misc & 0x02) == 0 {
             return; //RAM writes are disabled
         }
 
-        addr -= 0xA0000;
-        addr = (addr - vga_membase) & vga_memmask;
+        let mut addr = addr as usize - 0xA0000;
+        addr = (addr - vga_membase as usize) & vga_memmask as usize;
 
         if (vga_gfxd[0x05] & 0x10) != 0 {
             //host odd/even mode (text)
-            vga_RAM[(addr & 1) as usize][(addr >> 1) as usize] = value;
+            vga_RAM[addr & 1][addr >> 1] = value;
             return;
         }
 
         if (vga_seqd[0x04] & 0x08) != 0 {
             //chain-4
-            vga_RAM[(addr & 3) as usize][(addr >> 2) as usize] = value;
+            vga_RAM[addr & 3][addr >> 2] = value;
             return;
         }
 
@@ -869,7 +861,7 @@ pub fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
                         let temp = vga_dologic(temp, vga_latch[plane as usize]);
                         let temp = (temp & vga_gfxd[0x08])
                             | (vga_latch[plane as usize] & (!vga_gfxd[0x08]));
-                        vga_RAM[plane as usize][addr as usize] = temp;
+                        vga_RAM[plane as usize][addr] = temp;
                     }
                 }
             }
@@ -911,44 +903,44 @@ pub fn vga_writememory(_: *mut c_void, mut addr: u32, value: u8) {
             }
             _ => {}
         }
-    }
+    })
 }
 
-pub fn vga_readmemory(_: *mut c_void, mut addr: u32) -> u8 {
-    unsafe {
-        addr -= 0xA0000;
-        addr = (addr - vga_membase) & vga_memmask;
+pub fn vga_readmemory() -> ReadB {
+    Box::new(move |addr| unsafe {
+        let mut addr = addr as usize - 0xA0000;
+        addr = (addr - vga_membase as usize) & vga_memmask as usize;
 
         if (vga_gfxd[0x05] & 0x10) != 0 {
             //host odd/even mode (text)
-            return vga_RAM[(addr & 1) as usize][(addr >> 1) as usize];
+            return vga_RAM[addr & 1][addr >> 1];
         }
 
         if (vga_seqd[0x04] & 0x08) != 0 {
             //chain-4
-            return vga_RAM[(addr & 3) as usize][(addr >> 2) as usize];
+            return vga_RAM[addr & 3][addr >> 2];
         }
 
-        vga_latch[0] = vga_RAM[0][addr as usize];
-        vga_latch[1] = vga_RAM[1][addr as usize];
-        vga_latch[2] = vga_RAM[2][addr as usize];
-        vga_latch[3] = vga_RAM[3][addr as usize];
+        vga_latch[0] = vga_RAM[0][addr];
+        vga_latch[1] = vga_RAM[1][addr];
+        vga_latch[2] = vga_RAM[2][addr];
+        vga_latch[3] = vga_RAM[3][addr];
 
         if vga_rmode == 0 {
             if (vga_readmap as usize) < vga_RAM.len() {
-                return vga_RAM[vga_readmap as usize][addr as usize];
+                return vga_RAM[vga_readmap as usize][addr];
             }
         }
         let mut ret: u8 = 0;
         for plane in 0..4 {
             if (vga_gfxd[0x07] & (1 << plane)) != 0 {
                 //color don't care bit check
-                if (vga_RAM[plane as usize][addr as usize] & 0x0F) == (vga_gfxd[0x02] & 0x0F) {
+                if (vga_RAM[plane as usize][addr] & 0x0F) == (vga_gfxd[0x02] & 0x0F) {
                     //compare RAM value with color compare register
                     ret |= 1 << plane; //set bit if true
                 }
             }
         }
         ret
-    }
+    })
 }
