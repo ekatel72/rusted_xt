@@ -9,10 +9,11 @@ use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
 use crate::memory::memory_mapRegister;
+use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::{
-    audio::blaster::{BLASTER_t, blaster_init},
-    audio::nukedopl::{OPL3_init, opl3_chip},
-    audio::pcspeaker::{PCSPEAKER_t, pcspeaker_init},
+    audio::blaster::BLASTER_t,
+    audio::nukedopl::OPL3,
+    audio::pcspeaker::PCSPEAKER_t,
     input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset},
     video::vga::vga_init,
 };
@@ -34,8 +35,9 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let pcspeaker = (&mut (*machine).pcspeaker) as *mut PCSPEAKER_t;
         let CPU = (&mut (*machine).CPU) as *mut CPU_t;
         let KeyState = (&mut (*machine).KeyState) as *mut KEYSTATE_t;
+        let sdl_audio = (&mut (*machine).sdl_audio) as *mut SdlAudio;
         let blaster = (&mut (*machine).blaster) as *mut BLASTER_t;
-        let OPL3 = (&mut (*machine).OPL3) as *mut opl3_chip;
+        let OPL3 = (&mut (*machine).OPL3) as *mut OPL3;
         let uart0 = (&mut (*machine).UART[0]) as *mut UART_t;
         let uart1 = (&mut (*machine).UART[1]) as *mut UART_t;
         let hwflags = (*machine).hwflags;
@@ -43,19 +45,20 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         I8253_t::init(i8253, i8259, pcspeaker);
         I8237_t::init(i8237, CPU);
         I8255_t::init(i8255, KeyState, pcspeaker);
-        pcspeaker_init(pcspeaker);
+        PCSPEAKER_t::init(pcspeaker);
+        SdlAudio::init(sdl_audio, machine);
 
         //check machine HW flags and init devices accordingly
         if ((*machine).hwflags & MACHINE_HW_BLASTER) != 0
             && ((*machine).hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            blaster_init(blaster, i8237, i8259, 0x220, 1, 5);
-            OPL3_init(OPL3);
+            BLASTER_t::init(blaster, i8237, i8259, 0x220, 1, 5);
+            OPL3::init(OPL3);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
         } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            OPL3_init(OPL3);
+            OPL3::init(OPL3);
             (*machine).mixOPL = 1;
         }
         if (hwflags & MACHINE_HW_RTC) != 0 && (hwflags & MACHINE_HW_SKIP_RTC) == 0 {

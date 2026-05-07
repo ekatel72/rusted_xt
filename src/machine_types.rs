@@ -6,7 +6,8 @@ use crate::chipset::{
     i8237::I8237_t, i8253::I8253_t, i8255::I8255_t, i8259::I8259_t, uart::UART_t,
 };
 use crate::cpu::types::CPU_t;
-use crate::modules::audio::{blaster::BLASTER_t, nukedopl::opl3_chip, pcspeaker::PCSPEAKER_t};
+use crate::modules::audio::sdlaudio::SdlAudio;
+use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER_t};
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::KEYSTATE_t;
@@ -38,12 +39,13 @@ pub struct MACHINE_t {
     pub i8237: I8237_t,
     pub i8255: I8255_t,
     pub UART: [UART_t; 2usize],
-    pub OPL3: opl3_chip,
+    pub OPL3: OPL3,
     pub mixOPL: u8,
     pub blaster: BLASTER_t,
     pub mixBlaster: u8,
     pub pcspeaker: PCSPEAKER_t,
     pub KeyState: KEYSTATE_t,
+    pub sdl_audio: SdlAudio,
     pub hwflags: u64,
     pub pcap_if: i32,
     pub baudrate: u32,
@@ -61,12 +63,13 @@ impl MACHINE_t {
             i8237: I8237_t::new(),
             i8255: I8255_t::new(),
             UART: [UART_t::new(), UART_t::new()],
-            OPL3: opl3_chip::new(),
+            OPL3: OPL3::new(),
             mixOPL: 0,
             blaster: BLASTER_t::new(),
             mixBlaster: 0,
             pcspeaker: PCSPEAKER_t::new(),
             KeyState: KEYSTATE_t::new(),
+            sdl_audio: SdlAudio::new(),
             hwflags: 0,
             pcap_if: 0,
             baudrate: 0,
@@ -75,6 +78,11 @@ impl MACHINE_t {
             memory: Vec::new(),
             bios_disk: BiosDisk::build(),
         }
+    }
+
+    pub fn update_sample_timing(&mut self) {
+        let ptr = (&mut self.sdl_audio) as *mut SdlAudio;
+        SdlAudio::updateSampleTiming(ptr);
     }
 }
 

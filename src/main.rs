@@ -24,7 +24,6 @@ use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::machine_init;
 use crate::machine_types::MACHINE_t;
 use crate::memory::memory_init;
-use crate::modules::audio::sdlaudio::{sdlaudio_init, sdlaudio_updateSampleTiming};
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
@@ -79,6 +78,7 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
 fn main() -> Result<()> {
     unsafe {
         let mut machine = MACHINE_t::new();
+        let machine = &mut machine;
         let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
 
         println!("{} (c)2020 Mike Chambers\n", &title);
@@ -90,19 +90,18 @@ fn main() -> Result<()> {
 
         machine.pcap_if = -1;
         let args = crate::args::Args::parse();
-        apply_args(&args, &mut machine)?;
+        apply_args(&args, machine)?;
 
         if let Err(_) = machine.console.set(SdlConsole::build(title)) {
             bail!("OnceLock::set() failed");
         }
-        sdlaudio_init(&mut machine);
-        machine_init(&mut machine);
+        machine_init(machine);
 
         timing_addTimer(optimer(), 10.0, TIMING_ENABLED);
         cpuLimitTimer = timing_addTimer(cputimer(), 10000.0, TIMING_DISABLED);
-        let limitCPU: bool = set_speed(&mut machine);
+        let limitCPU: bool = set_speed(machine);
         let mut curloop: u32 = 0;
-        let con = machine.console.get_mut().unwrap();
+        let con = machine.console.get_mut().unwrap().clone();
 
         while running {
             if !limitCPU {
@@ -115,7 +114,7 @@ fn main() -> Result<()> {
                 goCPU = false;
             }
             timing_loop();
-            sdlaudio_updateSampleTiming();
+            machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {
                 let evt = con.lock().unwrap()._loop();

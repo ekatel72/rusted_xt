@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::ptr::{null_mut, write_bytes};
 
 use crate::chipset::i8259::I8259_t;
-use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_setGateState};
+use crate::modules::audio::pcspeaker::PCSPEAKER_t;
 use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
@@ -198,7 +198,7 @@ impl I8253_t {
 
             for i in 0..3 {
                 if (i == 2) && (*i8253).mode[2] != 3 {
-                    pcspeaker_setGateState((*i8253).cbdata.pcspeaker, PC_SPEAKER_GATE_TIMER2, 0);
+                    PCSPEAKER_t::setGateState((*i8253).cbdata.pcspeaker, PC_SPEAKER_GATE_TIMER2, 0);
                 }
                 if (*i8253).active[i] != 0 {
                     match (*i8253).mode[i] {
@@ -233,7 +233,7 @@ impl I8253_t {
                                     Self::timerCallback0(i8259);
                                 }
                                 if i == 2 {
-                                    pcspeaker_setGateState(
+                                    PCSPEAKER_t::setGateState(
                                         (*i8253).cbdata.pcspeaker,
                                         PC_SPEAKER_GATE_TIMER2,
                                         if (*i8253).reload[i] < 50 {

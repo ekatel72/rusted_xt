@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::ptr::{null_mut, write_bytes};
 
-use crate::modules::audio::pcspeaker::{PCSPEAKER_t, pcspeaker_selectGate, pcspeaker_setGateState};
+use crate::modules::audio::pcspeaker::PCSPEAKER_t;
 use crate::ports::ports_cbRegister;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
 use crate::types::{
@@ -82,11 +82,11 @@ impl I8255_t {
                 }
                 1 => {
                     if value & 0x01 != 0 {
-                        pcspeaker_selectGate((*i8255).pcspeaker, PC_SPEAKER_USE_TIMER2);
+                        PCSPEAKER_t::selectGate((*i8255).pcspeaker, PC_SPEAKER_USE_TIMER2);
                     } else {
-                        pcspeaker_selectGate((*i8255).pcspeaker, PC_SPEAKER_USE_DIRECT);
+                        PCSPEAKER_t::selectGate((*i8255).pcspeaker, PC_SPEAKER_USE_DIRECT);
                     }
-                    pcspeaker_setGateState(
+                    PCSPEAKER_t::setGateState(
                         (*i8255).pcspeaker,
                         PC_SPEAKER_GATE_DIRECT,
                         (value >> 1) & 1,
