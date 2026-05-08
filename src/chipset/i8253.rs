@@ -7,7 +7,7 @@ use std::ptr::{null_mut, write_bytes};
 use crate::chipset::i8259::I8259_t;
 use crate::modules::audio::pcspeaker::PCSPEAKER_t;
 use crate::ports::ports_cbRegister;
-use crate::timing::{TIMING_ENABLED, timing_addTimer};
+use crate::timing::{TIMING_ENABLED, Timing};
 use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
 
 const NUM_PORTS: usize = 4;
@@ -53,7 +53,12 @@ impl I8253_t {
         }
     }
 
-    pub fn init(i8253: *mut I8253_t, i8259: *mut I8259_t, pcspeaker: *mut PCSPEAKER_t) {
+    pub fn init(
+        timing: *mut Timing,
+        i8253: *mut I8253_t,
+        i8259: *mut I8259_t,
+        pcspeaker: *mut PCSPEAKER_t,
+    ) {
         unsafe {
             write_bytes(i8253, 0, 1);
 
@@ -62,7 +67,7 @@ impl I8253_t {
             (*i8253).cbdata.pcspeaker = pcspeaker;
 
             let pit_ptr = &mut (*i8253).cbdata as *mut I8253CB_t;
-            timing_addTimer(Self::tickCallback(pit_ptr), 48000.0, TIMING_ENABLED); //79545.47
+            Timing::addTimer(timing, Self::tickCallback(pit_ptr), 48000.0, TIMING_ENABLED); //79545.47
 
             let mut read_bs = VecDeque::new();
             let mut read_ws = VecDeque::new();

@@ -2,7 +2,7 @@
 
 use std::ptr::write_bytes;
 
-use crate::timing::{TIMING_ENABLED, timing_addTimer};
+use crate::timing::{TIMING_ENABLED, Timing};
 use crate::types::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_GATE_TIMER2, PC_SPEAKER_USE_TIMER2, SAMPLE_RATE,
 };
@@ -25,11 +25,11 @@ impl PCSPEAKER_t {
         }
     }
 
-    pub fn init(spk: *mut PCSPEAKER_t) {
+    pub fn init(timing: *mut Timing, spk: *mut PCSPEAKER_t) {
         unsafe {
             write_bytes(spk, 0, 1);
             (*spk).pcspeaker_gateSelect = PC_SPEAKER_GATE_DIRECT;
-            timing_addTimer(Self::callback(spk), SAMPLE_RATE, TIMING_ENABLED);
+            Timing::addTimer(timing, Self::callback(spk), SAMPLE_RATE, TIMING_ENABLED);
         }
     }
 

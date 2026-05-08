@@ -29,8 +29,7 @@ use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
 use crate::ports::ports_init;
-use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, timing_addTimer, timing_init};
-use crate::timing::{timing_loop, timing_timerEnable};
+use crate::timing::{TIMING_DISABLED, TIMING_ENABLED, Timing};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::{Result, bail};
 use clap::Parser;
@@ -68,7 +67,8 @@ fn set_speed(mach: *mut MACHINE_t) -> bool {
                 spd,
                 instructionsperloop * 10000
             );
-            timing_timerEnable(cpuLimitTimer);
+            let timing: *mut Timing = &mut (*mach).timing;
+            Timing::timerEnable(timing, cpuLimitTimer);
             return true;
         }
         false
@@ -85,7 +85,6 @@ fn main() -> Result<()> {
         println!("[A portable, open source 80186 PC emulator]\n\n");
 
         ports_init();
-        timing_init();
         memory_init();
 
         machine.pcap_if = -1;
@@ -98,8 +97,9 @@ fn main() -> Result<()> {
         }
         machine_init(machine);
 
-        timing_addTimer(optimer(), 10.0, TIMING_ENABLED);
-        cpuLimitTimer = timing_addTimer(cputimer(), 10000.0, TIMING_DISABLED);
+        let timing: *mut Timing = &mut machine.timing;
+        Timing::addTimer(timing, optimer(), 10.0, TIMING_ENABLED);
+        cpuLimitTimer = Timing::addTimer(timing, cputimer(), 10000.0, TIMING_DISABLED);
         let limitCPU: bool = set_speed(machine);
         let mut curloop: u32 = 0;
         let con = machine.console.get_mut().unwrap().clone();
@@ -114,7 +114,7 @@ fn main() -> Result<()> {
                 ops += instructionsperloop as u64;
                 goCPU = false;
             }
-            timing_loop();
+            Timing::tick(timing);
             machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {

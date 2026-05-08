@@ -15,7 +15,7 @@ use crate::modules::{
     input::mouse::MOUSE_t, video::vga::vga_init,
 };
 use crate::rtc::rtc_init;
-use crate::timing::{TIMING_ENABLED, timing_addTimer};
+use crate::timing::{TIMING_ENABLED, Timing};
 use crate::types::KEYSTATE_t;
 use core::ptr::null_mut;
 use std::fs;
@@ -38,18 +38,20 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let uart0 = (&mut (*machine).UART[0]) as *mut UART_t;
         let uart1 = (&mut (*machine).UART[1]) as *mut UART_t;
         let hwflags = (*machine).hwflags;
+        let timing: *mut Timing = &mut (*machine).timing;
+        Timing::init(timing);
         I8259_t::init(i8259);
-        I8253_t::init(i8253, i8259, pcspeaker);
+        I8253_t::init(timing, i8253, i8259, pcspeaker);
         I8237_t::init(i8237, CPU);
-        I8255_t::init(i8255, KeyState, pcspeaker);
-        PCSPEAKER_t::init(pcspeaker);
+        I8255_t::init(timing, i8255, KeyState, pcspeaker);
+        PCSPEAKER_t::init(timing, pcspeaker);
         SdlAudio::init(sdl_audio, machine);
 
         //check machine HW flags and init devices accordingly
         if ((*machine).hwflags & MACHINE_HW_BLASTER) != 0
             && ((*machine).hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            BLASTER_t::init(blaster, i8237, i8259, 0x220, 1, 5);
+            BLASTER_t::init(blaster, i8237, i8259, timing, 0x220, 1, 5);
             OPL3::init(OPL3);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
@@ -78,7 +80,8 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 null_mut(),
             );
             MOUSE_t::init(mouse, uart0);
-            timing_addTimer(
+            Timing::addTimer(
+                timing,
                 MOUSE_t::rxpoll(mouse),
                 ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
@@ -100,7 +103,8 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 null_mut(),
             );
             MOUSE_t::init(&mut (*machine).mouse, uart1);
-            timing_addTimer(
+            Timing::addTimer(
+                timing,
                 MOUSE_t::rxpoll(mouse),
                 ((*machine).baudrate / 9) as f64,
                 TIMING_ENABLED,
@@ -110,7 +114,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         cpu_reset(CPU);
         (*machine).bios_disk.init(CPU);
 
-        vga_init((*machine).console.get_mut().unwrap().clone());
+        vga_init(timing, (*machine).console.get_mut().unwrap().clone());
     }
 }
 

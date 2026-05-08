@@ -10,10 +10,7 @@ use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
 };
 use crate::modules::video::sdlevent::*;
-use crate::timing::{
-    TIMING_DISABLED, timing_addTimer, timing_getCur, timing_getFreq, timing_timerDisable,
-    timing_timerEnable, timing_updateIntervalFreq,
-};
+use crate::timing::{TIMING_DISABLED, Timing};
 use crate::types::{MOUSE_NEITHER, MOUSE_UNPRESSED, SDL_Keycode};
 
 use core::cmp::{max, min};
@@ -137,6 +134,7 @@ pub struct SdlConsole {
     pub doRepeat: bool,
     pub keyTimer: Option<u32>,
     pub mouse: *mut MOUSE_t,
+    pub timing: *mut Timing,
 }
 
 impl SdlConsole {
@@ -178,7 +176,7 @@ impl SdlConsole {
                 SDL_DestroyRenderer(renderer);
                 panic!("SDL_CreateTexture failed");
             }
-
+            let timing: *mut Timing = &mut machine.timing;
             let inst = Arc::new(Mutex::new(SdlConsole {
                 title,
                 window,
@@ -197,8 +195,14 @@ impl SdlConsole {
                 doRepeat: false,
                 keyTimer: None,
                 mouse,
+                timing,
             }));
-            let keyTimer = timing_addTimer(Self::keyRepeat(inst.clone()), 2.0, TIMING_DISABLED);
+            let keyTimer = Timing::addTimer(
+                timing,
+                Self::keyRepeat(timing, inst.clone()),
+                2.0,
+                TIMING_DISABLED,
+            );
             inst.lock().unwrap().keyTimer = Some(keyTimer);
             inst
         }
@@ -256,7 +260,7 @@ impl SdlConsole {
 
     pub fn blit(&mut self, pixels: *mut u32, w: i32, h: i32, stride: i32) {
         unsafe {
-            let curtime = timing_getCur();
+            let curtime = Timing::getCur();
 
             if (w != self.curw) || (h != self.curh) {
                 self.set_window(w, h);
@@ -282,7 +286,7 @@ impl SdlConsole {
                     }
                     curavg /= max(1, avgcount);
 
-                    let v = ((timing_getFreq() * 10) / max(1, curavg)) / 10;
+                    let v = ((Timing::getFreq(self.timing) * 10) / max(1, curavg)) / 10;
                     let s = format!("{:.2} FPS", v);
                     self.set_title(&s);
                 }
@@ -328,8 +332,12 @@ impl SdlConsole {
                                 return SDLCONSOLE_EVENT_NONE;
                             } else {
                                 self.lastKey = self.curkey;
-                                timing_updateIntervalFreq(self.keyTimer.unwrap(), 2.0);
-                                timing_timerEnable(self.keyTimer.unwrap());
+                                Timing::updateIntervalFreq(
+                                    self.timing,
+                                    self.keyTimer.unwrap(),
+                                    2.0,
+                                );
+                                Timing::timerEnable(self.timing, self.keyTimer.unwrap());
                                 return SDLCONSOLE_EVENT_KEY;
                             }
                         }
@@ -347,7 +355,7 @@ impl SdlConsole {
                     }
                     self.curkey = Self::translateScancode(event.key.keysym.sym) | 0x80;
                     if (self.curkey & 0x7F) == self.lastKey {
-                        timing_timerDisable(self.keyTimer.unwrap());
+                        Timing::timerDisable(self.timing, self.keyTimer.unwrap());
                     }
                     return if self.curkey == 0x80 {
                         SDLCONSOLE_EVENT_NONE
@@ -421,11 +429,11 @@ impl SdlConsole {
         }
     }
 
-    fn keyRepeat(con: Arc<Mutex<SdlConsole>>) -> Box<dyn FnMut()> {
+    fn keyRepeat(timing: *mut Timing, con: Arc<Mutex<SdlConsole>>) -> Box<dyn FnMut()> {
         Box::new(move || {
             let mut con = con.lock().unwrap();
             con.doRepeat = true;
-            timing_updateIntervalFreq(con.keyTimer.unwrap(), 15.0);
+            Timing::updateIntervalFreq(timing, con.keyTimer.unwrap(), 15.0);
         })
     }
 

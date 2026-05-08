@@ -4,10 +4,7 @@
 
 use crate::chipset::{i8237::I8237_t, i8259::I8259_t};
 use crate::ports::ports_cbRegister;
-use crate::timing::{
-    TIMING_DISABLED, timing_addTimer, timing_timerDisable, timing_timerEnable,
-    timing_updateIntervalFreq,
-};
+use crate::timing::{TIMING_DISABLED, Timing};
 use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
@@ -22,6 +19,7 @@ const NUM_PORTS: usize = 16;
 pub struct BLASTER_t {
     pub i8237: *mut I8237_t,
     pub i8259: *mut I8259_t,
+    pub timing: *mut Timing,
     pub dspenable: u8,
     pub sample: i16,
     pub readbuf: [u8; 16usize],
@@ -47,6 +45,7 @@ impl BLASTER_t {
         BLASTER_t {
             i8237: null_mut(),
             i8259: null_mut(),
+            timing: null_mut(),
             dspenable: 0,
             sample: 0,
             readbuf: [0; 16usize],
@@ -72,6 +71,7 @@ impl BLASTER_t {
         blaster: *mut BLASTER_t,
         i8237: *mut I8237_t,
         i8259: *mut I8259_t,
+        timing: *mut Timing,
         base: u16,
         dma: u8,
         irq: u8,
@@ -80,6 +80,7 @@ impl BLASTER_t {
             write_bytes(blaster, 0, 1);
             (*blaster).i8237 = i8237;
             (*blaster).i8259 = i8259;
+            (*blaster).timing = timing;
             (*blaster).dmachan = dma;
             (*blaster).irq = irq;
 
@@ -94,8 +95,12 @@ impl BLASTER_t {
                 write_ws.push_back(None);
             }
             ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
-            (*blaster).timer =
-                timing_addTimer(Self::generateSample(blaster), 22050.0, TIMING_DISABLED);
+            (*blaster).timer = Timing::addTimer(
+                timing,
+                Self::generateSample(blaster),
+                22050.0,
+                TIMING_DISABLED,
+            );
         }
     }
 
@@ -145,7 +150,7 @@ impl BLASTER_t {
                         (*blaster).autoinit = 0;
                         (*blaster).dorecord = if (*blaster).lastcmd == 0x24 { 1 } else { 0 };
                         (*blaster).activedma = 1;
-                        timing_timerEnable((*blaster).timer);
+                        Timing::timerEnable((*blaster).timing, (*blaster).timer);
                     }
                     return;
                 }
@@ -153,7 +158,11 @@ impl BLASTER_t {
                     //set time constant
                     (*blaster).timeconst = value;
                     (*blaster).samplerate = 1000000.0 / (256.0 - value as f64);
-                    timing_updateIntervalFreq((*blaster).timer, (*blaster).samplerate);
+                    Timing::updateIntervalFreq(
+                        (*blaster).timing,
+                        (*blaster).timer,
+                        (*blaster).samplerate,
+                    );
                     (*blaster).lastcmd = 0;
                     return;
                 }
@@ -181,7 +190,7 @@ impl BLASTER_t {
                         (*blaster).dmacount = 0;
                         (*blaster).silencedsp = 1;
                         (*blaster).autoinit = 0;
-                        timing_timerEnable((*blaster).timer);
+                        Timing::timerEnable((*blaster).timing, (*blaster).timer);
                     }
                     return;
                 }
@@ -223,7 +232,7 @@ impl BLASTER_t {
                     (*blaster).autoinit = 1;
                     (*blaster).dorecord = if value == 0x2C { 1 } else { 0 };
                     (*blaster).activedma = 1;
-                    timing_timerEnable((*blaster).timer);
+                    Timing::timerEnable((*blaster).timing, (*blaster).timer);
                 }
                 0x20 => Self::putreadbuf(blaster, 128), //direct DAC, 8-bit record
                 0x40 => {}                              //set time constant
@@ -235,7 +244,7 @@ impl BLASTER_t {
                 0xD0 => {
                     //halt DMA operation, 8-bit
                     (*blaster).activedma = 0;
-                    timing_timerDisable((*blaster).timer);
+                    Timing::timerDisable((*blaster).timing, (*blaster).timer);
                 }
                 0xD1 => {
                     //speaker on
@@ -245,7 +254,7 @@ impl BLASTER_t {
                 0xD4 => {
                     //continue DMA operation, 8-bit
                     (*blaster).activedma = 1;
-                    timing_timerEnable((*blaster).timer);
+                    Timing::timerEnable((*blaster).timing, (*blaster).timer);
                 }
                 0xDA => {
                     //exit auto-initialize DMA operation, 8-bit
@@ -304,7 +313,7 @@ impl BLASTER_t {
                 I8259_t::doirq((*blaster).i8259, (*blaster).irq);
                 if (*blaster).autoinit == 0 {
                     (*blaster).activedma = 0;
-                    timing_timerDisable((*blaster).timer);
+                    Timing::timerDisable((*blaster).timing, (*blaster).timer);
                 }
             }
 
