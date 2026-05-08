@@ -14,6 +14,7 @@ Thumbs.db
 *.ilk
 *.log
 *.o
+*.img
 [Bb]in
 [Dd]ebug*/
 *.sbr
@@ -25,7 +26,7 @@ _ReSharper*/
 .vscode
 .DS_Store
 /bindgen
-
+/roms
 
 # Added by cargo
 
