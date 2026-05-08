@@ -62,15 +62,18 @@ impl BiosDisk {
         }
     }
 
-    pub fn init(&'static mut self, cpu: *mut CPU_t) {
-        let cb13 = Rc::new(RefCell::new(|cpu, intnum| {
-            let mut bd13 = self.__bios_disk.clone();
-            __BiosDisk::int13h(&mut bd13, cpu, intnum);
+    pub fn init(&mut self, cpu: *mut CPU_t) {
+        let mut lastah: u8 = 0;
+        let mut lastcf: u8 = 0;
+        let ptr = self as *mut BiosDisk;
+        let cb13 = Rc::new(RefCell::new(move |cpu, intnum| unsafe {
+            let mut bd13 = (*ptr).__bios_disk.clone();
+            (lastah, lastcf) = __BiosDisk::int13h(&mut bd13, cpu, intnum, lastah, lastcf);
         }));
         cpu_registerIntCallback(cpu, 0x13, cb13);
 
-        let cb19 = Rc::new(RefCell::new(|cpu, intnum| {
-            let mut bd19 = self.__bios_disk.clone();
+        let cb19 = Rc::new(RefCell::new(move |cpu, intnum| unsafe {
+            let mut bd19 = (*ptr).__bios_disk.clone();
             __BiosDisk::int19h(&mut bd19, cpu, intnum);
         }));
         cpu_registerIntCallback(cpu, 0x19, cb19);
@@ -233,13 +236,17 @@ impl __BiosDisk {
         }
     }
 
-    fn int13h(bd: &mut Rc<RefCell<__BiosDisk>>, cpu: *mut CPU_t, intnum: u8) {
+    fn int13h(
+        bd: &mut Rc<RefCell<__BiosDisk>>,
+        cpu: *mut CPU_t,
+        intnum: u8,
+        mut lastah: u8,
+        mut lastcf: u8,
+    ) -> (u8, u8) {
         unsafe {
             if intnum != 0x13 {
-                return;
+                return (lastah, lastcf);
             }
-            static mut lastah: u8 = 0;
-            static mut lastcf: u8 = 0;
             let mut curdisk: u8;
 
             curdisk = (*cpu).regs.byteregs[regdl];
@@ -249,7 +256,7 @@ impl __BiosDisk {
             if curdisk > 3 {
                 (*cpu).cf = 1;
                 (*cpu).regs.byteregs[regah] = 1;
-                return;
+                return (lastah, lastcf);
             }
 
             let mut bd = bd.borrow_mut();
@@ -263,7 +270,7 @@ impl __BiosDisk {
                     //return last status
                     (*cpu).regs.byteregs[regah] = lastah;
                     (*cpu).cf = lastcf;
-                    return;
+                    return (lastah, lastcf);
                 }
                 2 => {
                     //read sector(s) into memory
@@ -359,6 +366,7 @@ impl __BiosDisk {
             if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
                 cpu_write(cpu, 0x474, (*cpu).regs.byteregs[regah]);
             }
+            (lastah, lastcf)
         }
     }
 
