@@ -92,7 +92,8 @@ fn main() -> Result<()> {
         let args = crate::args::Args::parse();
         apply_args(&args, machine)?;
 
-        if let Err(_) = machine.console.set(SdlConsole::build(title)) {
+        let console = SdlConsole::build(title, machine);
+        if let Err(_) = machine.console.set(console) {
             bail!("OnceLock::set() failed");
         }
         machine_init(machine);

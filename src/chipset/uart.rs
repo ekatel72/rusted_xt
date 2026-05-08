@@ -19,9 +19,8 @@ const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 const NUM_PORTS: usize = 8;
 
 pub type TxCb = fn(arg1: *mut c_void, arg2: u8);
-pub type McrCb = fn(arg1: *mut c_void, arg2: u8);
+pub type McrCb = Box<dyn FnMut(*mut c_void, u8)>;
 
-#[derive(Debug, Copy, Clone)]
 pub struct UART_t {
     pub rx: u8,
     pub tx: u8,
@@ -154,7 +153,7 @@ impl UART_t {
                 0x04 => {
                     //MCR
                     (*uart).mcr = value;
-                    if let Some(func) = (*uart).mcrCb {
+                    if let Some(func) = (*uart).mcrCb.as_mut() {
                         func((*uart).udata2, value);
                     }
                 }

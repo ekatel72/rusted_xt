@@ -2,8 +2,9 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::machine_types::MACHINE_t;
 use crate::modules::input::mouse::{
-    MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED, mouse_action,
+    MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED, MOUSE_t,
 };
 use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
@@ -135,11 +136,13 @@ pub struct SdlConsole {
     pub lasttime: u64,
     pub doRepeat: bool,
     pub keyTimer: Option<u32>,
+    pub mouse: *mut MOUSE_t,
 }
 
 impl SdlConsole {
-    pub fn build(title: String) -> Arc<Mutex<SdlConsole>> {
+    pub fn build(title: String, machine: &mut MACHINE_t) -> Arc<Mutex<SdlConsole>> {
         unsafe {
+            let mouse: *mut MOUSE_t = &mut machine.mouse;
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 panic!("SDL_Init failed");
             };
@@ -193,6 +196,7 @@ impl SdlConsole {
                 lasttime: 0,
                 doRepeat: false,
                 keyTimer: None,
+                mouse,
             }));
             let keyTimer = timing_addTimer(Self::keyRepeat(inst.clone()), 2.0, TIMING_DISABLED);
             inst.lock().unwrap().keyTimer = Some(keyTimer);
@@ -353,7 +357,8 @@ impl SdlConsole {
                 }
                 SDL_MOUSEMOTION => {
                     if self.grabbed {
-                        mouse_action(
+                        MOUSE_t::action(
+                            self.mouse,
                             MOUSE_ACTION_MOVE,
                             MOUSE_NEITHER as u8,
                             max(-128, min(event.motion.xrel, 127)),
@@ -379,7 +384,7 @@ impl SdlConsole {
                         } else {
                             MOUSE_UNPRESSED as u8
                         };
-                        mouse_action(action, state, 0, 0);
+                        MOUSE_t::action(self.mouse, action, state, 0, 0);
                     }
                     return SDLCONSOLE_EVENT_NONE;
                 }

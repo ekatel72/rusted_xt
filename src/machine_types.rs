@@ -9,6 +9,7 @@ use crate::cpu::types::CPU_t;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER_t};
 use crate::modules::disk::biosdisk::BiosDisk;
+use crate::modules::input::mouse::MOUSE_t;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::types::KEYSTATE_t;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -53,6 +54,7 @@ pub struct MACHINE_t {
     pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
     pub memory: Vec<Vec<u8>>,
     pub bios_disk: BiosDisk,
+    pub mouse: MOUSE_t,
 }
 impl MACHINE_t {
     pub fn new() -> MACHINE_t {
@@ -77,6 +79,7 @@ impl MACHINE_t {
             console: OnceLock::new(),
             memory: Vec::new(),
             bios_disk: BiosDisk::build(),
+            mouse: MOUSE_t::new(),
         }
     }
 

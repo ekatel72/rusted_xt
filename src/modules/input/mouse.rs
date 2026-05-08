@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::uart::UART_t;
+use crate::chipset::uart::{McrCb, UART_t};
 use core::ffi::c_void;
 use core::{ptr, ptr::null_mut};
 
@@ -16,81 +16,91 @@ pub const MOUSE_PRESSED: u8 = 0;
 pub struct MOUSE_t {
     pub left: u8,
     pub right: u8,
+    pub uart: *mut UART_t,
+    pub buf: [u8; MOUSE_BUFFER_LEN],
+    pub bufpos: u8,
+    pub lasttoggle: u8,
 }
 
-static mut mouse_state: MOUSE_t = MOUSE_t { left: 0, right: 0 };
-static mut mouse_uart: *mut UART_t = null_mut();
-static mut mouse_buf: [u8; MOUSE_BUFFER_LEN] = [0; MOUSE_BUFFER_LEN]; //room for six events
-static mut mouse_bufpos: u8 = 0;
-static mut mouse_lasttoggle: u8 = 0;
-
-fn mouse_addbuf(value: u8) {
-    unsafe {
-        if mouse_bufpos >= MOUSE_BUFFER_LEN as u8 {
-            return;
+impl MOUSE_t {
+    pub fn new() -> MOUSE_t {
+        MOUSE_t {
+            left: 0,
+            right: 0,
+            uart: null_mut(),
+            buf: [0; MOUSE_BUFFER_LEN], //room for six events
+            bufpos: 0,
+            lasttoggle: 0,
         }
-
-        mouse_buf[mouse_bufpos as usize] = value;
-        mouse_bufpos += 1;
     }
-}
 
-pub fn mouse_togglereset(_: *mut c_void, value: u8) {
-    unsafe {
-        if (mouse_lasttoggle != 0x03) && ((value & 0x03) == 0x03) {
-            mouse_bufpos = 0;
-            mouse_addbuf('M' as u8);
+    pub fn init(mouse: *mut MOUSE_t, uart: *mut UART_t) {
+        unsafe {
+            (*mouse).uart = uart;
         }
-        mouse_lasttoggle = value & 0x03;
     }
-}
 
-pub fn mouse_action(action: u8, state: u8, xrel: i32, yrel: i32) {
-    unsafe {
-        if mouse_uart == null_mut() {
-            return;
-        }
-
-        match action {
-            MOUSE_ACTION_MOVE => {}
-            MOUSE_ACTION_LEFT => {
-                mouse_state.left = if state == MOUSE_PRESSED { 1 } else { 0 };
+    pub fn togglereset(mouse: *mut MOUSE_t) -> McrCb {
+        Box::new(move |_, value| unsafe {
+            if ((*mouse).lasttoggle != 0x03) && ((value & 0x03) == 0x03) {
+                (*mouse).bufpos = 0;
+                (*mouse).addbuf('M' as u8);
             }
-            MOUSE_ACTION_RIGHT => {
-                mouse_state.right = if state == MOUSE_PRESSED { 1 } else { 0 };
-            }
-            _ => {}
-        }
-        let v1 = if mouse_state.left != 0 { 0x20 } else { 0x00 };
-        let v2 = if mouse_state.right != 0 { 0x10 } else { 0x00 };
-        mouse_addbuf(0x40 | ((yrel as u8 & 0xC0) >> 4) | ((xrel as u8 & 0xC0) >> 6) | v1 | v2);
-        mouse_addbuf(xrel as u8 & 0x3F);
-        mouse_addbuf(yrel as u8 & 0x3F);
+            (*mouse).lasttoggle = value & 0x03;
+        })
     }
-}
 
-pub fn mouse_rxpoll() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        if mouse_uart == null_mut() {
-            return;
-        };
-        if (*mouse_uart).rxnew != 0 {
-            return;
-        };
-        if mouse_bufpos == 0 {
-            return;
-        };
+    pub fn rxpoll(mouse: *mut MOUSE_t) -> Box<dyn FnMut()> {
+        Box::new(move || unsafe {
+            if (*mouse).uart == null_mut() {
+                return;
+            };
+            if (*(*mouse).uart).rxnew != 0 {
+                return;
+            };
+            if (*mouse).bufpos == 0 {
+                return;
+            };
 
-        UART_t::rxdata(mouse_uart, mouse_buf[0]);
-        let dst = mouse_buf.as_mut_ptr() as *mut c_void;
-        let src = (mouse_buf.as_ptr() as *mut c_void).add(1);
-        ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
-        mouse_bufpos -= 1;
-    })
-}
+            UART_t::rxdata((*mouse).uart, (*mouse).buf[0]);
+            let dst = (*mouse).buf.as_mut_ptr() as *mut c_void;
+            let src = ((*mouse).buf.as_ptr() as *mut c_void).add(1);
+            ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
+            (*mouse).bufpos -= 1;
+        })
+    }
 
-pub fn mouse_init(uart: *mut UART_t) {
-    unsafe {
-        mouse_uart = uart;
+    pub fn action(mouse: *mut MOUSE_t, action: u8, state: u8, xrel: i32, yrel: i32) {
+        unsafe {
+            if (*mouse).uart == null_mut() {
+                return;
+            }
+
+            match action {
+                MOUSE_ACTION_MOVE => {}
+                MOUSE_ACTION_LEFT => {
+                    (*mouse).left = if state == MOUSE_PRESSED { 1 } else { 0 };
+                }
+                MOUSE_ACTION_RIGHT => {
+                    (*mouse).right = if state == MOUSE_PRESSED { 1 } else { 0 };
+                }
+                _ => {}
+            }
+            let v1 = if (*mouse).left != 0 { 0x20 } else { 0x00 };
+            let v2 = if (*mouse).right != 0 { 0x10 } else { 0x00 };
+            (*mouse)
+                .addbuf(0x40 | ((yrel as u8 & 0xC0) >> 4) | ((xrel as u8 & 0xC0) >> 6) | v1 | v2);
+            (*mouse).addbuf(xrel as u8 & 0x3F);
+            (*mouse).addbuf(yrel as u8 & 0x3F);
+        }
+    }
+
+    fn addbuf(&mut self, value: u8) {
+        if self.bufpos >= MOUSE_BUFFER_LEN as u8 {
+            return;
+        }
+
+        self.buf[self.bufpos as usize] = value;
+        self.bufpos += 1;
     }
 }

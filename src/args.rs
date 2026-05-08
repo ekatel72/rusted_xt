@@ -2,14 +2,13 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::i8259::I8259_t;
 use crate::chipset::uart::UART_t;
 use crate::machine_types::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
     MACHINE_t,
 };
-use crate::modules::input::mouse::{mouse_init, mouse_rxpoll, mouse_togglereset};
+use crate::modules::input::mouse::MOUSE_t;
 use crate::modules::video::vga::vga_lockFPS;
 use crate::showMIPS;
 use crate::timing::{TIMING_ENABLED, timing_addTimer};
@@ -107,30 +106,39 @@ Specify [port] to listen on if using tcpmodem type."#
 }
 
 fn init_uart(
-    uart: *mut UART_t,
-    i8259: *mut I8259_t,
+    machine: &mut MACHINE_t,
+    idx: usize,
     base: u16,
     irq: u8,
     baudrate: u32,
     type_: &UartType,
 ) {
-    match type_ {
-        UartType::Mouse => {
-            UART_t::init(
-                uart,
-                i8259,
-                base,
-                irq,
-                None,
-                null_mut(),
-                Some(mouse_togglereset),
-                null_mut(),
-            );
-            mouse_init(uart);
-            timing_addTimer(mouse_rxpoll(), baudrate as f64 / 9.0, TIMING_ENABLED);
-        }
-        UartType::None => {
-            UART_t::init(uart, i8259, base, irq, None, null_mut(), None, null_mut());
+    unsafe {
+        let uart = machine.UART.get_unchecked_mut(idx);
+        let i8259 = &mut machine.i8259;
+        let mouse = &mut machine.mouse;
+        match type_ {
+            UartType::Mouse => {
+                UART_t::init(
+                    uart,
+                    i8259,
+                    base,
+                    irq,
+                    None,
+                    null_mut(),
+                    Some(MOUSE_t::togglereset(mouse)),
+                    null_mut(),
+                );
+                MOUSE_t::init(mouse, uart);
+                timing_addTimer(
+                    MOUSE_t::rxpoll(mouse),
+                    baudrate as f64 / 9.0,
+                    TIMING_ENABLED,
+                );
+            }
+            UartType::None => {
+                UART_t::init(uart, i8259, base, irq, None, null_mut(), None, null_mut());
+            }
         }
     }
 }
@@ -183,16 +191,13 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) -> Result<()> {
         showMIPS = args.mips;
         machine.baudrate = args.baud;
 
-        let i8259 = &mut machine.i8259;
         if let Some(uart0) = &args.uart0 {
             machine.hwflags |= MACHINE_HW_SKIP_UART0;
-            let uart = machine.UART.get_unchecked_mut(0);
-            init_uart(uart, i8259, 0x3f8, 4, args.baud, uart0);
+            init_uart(machine, 0, 0x3f8, 4, args.baud, uart0);
         }
         if let Some(uart1) = &args.uart1 {
             machine.hwflags |= MACHINE_HW_SKIP_UART1;
-            let uart = machine.UART.get_unchecked_mut(1);
-            init_uart(uart, i8259, 0x2F8, 3, args.baud, uart1);
+            init_uart(machine, 1, 0x2F8, 3, args.baud, uart1);
         }
         if let Some(opts) = &args.hw {
             for opt in opts {
