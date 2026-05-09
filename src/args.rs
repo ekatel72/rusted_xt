@@ -115,14 +115,14 @@ fn init_uart(
 ) {
     unsafe {
         let uart = machine.UART.get_unchecked_mut(idx);
-        let i8259 = &mut machine.i8259;
+        let i8259 = machine.i8259.clone();
         let mouse = &mut machine.mouse;
         let timing: *mut Timing = &mut machine.timing;
         match type_ {
             UartType::Mouse => {
                 UART_t::init(
                     uart,
-                    i8259,
+                    i8259.clone(),
                     base,
                     irq,
                     None,

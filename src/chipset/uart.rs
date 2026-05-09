@@ -1,10 +1,11 @@
 #![allow(non_snake_case)]
 
-use crate::chipset::i8259::I8259_t;
+use crate::chipset::i8259::I8259;
 use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::ptr::{null_mut, write_bytes};
 
@@ -39,7 +40,7 @@ pub struct UART_t {
     pub udata2: *mut c_void,
     pub txCb: Option<TxCb>,
     pub mcrCb: Option<McrCb>,
-    pub i8259: *mut I8259_t,
+    pub i8259: OnceCell<I8259>,
 }
 
 impl UART_t {
@@ -62,13 +63,13 @@ impl UART_t {
             udata2: null_mut(),
             txCb: None,
             mcrCb: None,
-            i8259: null_mut(),
+            i8259: OnceCell::new(),
         }
     }
 
     pub fn init(
         uart: *mut UART_t,
-        i8259: *mut I8259_t,
+        i8259: I8259,
         base: u16,
         irq: u8,
         tx: Option<TxCb>,
@@ -78,7 +79,7 @@ impl UART_t {
     ) {
         unsafe {
             write_bytes(uart, 0, 1);
-            (*uart).i8259 = i8259;
+            let _ = (*uart).i8259.set(i8259);
             (*uart).irq = irq;
             (*uart).udata = udata;
             (*uart).txCb = tx;
@@ -106,7 +107,7 @@ impl UART_t {
             (*uart).rxnew = 1;
             if (*uart).ien & UART_IRQ_RX_ENABLE != 0 {
                 (*uart).pendirq |= UART_PENDING_RX;
-                I8259_t::doirq((*uart).i8259, (*uart).irq);
+                (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
             }
         }
     }
@@ -125,11 +126,11 @@ impl UART_t {
                                 func((*uart).udata, (*uart).tx);
                                 if (*uart).ien & UART_IRQ_TX_ENABLE != 0 {
                                     (*uart).pendirq |= UART_PENDING_TX;
-                                    I8259_t::doirq((*uart).i8259, (*uart).irq);
+                                    (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
                                 }
                                 if (*uart).ien & UART_IRQ_LSR_ENABLE != 0 {
                                     (*uart).pendirq |= UART_PENDING_LSR;
-                                    I8259_t::doirq((*uart).i8259, (*uart).irq);
+                                    (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
                                 }
                             }
                         }
@@ -176,7 +177,7 @@ impl UART_t {
                         (*uart).pendirq &= !UART_PENDING_RX;
                         if (*uart).ien & UART_IRQ_LSR_ENABLE != 0 {
                             (*uart).pendirq |= UART_PENDING_LSR;
-                            I8259_t::doirq((*uart).i8259, (*uart).irq);
+                            (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
                         }
                         (*uart).rx
                     } else {
@@ -205,7 +206,7 @@ impl UART_t {
                         _ => {}
                     }
                     if (*uart).pendirq != 0 {
-                        I8259_t::doirq((*uart).i8259, (*uart).irq);
+                        (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
                     }
                 }
                 0x03 => {

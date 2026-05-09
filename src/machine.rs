@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8237::I8237_t, i8253::I8253_t, i8259::I8259_t, uart::UART_t};
+use crate::chipset::{i8237::I8237_t, i8253::I8253_t, uart::UART_t};
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
@@ -23,7 +23,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         if machine.is_null() {
             panic!("*macheine is null");
         }
-        let i8259 = (&mut (*machine).i8259) as *mut I8259_t;
+        let mut i8259 = (*machine).i8259.clone();
         let i8253 = (&mut (*machine).i8253) as *mut I8253_t;
         let mut i8255 = (*machine).i8255.clone();
         let i8237 = (&mut (*machine).i8237) as *mut I8237_t;
@@ -38,8 +38,8 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let hwflags = (*machine).hwflags;
         let timing: *mut Timing = &mut (*machine).timing;
         (*timing).init();
-        I8259_t::init(i8259);
-        I8253_t::init(timing, i8253, i8259, pcspeaker);
+        i8259.init();
+        I8253_t::init(timing, i8253, i8259.clone(), pcspeaker);
         I8237_t::init(i8237, CPU);
         i8255.init(timing, KeyState, pcspeaker);
         PCSPEAKER_t::init(timing, pcspeaker);
@@ -49,7 +49,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         if ((*machine).hwflags & MACHINE_HW_BLASTER) != 0
             && ((*machine).hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            BLASTER_t::init(blaster, i8237, i8259, timing, 0x220, 1, 5);
+            BLASTER_t::init(blaster, i8237, i8259.clone(), timing, 0x220, 1, 5);
             OPL3::init(OPL3);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
@@ -64,12 +64,21 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
 
         let mouse: *mut MOUSE_t = &mut (*machine).mouse;
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            UART_t::init(uart0, i8259, 0x3F8, 4, None, null_mut(), None, null_mut());
+            UART_t::init(
+                uart0,
+                i8259.clone(),
+                0x3F8,
+                4,
+                None,
+                null_mut(),
+                None,
+                null_mut(),
+            );
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
             UART_t::init(
                 uart0,
-                i8259,
+                i8259.clone(),
                 0x3F8,
                 4,
                 None,
@@ -86,12 +95,21 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            UART_t::init(uart1, i8259, 0x2F8, 3, None, null_mut(), None, null_mut());
+            UART_t::init(
+                uart1,
+                i8259.clone(),
+                0x2F8,
+                3,
+                None,
+                null_mut(),
+                None,
+                null_mut(),
+            );
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
             UART_t::init(
                 uart1,
-                i8259,
+                i8259.clone(),
                 0x2F8,
                 3,
                 None,

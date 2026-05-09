@@ -2,12 +2,13 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8237::I8237_t, i8259::I8259_t};
+use crate::chipset::{i8237::I8237_t, i8259::I8259};
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::{ptr, ptr::write_bytes};
@@ -15,10 +16,10 @@ use std::{ptr, ptr::write_bytes};
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 const NUM_PORTS: usize = 16;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Clone)]
 pub struct BLASTER_t {
     pub i8237: *mut I8237_t,
-    pub i8259: *mut I8259_t,
+    pub i8259: OnceCell<I8259>,
     pub timing: *mut Timing,
     pub dspenable: u8,
     pub sample: i16,
@@ -44,7 +45,7 @@ impl BLASTER_t {
     pub fn new() -> BLASTER_t {
         BLASTER_t {
             i8237: null_mut(),
-            i8259: null_mut(),
+            i8259: OnceCell::new(),
             timing: null_mut(),
             dspenable: 0,
             sample: 0,
@@ -70,7 +71,7 @@ impl BLASTER_t {
     pub fn init(
         blaster: *mut BLASTER_t,
         i8237: *mut I8237_t,
-        i8259: *mut I8259_t,
+        i8259: I8259,
         timing: *mut Timing,
         base: u16,
         dma: u8,
@@ -79,7 +80,7 @@ impl BLASTER_t {
         unsafe {
             write_bytes(blaster, 0, 1);
             (*blaster).i8237 = i8237;
-            (*blaster).i8259 = i8259;
+            let _ = (*blaster).i8259.set(i8259);
             (*blaster).timing = timing;
             (*blaster).dmachan = dma;
             (*blaster).irq = irq;
@@ -262,8 +263,8 @@ impl BLASTER_t {
                 0xE2 => {} //DMA identification write
                 0xE4 => {} //write test register
                 0xE8 => Self::putreadbuf(blaster, (*blaster).testreg), //read test register
-                0xF2 => I8259_t::doirq((*blaster).i8259, (*blaster).irq), //trigger 8-bit IRQ
-                0xF8 => Self::putreadbuf(blaster, 0), //Undocumented
+                0xF2 => (*blaster).i8259.get_mut().unwrap().doirq((*blaster).irq), //trigger 8-bit IRQ
+                0xF8 => Self::putreadbuf(blaster, 0),                              //Undocumented
                 _ => {}
             }
             (*blaster).lastcmd = value;
@@ -302,7 +303,7 @@ impl BLASTER_t {
             (*blaster).dmacount += 1;
             if (*blaster).dmacount == (*blaster).dmalen {
                 (*blaster).dmacount = 0;
-                I8259_t::doirq((*blaster).i8259, (*blaster).irq);
+                (*blaster).i8259.get_mut().unwrap().doirq((*blaster).irq);
                 if (*blaster).autoinit == 0 {
                     (*blaster).activedma = 0;
                     (*(*blaster).timing).timerDisable((*blaster).timer);

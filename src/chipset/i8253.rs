@@ -1,10 +1,11 @@
 #![allow(non_snake_case)]
 
 use core::ffi::c_void;
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::ptr::{null_mut, write_bytes};
 
-use crate::chipset::i8259::I8259_t;
+use crate::chipset::i8259::I8259;
 use crate::modules::audio::pcspeaker::PCSPEAKER_t;
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
@@ -12,14 +13,14 @@ use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
 
 const NUM_PORTS: usize = 4;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Clone)]
 pub struct I8253CB_t {
     pub i8253: *mut c_void,
-    pub i8259: *mut I8259_t,
+    pub i8259: OnceCell<I8259>,
     pub pcspeaker: *mut PCSPEAKER_t,
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Clone)]
 pub struct I8253_t {
     pub active: [u8; 3usize],
     pub counter: [i32; 3usize],
@@ -47,7 +48,7 @@ impl I8253_t {
             out: [0; 3usize],
             cbdata: I8253CB_t {
                 i8253: null_mut(),
-                i8259: null_mut(),
+                i8259: OnceCell::new(),
                 pcspeaker: null_mut(),
             },
         }
@@ -56,14 +57,14 @@ impl I8253_t {
     pub fn init(
         timing: *mut Timing,
         i8253: *mut I8253_t,
-        i8259: *mut I8259_t,
+        i8259: I8259,
         pcspeaker: *mut PCSPEAKER_t,
     ) {
         unsafe {
             write_bytes(i8253, 0, 1);
 
             (*i8253).cbdata.i8253 = i8253 as *mut c_void;
-            (*i8253).cbdata.i8259 = i8259;
+            let _ = (*i8253).cbdata.i8259.set(i8259);
             (*i8253).cbdata.pcspeaker = pcspeaker;
 
             let pit_ptr = &mut (*i8253).cbdata as *mut I8253CB_t;
@@ -199,7 +200,7 @@ impl I8253_t {
     fn tickCallback(i8253cb: *mut I8253CB_t) -> Box<dyn FnMut()> {
         Box::new(move || unsafe {
             let i8253: *mut I8253_t = (*i8253cb).i8253 as *mut I8253_t;
-            let i8259: *mut I8259_t = (*i8253cb).i8259;
+            let i8259 = (*i8253cb).i8259.get_mut().unwrap();
 
             for i in 0..3 {
                 if (i == 2) && (*i8253).mode[2] != 3 {
@@ -214,7 +215,7 @@ impl I8253_t {
                                 (*i8253).counter[i] = 0;
                                 (*i8253).out[i] = 1;
                                 if i == 0 {
-                                    Self::timerCallback0(i8259);
+                                    i8259.doirq(0);
                                 }
                             }
                         }
@@ -224,7 +225,7 @@ impl I8253_t {
                             if (*i8253).counter[i] <= 0 {
                                 (*i8253).out[i] ^= 1;
                                 if i == 0 {
-                                    Self::timerCallback0(i8259);
+                                    i8259.doirq(0);
                                 }
                                 (*i8253).counter[i] += (*i8253).reload[i];
                             }
@@ -235,7 +236,7 @@ impl I8253_t {
                             if (*i8253).counter[i] <= 0 {
                                 (*i8253).out[i] ^= 1;
                                 if (*i8253).out[i] == 0 && i == 0 {
-                                    Self::timerCallback0(i8259);
+                                    i8259.doirq(0);
                                 }
                                 if i == 2 {
                                     PCSPEAKER_t::setGateState(
@@ -256,9 +257,5 @@ impl I8253_t {
                 }
             }
         })
-    }
-
-    fn timerCallback0(i8259: *mut I8259_t) {
-        I8259_t::doirq(i8259, 0);
     }
 }

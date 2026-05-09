@@ -18,7 +18,6 @@ mod types;
 extern crate mish;
 
 use crate::args::apply_args;
-use crate::chipset::i8259::I8259_t;
 use crate::cpu::exec::cpu_exec;
 use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::machine_init;
@@ -109,7 +108,7 @@ fn main() -> Result<()> {
                 goCPU = true;
             }
             if goCPU {
-                cpu_interruptCheck(&mut machine.CPU, &mut machine.i8259);
+                cpu_interruptCheck(&mut machine.CPU, machine.i8259.clone());
                 cpu_exec(&mut machine.CPU, instructionsperloop);
                 ops += instructionsperloop as u64;
                 goCPU = false;
@@ -123,7 +122,7 @@ fn main() -> Result<()> {
                     SDLCONSOLE_EVENT_KEY => {
                         machine.KeyState.scancode = con.lock().unwrap().scancode();
                         machine.KeyState.isNew = 1;
-                        I8259_t::doirq(&mut machine.i8259, 1);
+                        machine.i8259.doirq(1);
                     }
                     SDLCONSOLE_EVENT_QUIT => running = false,
                     SDLCONSOLE_EVENT_DEBUG_1 => {}
