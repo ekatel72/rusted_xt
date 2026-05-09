@@ -2,8 +2,10 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::ptr::{null_mut, write_bytes};
+use std::ptr::null_mut;
+use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
 use crate::memory::{cpu_read, cpu_write};
@@ -14,18 +16,18 @@ const NUM_PORTS: usize = 16;
 
 #[derive(Debug, Default, Copy, Clone)]
 pub struct I8237_s {
-    pub page: u32,
-    pub addr: u32,
-    pub reloadaddr: u32,
-    pub addrinc: u32,
-    pub count: u16,
-    pub reloadcount: u16,
-    pub autoinit: u8,
-    pub mode: u8,
-    pub masked: u8,
-    pub dreq: u8,
-    pub terminal: u8,
-    pub operation: u8,
+    page: u32,
+    addr: u32,
+    reloadaddr: u32,
+    addrinc: u32,
+    count: u16,
+    reloadcount: u16,
+    autoinit: u8,
+    mode: u8,
+    masked: u8,
+    dreq: u8,
+    terminal: u8,
+    operation: u8,
 }
 
 impl I8237_s {
@@ -36,15 +38,17 @@ impl I8237_s {
 
 #[derive(Debug, Copy, Clone)]
 pub struct I8237_t {
-    pub chan: [I8237_s; 4usize],
-    pub flipflop: u8,
-    pub memtomem: u8,
-    pub cpu: *mut CPU_t,
+    chan: [I8237_s; 4usize],
+    flipflop: u8,
+    memtomem: u8,
+    cpu: *mut CPU_t,
 }
 
-impl I8237_t {
-    pub fn new() -> I8237_t {
-        I8237_t {
+#[derive(Clone)]
+pub struct I8237(Rc<RefCell<I8237_t>>);
+impl I8237 {
+    pub fn new() -> I8237 {
+        I8237(Rc::new(RefCell::new(I8237_t {
             chan: [
                 I8237_s::new(),
                 I8237_s::new(),
@@ -54,20 +58,22 @@ impl I8237_t {
             flipflop: 0,
             memtomem: 0,
             cpu: null_mut(),
-        }
+        })))
     }
 
-    pub fn init(i8237: *mut I8237_t, _: *mut CPU_t) {
-        Self::reset(i8237);
+    pub fn init(&mut self, cpu: *mut CPU_t) {
+        let cloned = self.clone();
+        cloned.0.borrow_mut().cpu = cpu;
+        self.reset();
 
         let mut read_bs = VecDeque::new();
         let mut read_ws = VecDeque::new();
         let mut write_bs = VecDeque::new();
         let mut write_ws = VecDeque::new();
         for _ in 0..NUM_PORTS {
-            read_bs.push_back(Some(Self::readport(i8237)));
+            read_bs.push_back(Some(self.readport()));
             read_ws.push_back(None);
-            write_bs.push_back(Some(Self::writeport(i8237)));
+            write_bs.push_back(Some(self.writeport()));
             write_ws.push_back(None);
         }
         ports_cbRegister(0x00, read_bs, read_ws, write_bs, write_ws);
@@ -76,80 +82,74 @@ impl I8237_t {
         let mut write_bs = VecDeque::new();
         let mut write_ws = VecDeque::new();
         for _ in 0..NUM_PORTS {
-            read_bs.push_back(Some(Self::readpage(i8237)));
+            read_bs.push_back(Some(self.readpage()));
             read_ws.push_back(None);
-            write_bs.push_back(Some(Self::writepage(i8237)));
+            write_bs.push_back(Some(self.writepage()));
             write_ws.push_back(None);
         }
         ports_cbRegister(0x80, read_bs, read_ws, write_bs, write_ws);
     }
 
-    pub fn read(i8237: *mut I8237_t, ch: u8) -> u8 {
-        unsafe {
-            let ch = ch as usize;
-            //assert!(ch < (*i8237).chan.len());
-            if ch >= (*i8237).chan.len() {
-                return 0xFF;
-            }
-
-            let ret = cpu_read(
-                (*i8237).cpu,
-                (*i8237).chan[ch].page + (*i8237).chan[ch].addr,
-            );
-            (*i8237).chan[ch].addr += (*i8237).chan[ch].addrinc;
-            (*i8237).chan[ch].count = (*i8237).chan[ch].count.wrapping_sub(1);
-            if (*i8237).chan[ch].count == 0xFFFF {
-                if (*i8237).chan[ch].autoinit != 0 {
-                    (*i8237).chan[ch].count = (*i8237).chan[ch].reloadcount;
-                    (*i8237).chan[ch].addr = (*i8237).chan[ch].reloadaddr;
-                } else {
-                    (*i8237).chan[ch].terminal = 1;
-                }
-            }
-            return ret;
+    pub fn read(&mut self, ch: u8) -> u8 {
+        let mut ref_mut = self.0.borrow_mut();
+        let ch = ch as usize;
+        //assert!(ch < (*i8237).chan.len());
+        if ch >= ref_mut.chan.len() {
+            return 0xFF;
         }
-    }
 
-    pub fn write(i8237: *mut I8237_t, ch: u8, value: u8) {
-        unsafe {
-            let ch = ch as usize;
-            //assert!(ch < (*i8237).chan.len());
-            if ch >= (*i8237).chan.len() {
-                return;
-            }
-
-            cpu_write(
-                (*i8237).cpu,
-                (*i8237).chan[ch].page + (*i8237).chan[ch].addr,
-                value,
-            );
-            (*i8237).chan[ch].addr += (*i8237).chan[ch].addrinc;
-            (*i8237).chan[ch].count -= 1;
-            if (*i8237).chan[ch].count == 0xFFFF {
-                if (*i8237).chan[ch].autoinit != 0 {
-                    (*i8237).chan[ch].count = (*i8237).chan[ch].reloadcount;
-                    (*i8237).chan[ch].addr = (*i8237).chan[ch].reloadaddr;
-                } else {
-                    (*i8237).chan[ch].terminal = 1;
-                }
+        let ret = cpu_read(ref_mut.cpu, ref_mut.chan[ch].page + ref_mut.chan[ch].addr);
+        ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
+        ref_mut.chan[ch].count = ref_mut.chan[ch].count.wrapping_sub(1);
+        if ref_mut.chan[ch].count == 0xFFFF {
+            if ref_mut.chan[ch].autoinit != 0 {
+                ref_mut.chan[ch].count = ref_mut.chan[ch].reloadcount;
+                ref_mut.chan[ch].addr = ref_mut.chan[ch].reloadaddr;
             } else {
-                (*i8237).chan[ch].terminal = 1;
+                ref_mut.chan[ch].terminal = 1;
             }
         }
+        ret
     }
 
-    fn reset(i8237: *mut I8237_t) {
-        unsafe {
-            write_bytes(i8237, 0, 1);
-            (*i8237).chan[0].masked = 1;
-            (*i8237).chan[1].masked = 1;
-            (*i8237).chan[2].masked = 1;
-            (*i8237).chan[3].masked = 1;
+    pub fn write(&mut self, ch: u8, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        let ch = ch as usize;
+        //assert!(ch < (*i8237).chan.len());
+        if ch >= ref_mut.chan.len() {
+            return;
+        }
+
+        cpu_write(
+            ref_mut.cpu,
+            ref_mut.chan[ch].page + ref_mut.chan[ch].addr,
+            value,
+        );
+        ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
+        ref_mut.chan[ch].count -= 1;
+        if ref_mut.chan[ch].count == 0xFFFF {
+            if ref_mut.chan[ch].autoinit != 0 {
+                ref_mut.chan[ch].count = ref_mut.chan[ch].reloadcount;
+                ref_mut.chan[ch].addr = ref_mut.chan[ch].reloadaddr;
+            } else {
+                ref_mut.chan[ch].terminal = 1;
+            }
+        } else {
+            ref_mut.chan[ch].terminal = 1;
         }
     }
 
-    fn readpage(i8237: *mut I8237_t) -> ReadB {
-        Box::new(move |addr| unsafe {
+    fn reset(&mut self) {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.chan[0].masked = 1;
+        ref_mut.chan[1].masked = 1;
+        ref_mut.chan[2].masked = 1;
+        ref_mut.chan[3].masked = 1;
+    }
+
+    fn readpage(&mut self) -> ReadB {
+        let cloned = self.clone();
+        Box::new(move |addr| {
             let ch = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -157,12 +157,13 @@ impl I8237_t {
                 0x02 => 3,
                 _ => return 0xFF,
             };
-            ((*i8237).chan[ch].page >> 16) as u8
+            (cloned.0.borrow().chan[ch].page >> 16) as u8
         })
     }
 
-    fn writepage(i8237: *mut I8237_t) -> WriteB {
-        Box::new(move |addr, value| unsafe {
+    fn writepage(&mut self) -> WriteB {
+        let cloned = self.clone();
+        Box::new(move |addr, value| {
             let ch: usize = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -172,57 +173,59 @@ impl I8237_t {
                     return;
                 }
             };
-            (*i8237).chan[ch].page = (value as u32) << 16;
+            cloned.0.borrow_mut().chan[ch].page = (value as u32) << 16;
         })
     }
 
-    fn writeport(i8237: *mut I8237_t) -> WriteB {
-        Box::new(move |addr, value| unsafe {
+    fn writeport(&mut self) -> WriteB {
+        let mut cloned = self.clone();
+        Box::new(move |addr, value| {
             let addr = addr & 0x0F;
             match addr {
                 0..=7 => {
+                    let mut ref_mut = cloned.0.borrow_mut();
                     let ch = ((addr >> 1) & 3) as usize;
                     if addr & 0x01 != 0 {
                         //write terminal count
-                        if (*i8237).flipflop != 0 {
-                            (*i8237).chan[ch].count =
-                                ((*i8237).chan[ch].count & 0x00FF) | (value as u16) << 8;
+                        if ref_mut.flipflop != 0 {
+                            ref_mut.chan[ch].count =
+                                (ref_mut.chan[ch].count & 0x00FF) | (value as u16) << 8;
                         } else {
-                            (*i8237).chan[ch].count =
-                                ((*i8237).chan[ch].count & 0xFF00) | value as u16;
+                            ref_mut.chan[ch].count =
+                                (ref_mut.chan[ch].count & 0xFF00) | value as u16;
                         }
-                        (*i8237).chan[ch].reloadcount = (*i8237).chan[ch].count;
+                        ref_mut.chan[ch].reloadcount = ref_mut.chan[ch].count;
                     } else {
-                        if (*i8237).flipflop != 0 {
-                            (*i8237).chan[ch].addr =
-                                ((*i8237).chan[ch].addr & 0x00FF) | (value as u32) << 8;
+                        if ref_mut.flipflop != 0 {
+                            ref_mut.chan[ch].addr =
+                                (ref_mut.chan[ch].addr & 0x00FF) | (value as u32) << 8;
                         } else {
-                            (*i8237).chan[ch].addr =
-                                ((*i8237).chan[ch].addr & 0xFF00) | value as u32;
+                            ref_mut.chan[ch].addr = (ref_mut.chan[ch].addr & 0xFF00) | value as u32;
                         }
-                        (*i8237).chan[ch].reloadaddr = (*i8237).chan[ch].addr;
+                        ref_mut.chan[ch].reloadaddr = ref_mut.chan[ch].addr;
                     }
-                    (*i8237).flipflop ^= 1;
+                    ref_mut.flipflop ^= 1;
                 }
                 0x08 => {
                     //DMA channel 0-3 command register
-                    (*i8237).memtomem = value & 1;
+                    cloned.0.borrow_mut().memtomem = value & 1;
                 }
                 0x09 => {
                     //DMA request register
-                    (*i8237).chan[(value & 3) as usize].dreq = (value >> 2) & 1;
+                    cloned.0.borrow_mut().chan[(value & 3) as usize].dreq = (value >> 2) & 1;
                 }
                 0x0A => {
                     //DMA channel 0-3 mask register
-                    (*i8237).chan[(value & 3) as usize].masked = (value >> 2) & 1;
+                    cloned.0.borrow_mut().chan[(value & 3) as usize].masked = (value >> 2) & 1;
                 }
                 0x0B => {
+                    let mut ref_mut = cloned.0.borrow_mut();
                     //DMA channel 0-3 mode register
                     let idx = (value & 3) as usize;
-                    (*i8237).chan[idx].operation = (value >> 2) & 3;
-                    (*i8237).chan[idx].mode = (value >> 6) & 3;
-                    (*i8237).chan[idx].autoinit = (value >> 4) & 1;
-                    (*i8237).chan[idx].addrinc = if value & 0x20 != 0 {
+                    ref_mut.chan[idx].operation = (value >> 2) & 3;
+                    ref_mut.chan[idx].mode = (value >> 6) & 3;
+                    ref_mut.chan[idx].autoinit = (value >> 4) & 1;
+                    ref_mut.chan[idx].addrinc = if value & 0x20 != 0 {
                         0xFFFFFFFF
                     } else {
                         0x00000001
@@ -230,26 +233,29 @@ impl I8237_t {
                 }
                 0x0C => {
                     //clear byte pointer flip flop
-                    (*i8237).flipflop = 0;
+                    cloned.0.borrow_mut().flipflop = 0;
                 }
                 0x0D => {
                     //DMA master clear
-                    Self::reset(i8237);
+                    cloned.reset();
                 }
                 0x0F => {
+                    let mut ref_mut = cloned.0.borrow_mut();
                     //DMA write mask register
-                    (*i8237).chan[0].masked = value & 1;
-                    (*i8237).chan[1].masked = (value >> 1) & 1;
-                    (*i8237).chan[2].masked = (value >> 2) & 1;
-                    (*i8237).chan[3].masked = (value >> 3) & 1;
+                    ref_mut.chan[0].masked = value & 1;
+                    ref_mut.chan[1].masked = (value >> 1) & 1;
+                    ref_mut.chan[2].masked = (value >> 2) & 1;
+                    ref_mut.chan[3].masked = (value >> 3) & 1;
                 }
                 _ => {}
             }
         })
     }
 
-    fn readport(i8237: *mut I8237_t) -> ReadB {
-        Box::new(move |addr| unsafe {
+    fn readport(&mut self) -> ReadB {
+        let cloned = self.clone();
+        Box::new(move |addr| {
+            let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0xFF;
 
             let addr = addr & 0x0F;
@@ -258,20 +264,20 @@ impl I8237_t {
                     let ch = ((addr >> 1) & 3) as usize;
                     ret = if addr & 1 != 0 {
                         //count
-                        if (*i8237).flipflop != 0 {
-                            ((*i8237).chan[ch].count >> 8) as u8
+                        if ref_mut.flipflop != 0 {
+                            (ref_mut.chan[ch].count >> 8) as u8
                         } else {
-                            (*i8237).chan[ch].count as u8
+                            ref_mut.chan[ch].count as u8
                         }
                     } else {
                         //address
-                        if (*i8237).flipflop != 0 {
-                            ((*i8237).chan[ch].addr >> 8) as u8
+                        if ref_mut.flipflop != 0 {
+                            (ref_mut.chan[ch].addr >> 8) as u8
                         } else {
-                            (*i8237).chan[ch].addr as u8
+                            ref_mut.chan[ch].addr as u8
                         }
                     };
-                    (*i8237).flipflop ^= 1;
+                    ref_mut.flipflop ^= 1;
                 }
                 0x08 => {
                     //status register

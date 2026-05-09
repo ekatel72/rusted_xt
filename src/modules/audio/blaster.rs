@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8237::I8237_t, i8259::I8259};
+use crate::chipset::{i8237::I8237, i8259::I8259};
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
@@ -18,7 +18,7 @@ const NUM_PORTS: usize = 16;
 
 #[derive(Clone)]
 pub struct BLASTER_t {
-    pub i8237: *mut I8237_t,
+    pub i8237: OnceCell<I8237>,
     pub i8259: OnceCell<I8259>,
     pub timing: *mut Timing,
     pub dspenable: u8,
@@ -44,7 +44,7 @@ pub struct BLASTER_t {
 impl BLASTER_t {
     pub fn new() -> BLASTER_t {
         BLASTER_t {
-            i8237: null_mut(),
+            i8237: OnceCell::new(),
             i8259: OnceCell::new(),
             timing: null_mut(),
             dspenable: 0,
@@ -70,7 +70,7 @@ impl BLASTER_t {
 
     pub fn init(
         blaster: *mut BLASTER_t,
-        i8237: *mut I8237_t,
+        i8237: I8237,
         i8259: I8259,
         timing: *mut Timing,
         base: u16,
@@ -79,7 +79,7 @@ impl BLASTER_t {
     ) {
         unsafe {
             write_bytes(blaster, 0, 1);
-            (*blaster).i8237 = i8237;
+            let _ = (*blaster).i8237.set(i8237);
             let _ = (*blaster).i8259.set(i8259);
             (*blaster).timing = timing;
             (*blaster).dmachan = dma;
@@ -202,7 +202,11 @@ impl BLASTER_t {
                         }
                     }
                     val += cmd_E2_table[8];
-                    I8237_t::write((*blaster).i8237, (*blaster).dmachan, val as u8);
+                    (*blaster)
+                        .i8237
+                        .get_mut()
+                        .unwrap()
+                        .write((*blaster).dmachan, val as u8);
                     (*blaster).lastcmd = 0;
                     return;
                 }
@@ -290,11 +294,16 @@ impl BLASTER_t {
         Box::new(move || unsafe {
             if (*blaster).silencedsp == 0 {
                 if (*blaster).dorecord == 0 {
-                    (*blaster).sample = I8237_t::read((*blaster).i8237, (*blaster).dmachan) as i16;
+                    (*blaster).sample =
+                        (*blaster).i8237.get_mut().unwrap().read((*blaster).dmachan) as i16;
                     (*blaster).sample -= 128;
                     (*blaster).sample *= 256;
                 } else {
-                    I8237_t::write((*blaster).i8237, (*blaster).dmachan, 128); //silence
+                    (*blaster)
+                        .i8237
+                        .get_mut()
+                        .unwrap()
+                        .write((*blaster).dmachan, 128); //silence
                 }
             } else {
                 (*blaster).sample = 0;
