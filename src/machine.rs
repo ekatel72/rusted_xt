@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8253::I8253_t, uart::UART_t};
+use crate::chipset::uart::UART_t;
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
@@ -24,7 +24,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             panic!("*macheine is null");
         }
         let mut i8259 = (*machine).i8259.clone();
-        let i8253 = (&mut (*machine).i8253) as *mut I8253_t;
+        let mut i8253 = (*machine).i8253.clone();
         let mut i8255 = (*machine).i8255.clone();
         let mut i8237 = (*machine).i8237.clone();
         let pcspeaker = (&mut (*machine).pcspeaker) as *mut PCSPEAKER_t;
@@ -39,7 +39,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let timing: *mut Timing = &mut (*machine).timing;
         (*timing).init();
         i8259.init();
-        I8253_t::init(timing, i8253, i8259.clone(), pcspeaker);
+        i8253.init(timing, i8259.clone(), pcspeaker);
         i8237.init(CPU);
         i8255.init(timing, KeyState, pcspeaker);
         PCSPEAKER_t::init(timing, pcspeaker);
