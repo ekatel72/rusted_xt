@@ -2,9 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{
-    i8237::I8237_t, i8253::I8253_t, i8255::I8255_t, i8259::I8259_t, uart::UART_t,
-};
+use crate::chipset::{i8237::I8237_t, i8253::I8253_t, i8259::I8259_t, uart::UART_t};
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
@@ -27,7 +25,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         }
         let i8259 = (&mut (*machine).i8259) as *mut I8259_t;
         let i8253 = (&mut (*machine).i8253) as *mut I8253_t;
-        let i8255 = (&mut (*machine).i8255) as *mut I8255_t;
+        let mut i8255 = (*machine).i8255.clone();
         let i8237 = (&mut (*machine).i8237) as *mut I8237_t;
         let pcspeaker = (&mut (*machine).pcspeaker) as *mut PCSPEAKER_t;
         let CPU = (&mut (*machine).CPU) as *mut CPU_t;
@@ -43,7 +41,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         I8259_t::init(i8259);
         I8253_t::init(timing, i8253, i8259, pcspeaker);
         I8237_t::init(i8237, CPU);
-        I8255_t::init(timing, i8255, KeyState, pcspeaker);
+        i8255.init(timing, KeyState, pcspeaker);
         PCSPEAKER_t::init(timing, pcspeaker);
         SdlAudio::init(sdl_audio, machine);
 

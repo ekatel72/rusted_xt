@@ -2,9 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{
-    i8237::I8237_t, i8253::I8253_t, i8255::I8255_t, i8259::I8259_t, uart::UART_t,
-};
+use crate::chipset::{i8237::I8237_t, i8253::I8253_t, i8255::I8255, i8259::I8259_t, uart::UART_t};
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER_t};
@@ -33,13 +31,12 @@ pub const MACHINE_HW_SKIP_UART0: u64 = 0x2000000000000000;
 pub const MACHINE_HW_SKIP_UART1: u64 = 0x1000000000000000;
 pub const MACHINE_HW_SKIP_RTC: u64 = 0x0400000000000000;
 
-// #[derive(Clone)]
 pub struct MACHINE_t {
     pub CPU: CPU_t,
     pub i8259: I8259_t,
     pub i8253: I8253_t,
     pub i8237: I8237_t,
-    pub i8255: I8255_t,
+    pub i8255: I8255,
     pub UART: [UART_t; 2usize],
     pub OPL3: OPL3,
     pub mixOPL: u8,
@@ -65,7 +62,7 @@ impl MACHINE_t {
             i8259: I8259_t::new(),
             i8253: I8253_t::new(),
             i8237: I8237_t::new(),
-            i8255: I8255_t::new(),
+            i8255: I8255::new(),
             UART: [UART_t::new(), UART_t::new()],
             OPL3: OPL3::new(),
             mixOPL: 0,
