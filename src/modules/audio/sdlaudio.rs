@@ -7,7 +7,7 @@ use std::ptr::{null_mut, write_bytes};
 
 use crate::machine_types::MACHINE_t;
 use crate::modules::audio::blaster::BLASTER_t;
-use crate::timing::{TIMING_ENABLED, Timing};
+use crate::timing::Timing;
 use crate::types::SAMPLE_RATE;
 
 const SAMPLE_BUFFER: u16 = 4800;
@@ -120,12 +120,7 @@ impl SdlAudio {
 
             (*inst).rateFast = SAMPLE_RATE * 1.01;
 
-            (*inst).timer = Timing::addTimer(
-                timing,
-                Self::generateSample(inst),
-                SAMPLE_RATE,
-                TIMING_ENABLED,
-            );
+            (*inst).timer = (*timing).addTimer(Self::generateSample(inst), SAMPLE_RATE, true);
 
             SDL_PauseAudio(1);
             SDL_CondSignal((*inst).canFill);
@@ -136,9 +131,9 @@ impl SdlAudio {
     pub fn updateSampleTiming(inst: *mut SdlAudio) {
         unsafe {
             if (*inst).updateTiming == SDLAUDIO_TIMING_FAST {
-                Timing::updateIntervalFreq((*inst).timing, (*inst).timer, (*inst).rateFast);
+                (*(*inst).timing).updateIntervalFreq((*inst).timer, (*inst).rateFast);
             } else if (*inst).updateTiming == SDLAUDIO_TIMING_NORMAL {
-                Timing::updateIntervalFreq((*inst).timing, (*inst).timer, SAMPLE_RATE);
+                (*(*inst).timing).updateIntervalFreq((*inst).timer, SAMPLE_RATE);
                 SDL_PauseAudio(0);
             }
             (*inst).updateTiming = 0;
@@ -163,7 +158,7 @@ impl SdlAudio {
             }
 
             if (*inst).bufferpos == SAMPLE_BUFFER as i16 {
-                Timing::timerDisable((*inst).timing, (*inst).timer);
+                (*(*inst).timing).timerDisable((*inst).timer);
             }
         }
     }
@@ -173,7 +168,7 @@ impl SdlAudio {
             write_bytes(dst, 0, len);
             let dst: &mut [u8] = from_raw_parts_mut(dst, len);
             if (*inst).bufferpos < (SAMPLE_BUFFER as f64 * 0.75) as i16 {
-                Timing::timerEnable((*inst).timing, (*inst).timer);
+                (*(*inst).timing).timerEnable((*inst).timer);
             }
 
             if ((*inst).bufferpos << 1) < len as i16 {

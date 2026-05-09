@@ -11,7 +11,7 @@ use crate::machine_types::{
 use crate::modules::input::mouse::MOUSE_t;
 use crate::modules::video::vga::vga_lockFPS;
 use crate::showMIPS;
-use crate::timing::{TIMING_ENABLED, Timing};
+use crate::timing::Timing;
 use crate::types::BootDrive;
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
@@ -131,12 +131,7 @@ fn init_uart(
                     null_mut(),
                 );
                 MOUSE_t::init(mouse, uart);
-                Timing::addTimer(
-                    timing,
-                    MOUSE_t::rxpoll(mouse),
-                    baudrate as f64 / 9.0,
-                    TIMING_ENABLED,
-                );
+                (*timing).addTimer(MOUSE_t::rxpoll(mouse), baudrate as f64 / 9.0, true);
             }
             UartType::None => {
                 UART_t::init(uart, i8259, base, irq, None, null_mut(), None, null_mut());

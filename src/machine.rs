@@ -15,7 +15,7 @@ use crate::modules::{
     input::mouse::MOUSE_t, video::vga::vga_init,
 };
 use crate::rtc::rtc_init;
-use crate::timing::{TIMING_ENABLED, Timing};
+use crate::timing::Timing;
 use crate::types::KEYSTATE_t;
 use core::ptr::null_mut;
 use std::fs;
@@ -39,7 +39,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let uart1 = (&mut (*machine).UART[1]) as *mut UART_t;
         let hwflags = (*machine).hwflags;
         let timing: *mut Timing = &mut (*machine).timing;
-        Timing::init(timing);
+        (*timing).init();
         I8259_t::init(i8259);
         I8253_t::init(timing, i8253, i8259, pcspeaker);
         I8237_t::init(i8237, CPU);
@@ -80,11 +80,10 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 null_mut(),
             );
             MOUSE_t::init(mouse, uart0);
-            Timing::addTimer(
-                timing,
+            (*timing).addTimer(
                 MOUSE_t::rxpoll(mouse),
                 ((*machine).baudrate / 9) as f64,
-                TIMING_ENABLED,
+                true,
             );
         }
 
@@ -103,11 +102,10 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 null_mut(),
             );
             MOUSE_t::init(&mut (*machine).mouse, uart1);
-            Timing::addTimer(
-                timing,
+            (*timing).addTimer(
                 MOUSE_t::rxpoll(mouse),
                 ((*machine).baudrate / 9) as f64,
-                TIMING_ENABLED,
+                true,
             );
         }
 

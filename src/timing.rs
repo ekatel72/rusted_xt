@@ -4,20 +4,17 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const TIMING_ENABLED: bool = true;
-pub const TIMING_DISABLED: bool = false;
-
 pub struct TIMER {
-    pub interval: u64,
-    pub previous: u64,
-    pub enabled: bool,
-    pub callback: Box<dyn FnMut()>,
+    interval: u64,
+    previous: u64,
+    enabled: bool,
+    callback: Box<dyn FnMut()>,
 }
 
 pub struct Timing {
-    pub cur: u64,
-    pub freq: u64,
-    pub timers: Vec<TIMER>,
+    cur: u64,
+    freq: u64,
+    timers: Vec<TIMER>,
 }
 
 impl Timing {
@@ -29,90 +26,71 @@ impl Timing {
         }
     }
 
-    pub fn init(timing: *mut Timing) {
-        unsafe {
-            (*timing).freq = 1000000;
-        }
+    pub fn init(&mut self) {
+        self.freq = 1000000;
     }
 
-    pub fn tick(timing: *mut Timing) {
-        unsafe {
-            (*timing).cur = Timing::getCur();
-            for tmr in (*timing).timers.iter_mut() {
-                if (*timing).cur >= (tmr.previous + tmr.interval) {
-                    if tmr.enabled != TIMING_DISABLED {
-                        tmr.callback.as_mut()();
-                        tmr.previous += tmr.interval;
-                        if (*timing).cur > tmr.previous
-                            && (*timing).cur.wrapping_sub(tmr.previous) >= (tmr.interval * 100)
-                        {
-                            tmr.previous = (*timing).cur;
-                        }
+    pub fn tick(&mut self) {
+        self.cur = Timing::getCur();
+        for tmr in self.timers.iter_mut() {
+            if self.cur >= (tmr.previous + tmr.interval) {
+                if tmr.enabled {
+                    tmr.callback.as_mut()();
+                    tmr.previous += tmr.interval;
+                    if self.cur > tmr.previous
+                        && self.cur.wrapping_sub(tmr.previous) >= (tmr.interval * 100)
+                    {
+                        tmr.previous = self.cur;
                     }
                 }
             }
         }
     }
 
-    pub fn addTimer(
-        timing: *mut Timing,
-        callback: Box<dyn FnMut()>,
-        frequency: f64,
-        enabled: bool,
-    ) -> u32 {
-        unsafe {
-            Timing::addTimerUsingInterval(
-                timing,
-                callback,
-                ((*timing).freq as f64 / frequency) as u64,
-                enabled,
-            )
+    pub fn addTimer(&mut self, callback: Box<dyn FnMut()>, frequency: f64, enabled: bool) -> u32 {
+        Timing::addTimerUsingInterval(
+            self,
+            callback,
+            (self.freq as f64 / frequency) as u64,
+            enabled,
+        )
+    }
+
+    pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
+        if let Some(tmr) = (&mut self.timers).get_mut(tnum as usize) {
+            tmr.interval = (self.freq as f64 / frequency) as u64;
+        } else {
+            panic!("updateIntervalFreq() failed");
         }
     }
 
-    pub fn updateIntervalFreq(timing: *mut Timing, tnum: u32, frequency: f64) {
-        unsafe {
-            if let Some(tmr) = (&mut (*timing).timers).get_mut(tnum as usize) {
-                tmr.interval = ((*timing).freq as f64 / frequency) as u64;
-            } else {
-                panic!("updateIntervalFreq() failed");
-            }
+    pub fn updateInterval(&mut self, tnum: u32, interval: u64) {
+        if let Some(tmr) = (&mut self.timers).get_mut(tnum as usize) {
+            tmr.interval = interval;
+        } else {
+            panic!("updateInterval() failed");
         }
     }
 
-    pub fn updateInterval(timing: *mut Timing, tnum: u32, interval: u64) {
-        unsafe {
-            if let Some(tmr) = (&mut (*timing).timers).get_mut(tnum as usize) {
-                tmr.interval = interval;
-            } else {
-                panic!("updateInterval() failed");
-            }
+    pub fn timerEnable(&mut self, tnum: u32) {
+        if let Some(tmr) = (&mut self.timers).get_mut(tnum as usize) {
+            tmr.enabled = true;
+            tmr.previous = Timing::getCur();
+        } else {
+            panic!("timerEnable() failed");
         }
     }
 
-    pub fn timerEnable(timing: *mut Timing, tnum: u32) {
-        unsafe {
-            if let Some(tmr) = (&mut (*timing).timers).get_mut(tnum as usize) {
-                tmr.enabled = TIMING_ENABLED;
-                tmr.previous = Timing::getCur();
-            } else {
-                panic!("timerEnable() failed");
-            }
+    pub fn timerDisable(&mut self, tnum: u32) {
+        if let Some(tmr) = (&mut self.timers).get_mut(tnum as usize) {
+            tmr.enabled = false;
+        } else {
+            panic!("timerDisable() failed");
         }
     }
 
-    pub fn timerDisable(timing: *mut Timing, tnum: u32) {
-        unsafe {
-            if let Some(tmr) = (&mut (*timing).timers).get_mut(tnum as usize) {
-                tmr.enabled = TIMING_DISABLED;
-            } else {
-                panic!("timerDisable() failed");
-            }
-        }
-    }
-
-    pub fn getFreq(timing: *mut Timing) -> u64 {
-        unsafe { (*timing).freq }
+    pub fn getFreq(&self) -> u64 {
+        self.freq
     }
 
     pub fn getCur() -> u64 {
@@ -125,21 +103,19 @@ impl Timing {
     }
 
     fn addTimerUsingInterval(
-        timing: *mut Timing,
+        &mut self,
         callback: Box<dyn FnMut()>,
         interval: u64,
         enabled: bool,
     ) -> u32 {
-        unsafe {
-            (*timing).cur = Timing::getCur();
-            let last = TIMER {
-                interval: interval,
-                previous: (*timing).cur,
-                enabled,
-                callback,
-            };
-            (*timing).timers.push(last);
-            (*timing).timers.len() as u32 - 1
-        }
+        self.cur = Timing::getCur();
+        let last = TIMER {
+            interval: interval,
+            previous: self.cur,
+            enabled,
+            callback,
+        };
+        self.timers.push(last);
+        self.timers.len() as u32 - 1
     }
 }

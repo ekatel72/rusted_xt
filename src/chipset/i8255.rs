@@ -5,7 +5,7 @@ use std::ptr::{null_mut, write_bytes};
 
 use crate::modules::audio::pcspeaker::PCSPEAKER_t;
 use crate::ports::ports_cbRegister;
-use crate::timing::{TIMING_ENABLED, Timing};
+use crate::timing::Timing;
 use crate::types::{
     KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, WriteB,
 };
@@ -58,7 +58,7 @@ impl I8255_t {
                 write_ws.push_back(None);
             }
             ports_cbRegister(0x60, read_bs, read_ws, write_bs, write_ws);
-            Timing::addTimer(timing, Self::refreshToggle(i8255), 66667.0, TIMING_ENABLED);
+            (*timing).addTimer(Self::refreshToggle(i8255), 66667.0, true);
         }
     }
 
