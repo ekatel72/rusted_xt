@@ -5,9 +5,10 @@ use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
-use std::ptr::{null_mut, write_bytes};
+use std::ptr::null_mut;
+use std::rc::Rc;
 
 const UART_IRQ_TX_ENABLE: u8 = 2;
 const UART_PENDING_TX: u8 = 2;
@@ -20,32 +21,35 @@ const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 const NUM_PORTS: usize = 8;
 
 pub type TxCb = fn(arg1: *mut c_void, arg2: u8);
-pub type McrCb = Box<dyn FnMut(*mut c_void, u8)>;
+pub type McrCb = Rc<RefCell<dyn FnMut(*mut c_void, u8)>>;
 
+#[derive(Clone)]
 pub struct UART_t {
-    pub rx: u8,
-    pub tx: u8,
-    pub rxnew: u8,
-    pub dlab: u8,
-    pub ien: u8,
-    pub lcr: u8,
-    pub mcr: u8,
-    pub msr: u8,
-    pub lastmsr: u8,
-    pub scratch: u8,
-    pub divisor: u16,
-    pub irq: u8,
-    pub pendirq: u8,
-    pub udata: *mut c_void,
-    pub udata2: *mut c_void,
-    pub txCb: Option<TxCb>,
-    pub mcrCb: Option<McrCb>,
-    pub i8259: OnceCell<I8259>,
+    rx: u8,
+    tx: u8,
+    rxnew: u8,
+    dlab: u8,
+    ien: u8,
+    lcr: u8,
+    mcr: u8,
+    msr: u8,
+    lastmsr: u8,
+    scratch: u8,
+    divisor: u16,
+    irq: u8,
+    pendirq: u8,
+    udata: *mut c_void,
+    udata2: *mut c_void,
+    txCb: Option<TxCb>,
+    mcrCb: Option<McrCb>,
+    i8259: OnceCell<I8259>,
 }
 
-impl UART_t {
-    pub fn new() -> UART_t {
-        UART_t {
+#[derive(Clone)]
+pub struct UART(Rc<RefCell<UART_t>>);
+impl UART {
+    pub fn new() -> UART {
+        UART(Rc::new(RefCell::new(UART_t {
             rx: 0,
             tx: 0,
             rxnew: 0,
@@ -64,11 +68,11 @@ impl UART_t {
             txCb: None,
             mcrCb: None,
             i8259: OnceCell::new(),
-        }
+        })))
     }
 
     pub fn init(
-        uart: *mut UART_t,
+        &mut self,
         i8259: I8259,
         base: u16,
         irq: u8,
@@ -77,173 +81,186 @@ impl UART_t {
         mcr: Option<McrCb>,
         udata2: *mut c_void,
     ) {
-        unsafe {
-            write_bytes(uart, 0, 1);
-            let _ = (*uart).i8259.set(i8259);
-            (*uart).irq = irq;
-            (*uart).udata = udata;
-            (*uart).txCb = tx;
-            (*uart).udata2 = udata2;
-            (*uart).mcrCb = mcr;
-            (*uart).msr = 0x30;
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(Self::readport(uart)));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(Self::writeport(uart)));
-                write_ws.push_back(None);
-            }
-            ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
+        let cloned = self.clone();
+        let mut ref_mut = cloned.0.borrow_mut();
+        let _ = ref_mut.i8259.set(i8259);
+        ref_mut.irq = irq;
+        ref_mut.udata = udata;
+        ref_mut.txCb = tx;
+        ref_mut.udata2 = udata2;
+        ref_mut.mcrCb = mcr;
+        ref_mut.msr = 0x30;
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(self.readport()));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(self.writeport()));
+            write_ws.push_back(None);
         }
+        ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
     }
 
     //5, 6, 7, or 8 bit words based on bits 1-0 in LCR
-    pub fn rxdata(uart: *mut UART_t, value: u8) {
-        unsafe {
-            (*uart).rx = value;
-            (*uart).rxnew = 1;
-            if (*uart).ien & UART_IRQ_RX_ENABLE != 0 {
-                (*uart).pendirq |= UART_PENDING_RX;
-                (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
-            }
+    pub fn rxdata(&mut self, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.rx = value;
+        ref_mut.rxnew = 1;
+        if ref_mut.ien & UART_IRQ_RX_ENABLE != 0 {
+            ref_mut.pendirq |= UART_PENDING_RX;
+            let irq = ref_mut.irq;
+            ref_mut.i8259.get_mut().unwrap().doirq(irq);
         }
     }
 
-    fn writeport(uart: *mut UART_t) -> WriteB {
-        Box::new(move |addr, value| unsafe {
+    pub fn rxnew(&self) -> u8 {
+        self.0.borrow().rxnew
+    }
+
+    fn writeport(&mut self) -> WriteB {
+        let cloned = self.clone();
+        let mut cloned2 = self.clone();
+        Box::new(move |addr, value| {
+            let mut ref_mut = cloned.0.borrow_mut();
             match addr & 0x07 {
                 0x00 => {
-                    if (*uart).dlab == 0 {
-                        (*uart).tx = value & UART_WORDMASK[((*uart).lcr & 0x03) as usize];
-                        if (*uart).mcr & 0x10 != 0 {
+                    if ref_mut.dlab == 0 {
+                        ref_mut.tx = value & UART_WORDMASK[(ref_mut.lcr & 0x03) as usize];
+                        if ref_mut.mcr & 0x10 != 0 {
                             //loopback mode
-                            Self::rxdata(uart, (*uart).tx);
+                            cloned2.rxdata(ref_mut.tx);
                         } else {
-                            if let Some(func) = (*uart).txCb {
-                                func((*uart).udata, (*uart).tx);
-                                if (*uart).ien & UART_IRQ_TX_ENABLE != 0 {
-                                    (*uart).pendirq |= UART_PENDING_TX;
-                                    (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
+                            if let Some(func) = ref_mut.txCb {
+                                func(ref_mut.udata, ref_mut.tx);
+                                if ref_mut.ien & UART_IRQ_TX_ENABLE != 0 {
+                                    ref_mut.pendirq |= UART_PENDING_TX;
+                                    let irq = ref_mut.irq;
+                                    ref_mut.i8259.get_mut().unwrap().doirq(irq);
                                 }
-                                if (*uart).ien & UART_IRQ_LSR_ENABLE != 0 {
-                                    (*uart).pendirq |= UART_PENDING_LSR;
-                                    (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
+                                if ref_mut.ien & UART_IRQ_LSR_ENABLE != 0 {
+                                    ref_mut.pendirq |= UART_PENDING_LSR;
+                                    let irq = ref_mut.irq;
+                                    ref_mut.i8259.get_mut().unwrap().doirq(irq);
                                 }
                             }
                         }
                     } else {
-                        (*uart).divisor = (*uart).divisor & 0xFF00 | value as u16;
+                        ref_mut.divisor = ref_mut.divisor & 0xFF00 | value as u16;
                     }
                 }
                 0x01 => {
                     //IEN
-                    if (*uart).dlab == 0 {
-                        (*uart).ien = value;
+                    if ref_mut.dlab == 0 {
+                        ref_mut.ien = value;
                     } else {
-                        (*uart).divisor = (*uart).divisor & 0x00FF | (value as u16) << 8;
+                        ref_mut.divisor = ref_mut.divisor & 0x00FF | (value as u16) << 8;
                     }
                 }
                 0x03 => {
                     //LCR
-                    (*uart).lcr = value;
-                    (*uart).dlab = value >> 7;
+                    ref_mut.lcr = value;
+                    ref_mut.dlab = value >> 7;
                 }
                 0x04 => {
                     //MCR
-                    (*uart).mcr = value;
-                    if let Some(func) = (*uart).mcrCb.as_mut() {
-                        func((*uart).udata2, value);
+                    ref_mut.mcr = value;
+                    let udata2 = ref_mut.udata2;
+                    if let Some(mcrCb) = ref_mut.mcrCb.as_mut() {
+                        mcrCb.borrow_mut()(udata2, value);
                     }
                 }
                 0x07 => {
-                    (*uart).scratch = value;
+                    ref_mut.scratch = value;
                 }
                 _ => {}
             }
         })
     }
 
-    fn readport(uart: *mut UART_t) -> ReadB {
-        Box::new(move |addr| unsafe {
+    fn readport(&mut self) -> ReadB {
+        let cloned = self.clone();
+        Box::new(move |addr| {
+            let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0; // xFF;
 
             match addr & 0x07 {
                 0x00 => {
-                    ret = if (*uart).dlab == 0 {
-                        (*uart).rxnew = 0;
-                        (*uart).pendirq &= !UART_PENDING_RX;
-                        if (*uart).ien & UART_IRQ_LSR_ENABLE != 0 {
-                            (*uart).pendirq |= UART_PENDING_LSR;
-                            (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
+                    ret = if ref_mut.dlab == 0 {
+                        ref_mut.rxnew = 0;
+                        ref_mut.pendirq &= !UART_PENDING_RX;
+                        if ref_mut.ien & UART_IRQ_LSR_ENABLE != 0 {
+                            ref_mut.pendirq |= UART_PENDING_LSR;
+                            let irq = ref_mut.irq;
+                            ref_mut.i8259.get_mut().unwrap().doirq(irq);
                         }
-                        (*uart).rx
+                        ref_mut.rx
                     } else {
-                        (*uart).divisor as u8
+                        ref_mut.divisor as u8
                     };
                 }
                 0x01 => {
                     //IEN
-                    ret = if (*uart).dlab == 0 {
-                        (*uart).ien
+                    ret = if ref_mut.dlab == 0 {
+                        ref_mut.ien
                     } else {
-                        ((*uart).divisor >> 8) as u8
+                        (ref_mut.divisor >> 8) as u8
                     };
                 }
                 0x02 => {
                     //IIR
-                    ret = if (*uart).pendirq != 0 { 0x00 } else { 0x01 };
-                    match (*uart).pendirq {
+                    ret = if ref_mut.pendirq != 0 { 0x00 } else { 0x01 };
+                    match ref_mut.pendirq {
                         v if v & UART_PENDING_LSR != 0 => ret |= 0x06,
                         v if v & UART_PENDING_RX != 0 => ret |= 0x04,
                         v if v & UART_PENDING_TX != 0 => {
                             ret |= 0x02;
-                            (*uart).pendirq &= !UART_PENDING_TX;
+                            ref_mut.pendirq &= !UART_PENDING_TX;
                         }
                         v if v & UART_PENDING_MSR != 0 => {} //nothing to do
                         _ => {}
                     }
-                    if (*uart).pendirq != 0 {
-                        (*uart).i8259.get_mut().unwrap().doirq((*uart).irq);
+                    if ref_mut.pendirq != 0 {
+                        let irq = ref_mut.irq;
+                        ref_mut.i8259.get_mut().unwrap().doirq(irq);
                     }
                 }
                 0x03 => {
                     //LCR
-                    ret = (*uart).lcr;
+                    ret = ref_mut.lcr;
                 }
                 0x04 => {
                     //MCR
-                    ret = (*uart).mcr;
+                    ret = ref_mut.mcr;
                 }
                 0x05 => {
                     //LSR
                     ret = 0x60; //transmit register always report empty in emulator
-                    ret |= if (*uart).rxnew != 0 { 0x01 } else { 0x00 };
-                    (*uart).pendirq &= !UART_PENDING_LSR;
+                    ret |= if ref_mut.rxnew != 0 { 0x01 } else { 0x00 };
+                    ref_mut.pendirq &= !UART_PENDING_LSR;
                 }
                 0x06 => {
                     //MSR
-                    ret = (*uart).msr & 0xF0;
+                    ret = ref_mut.msr & 0xF0;
                     //calculate deltas:
-                    ret |= if ((*uart).msr & 0x80) != ((*uart).lastmsr & 0x80) {
+                    ret |= if (ref_mut.msr & 0x80) != (ref_mut.lastmsr & 0x80) {
                         0x08
                     } else {
                         0x00
                     };
-                    ret |= if ((*uart).msr & 0x20) != ((*uart).lastmsr & 0x20) {
+                    ret |= if (ref_mut.msr & 0x20) != (ref_mut.lastmsr & 0x20) {
                         0x02
                     } else {
                         0x00
                     };
-                    ret |= if ((*uart).msr & 0x10) != ((*uart).lastmsr & 0x10) {
+                    ret |= if (ref_mut.msr & 0x10) != (ref_mut.lastmsr & 0x10) {
                         0x01
                     } else {
                         0x00
                     };
-                    (*uart).lastmsr = (*uart).msr;
-                    (*uart).pendirq &= !UART_PENDING_MSR;
+                    ref_mut.lastmsr = ref_mut.msr;
+                    ref_mut.pendirq &= !UART_PENDING_MSR;
                 }
                 0x07 => {
                     ret = 0xFF; // uart->scratch;

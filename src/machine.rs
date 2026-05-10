@@ -2,7 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::uart::UART_t;
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
@@ -33,8 +32,8 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let sdl_audio = (&mut (*machine).sdl_audio) as *mut SdlAudio;
         let blaster = (&mut (*machine).blaster) as *mut BLASTER_t;
         let OPL3 = (&mut (*machine).OPL3) as *mut OPL3;
-        let uart0 = (&mut (*machine).UART[0]) as *mut UART_t;
-        let uart1 = (&mut (*machine).UART[1]) as *mut UART_t;
+        let mut uart0 = (*machine).UART[0].clone();
+        let mut uart1 = (*machine).UART[1].clone();
         let hwflags = (*machine).hwflags;
         let timing: *mut Timing = &mut (*machine).timing;
         (*timing).init();
@@ -64,20 +63,10 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
 
         let mouse: *mut MOUSE_t = &mut (*machine).mouse;
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            UART_t::init(
-                uart0,
-                i8259.clone(),
-                0x3F8,
-                4,
-                None,
-                null_mut(),
-                None,
-                null_mut(),
-            );
+            uart0.init(i8259.clone(), 0x3F8, 4, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
-            UART_t::init(
-                uart0,
+            uart0.init(
                 i8259.clone(),
                 0x3F8,
                 4,
@@ -95,20 +84,10 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            UART_t::init(
-                uart1,
-                i8259.clone(),
-                0x2F8,
-                3,
-                None,
-                null_mut(),
-                None,
-                null_mut(),
-            );
+            uart1.init(i8259.clone(), 0x2F8, 3, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
-            UART_t::init(
-                uart1,
+            uart1.init(
                 i8259.clone(),
                 0x2F8,
                 3,

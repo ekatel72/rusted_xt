@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8237::I8237, i8253::I8253, i8255::I8255, i8259::I8259, uart::UART_t};
+use crate::chipset::{i8237::I8237, i8253::I8253, i8255::I8255, i8259::I8259, uart::UART};
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER_t};
@@ -37,7 +37,7 @@ pub struct MACHINE_t {
     pub i8253: I8253,
     pub i8237: I8237,
     pub i8255: I8255,
-    pub UART: [UART_t; 2usize],
+    pub UART: [UART; 2usize],
     pub OPL3: OPL3,
     pub mixOPL: u8,
     pub blaster: BLASTER_t,
@@ -63,7 +63,7 @@ impl MACHINE_t {
             i8253: I8253::new(),
             i8237: I8237::new(),
             i8255: I8255::new(),
-            UART: [UART_t::new(), UART_t::new()],
+            UART: [UART::new(), UART::new()],
             OPL3: OPL3::new(),
             mixOPL: 0,
             blaster: BLASTER_t::new(),

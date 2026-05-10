@@ -2,9 +2,11 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::uart::{McrCb, UART_t};
+use crate::chipset::uart::{McrCb, UART};
 use core::ffi::c_void;
-use core::{ptr, ptr::null_mut};
+use core::ptr;
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
 pub const MOUSE_BUFFER_LEN: usize = 60;
 pub const MOUSE_ACTION_MOVE: u8 = 0;
@@ -12,11 +14,11 @@ pub const MOUSE_ACTION_LEFT: u8 = 1;
 pub const MOUSE_ACTION_RIGHT: u8 = 2;
 pub const MOUSE_PRESSED: u8 = 0;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Clone)]
 pub struct MOUSE_t {
     pub left: u8,
     pub right: u8,
-    pub uart: *mut UART_t,
+    pub uart: OnceCell<UART>,
     pub buf: [u8; MOUSE_BUFFER_LEN],
     pub bufpos: u8,
     pub lasttoggle: u8,
@@ -27,42 +29,44 @@ impl MOUSE_t {
         MOUSE_t {
             left: 0,
             right: 0,
-            uart: null_mut(),
+            uart: OnceCell::new(),
             buf: [0; MOUSE_BUFFER_LEN], //room for six events
             bufpos: 0,
             lasttoggle: 0,
         }
     }
 
-    pub fn init(mouse: *mut MOUSE_t, uart: *mut UART_t) {
+    pub fn init(mouse: *mut MOUSE_t, uart: UART) {
         unsafe {
-            (*mouse).uart = uart;
+            let _ = (*mouse).uart.set(uart);
         }
     }
 
     pub fn togglereset(mouse: *mut MOUSE_t) -> McrCb {
-        Box::new(move |_, value| unsafe {
+        Rc::new(RefCell::new(move |_, value| unsafe {
             if ((*mouse).lasttoggle != 0x03) && ((value & 0x03) == 0x03) {
                 (*mouse).bufpos = 0;
                 (*mouse).addbuf('M' as u8);
             }
             (*mouse).lasttoggle = value & 0x03;
-        })
+        }))
     }
 
     pub fn rxpoll(mouse: *mut MOUSE_t) -> Box<dyn FnMut()> {
+        let mut uart = unsafe { (*mouse).uart.clone() };
         Box::new(move || unsafe {
-            if (*mouse).uart == null_mut() {
+            if (*mouse).uart.get().is_none() {
                 return;
             };
-            if (*(*mouse).uart).rxnew != 0 {
+            let uart = uart.get_mut().unwrap();
+            if uart.rxnew() != 0 {
                 return;
             };
             if (*mouse).bufpos == 0 {
                 return;
             };
 
-            UART_t::rxdata((*mouse).uart, (*mouse).buf[0]);
+            uart.rxdata((*mouse).buf[0]);
             let dst = (*mouse).buf.as_mut_ptr() as *mut c_void;
             let src = ((*mouse).buf.as_ptr() as *mut c_void).add(1);
             ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
@@ -72,7 +76,7 @@ impl MOUSE_t {
 
     pub fn action(mouse: *mut MOUSE_t, action: u8, state: u8, xrel: i32, yrel: i32) {
         unsafe {
-            if (*mouse).uart == null_mut() {
+            if (*mouse).uart.get().is_none() {
                 return;
             }
 
