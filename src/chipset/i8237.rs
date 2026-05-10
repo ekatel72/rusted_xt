@@ -9,7 +9,6 @@ use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
 use crate::memory::{cpu_read, cpu_write};
-use crate::ports::ports_cbRegister;
 use crate::types::{ReadB, WriteB};
 
 const NUM_PORTS: usize = 16;
@@ -62,32 +61,34 @@ impl I8237 {
     }
 
     pub fn init(&mut self, cpu: *mut CPU_t) {
-        let cloned = self.clone();
-        cloned.0.borrow_mut().cpu = cpu;
-        self.reset();
+        unsafe {
+            let cloned = self.clone();
+            cloned.0.borrow_mut().cpu = cpu;
+            self.reset();
 
-        let mut read_bs = VecDeque::new();
-        let mut read_ws = VecDeque::new();
-        let mut write_bs = VecDeque::new();
-        let mut write_ws = VecDeque::new();
-        for _ in 0..NUM_PORTS {
-            read_bs.push_back(Some(self.readport()));
-            read_ws.push_back(None);
-            write_bs.push_back(Some(self.writeport()));
-            write_ws.push_back(None);
+            let mut read_bs = VecDeque::new();
+            let mut read_ws = VecDeque::new();
+            let mut write_bs = VecDeque::new();
+            let mut write_ws = VecDeque::new();
+            for _ in 0..NUM_PORTS {
+                read_bs.push_back(Some(self.readport()));
+                read_ws.push_back(None);
+                write_bs.push_back(Some(self.writeport()));
+                write_ws.push_back(None);
+            }
+            (*cpu).register_ports_cbs(0x00, read_bs, read_ws, write_bs, write_ws);
+            let mut read_bs = VecDeque::new();
+            let mut read_ws = VecDeque::new();
+            let mut write_bs = VecDeque::new();
+            let mut write_ws = VecDeque::new();
+            for _ in 0..NUM_PORTS {
+                read_bs.push_back(Some(self.readpage()));
+                read_ws.push_back(None);
+                write_bs.push_back(Some(self.writepage()));
+                write_ws.push_back(None);
+            }
+            (*cpu).register_ports_cbs(0x80, read_bs, read_ws, write_bs, write_ws);
         }
-        ports_cbRegister(0x00, read_bs, read_ws, write_bs, write_ws);
-        let mut read_bs = VecDeque::new();
-        let mut read_ws = VecDeque::new();
-        let mut write_bs = VecDeque::new();
-        let mut write_ws = VecDeque::new();
-        for _ in 0..NUM_PORTS {
-            read_bs.push_back(Some(self.readpage()));
-            read_ws.push_back(None);
-            write_bs.push_back(Some(self.writepage()));
-            write_ws.push_back(None);
-        }
-        ports_cbRegister(0x80, read_bs, read_ws, write_bs, write_ws);
     }
 
     pub fn read(&mut self, ch: u8) -> u8 {

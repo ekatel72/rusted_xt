@@ -24,7 +24,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let mut i8255 = (*machine).i8255.clone();
         let mut i8237 = (*machine).i8237.clone();
         let mut pcspeaker = (*machine).pcspeaker.clone();
-        let CPU = (&mut (*machine).CPU) as *mut CPU_t;
+        let cpu: *mut CPU_t = &mut (*machine).CPU;
         let KeyState = (&mut (*machine).KeyState) as *mut KEYSTATE_t;
         let sdl_audio = (&mut (*machine).sdl_audio) as *mut SdlAudio;
         let blaster = (&mut (*machine).blaster) as *mut BLASTER_t;
@@ -34,10 +34,11 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let hwflags = (*machine).hwflags;
         let timing: *mut Timing = &mut (*machine).timing;
         (*timing).init();
-        i8259.init();
-        i8253.init(timing, i8259.clone(), pcspeaker.clone());
-        i8237.init(CPU);
-        i8255.init(timing, KeyState, pcspeaker.clone());
+        cpu_reset(cpu);
+        i8259.init(cpu);
+        i8253.init(cpu, timing, i8259.clone(), pcspeaker.clone());
+        i8237.init(cpu);
+        i8255.init(cpu, timing, KeyState, pcspeaker.clone());
         pcspeaker.init(timing);
         SdlAudio::init(sdl_audio, machine);
 
@@ -45,25 +46,35 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         if ((*machine).hwflags & MACHINE_HW_BLASTER) != 0
             && ((*machine).hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            BLASTER_t::init(blaster, i8237, i8259.clone(), timing, 0x220, 1, 5);
-            OPL3::init(OPL3);
+            BLASTER_t::init(cpu, blaster, i8237, i8259.clone(), timing, 0x220, 1, 5);
+            OPL3::init(OPL3, cpu);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
         } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            OPL3::init(OPL3);
+            OPL3::init(OPL3, cpu);
             (*machine).mixOPL = 1;
         }
         if (hwflags & MACHINE_HW_RTC) != 0 && (hwflags & MACHINE_HW_SKIP_RTC) == 0 {
-            rtc_init();
+            rtc_init(cpu);
         }
 
         let mut mouse = (*machine).mouse.clone();
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            uart0.init(i8259.clone(), 0x3F8, 4, None, null_mut(), None, null_mut());
+            uart0.init(
+                cpu,
+                i8259.clone(),
+                0x3F8,
+                4,
+                None,
+                null_mut(),
+                None,
+                null_mut(),
+            );
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
             uart0.init(
+                cpu,
                 i8259.clone(),
                 0x3F8,
                 4,
@@ -77,10 +88,20 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            uart1.init(i8259.clone(), 0x2F8, 3, None, null_mut(), None, null_mut());
+            uart1.init(
+                cpu,
+                i8259.clone(),
+                0x2F8,
+                3,
+                None,
+                null_mut(),
+                None,
+                null_mut(),
+            );
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
             uart1.init(
+                cpu,
                 i8259.clone(),
                 0x2F8,
                 3,
@@ -93,11 +114,9 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             (*timing).addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
         }
 
-        cpu_reset(CPU);
-        let mut bd = (*machine).bios_disk.clone();
-        bd.init(CPU);
+        (*machine).bios_disk.init(cpu);
 
-        vga_init(timing, (*machine).console.get_mut().unwrap().clone());
+        vga_init(cpu, timing, (*machine).console.get_mut().unwrap().clone());
     }
 }
 

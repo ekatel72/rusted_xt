@@ -3,7 +3,10 @@
 #![allow(non_upper_case_globals)]
 #![allow(unused)]
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+use crate::cpu::ports::Ports;
+use crate::types::{ReadB, ReadW, WriteB, WriteW};
 
 pub const regax: usize = 0;
 pub const regcx: usize = 1;
@@ -86,6 +89,7 @@ pub struct CPU_t {
     pub totalexec: u64,
     pub firstip: u16,
     pub int_callback: [Option<Rc<RefCell<dyn FnMut(*mut CPU_t, u8)>>>; 256usize],
+    pub ports: Ports,
 }
 
 impl CPU_t {
@@ -145,7 +149,20 @@ impl CPU_t {
             trap_toggle: 0,
             totalexec: 0,
             firstip: 0,
-            int_callback: [const {None}; 256usize],
+            int_callback: [const { None }; 256usize],
+            ports: Ports::new(),
         }
+    }
+
+    pub fn register_ports_cbs(
+        &mut self,
+        start: u32,
+        mut readb: VecDeque<Option<ReadB>>,
+        mut readw: VecDeque<Option<ReadW>>,
+        mut writeb: VecDeque<Option<WriteB>>,
+        mut writew: VecDeque<Option<WriteW>>,
+    ) {
+        self.ports
+            .register_callbacks(start, readb, readw, writeb, writew);
     }
 }

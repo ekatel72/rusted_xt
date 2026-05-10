@@ -11,7 +11,6 @@ use crate::{
         },
     },
     memory::cpu_read,
-    ports::{port_read, port_readw, port_write, port_writew},
 };
 
 pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
@@ -879,7 +878,7 @@ pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
                             cpu,
                             (*cpu).segregs[reges],
                             (*cpu).regs.wordregs[regdi],
-                            port_read(cpu, (*cpu).regs.wordregs[regdx]),
+                            (*cpu).ports.read8((*cpu).regs.wordregs[regdx]),
                         );
                         if (*cpu).df != 0 {
                             (*cpu).regs.wordregs[regsi] =
@@ -915,7 +914,7 @@ pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
                             cpu,
                             (*cpu).segregs[reges],
                             (*cpu).regs.wordregs[regdi],
-                            port_read(cpu, (*cpu).regs.wordregs[regdx]) as u16,
+                            (*cpu).ports.read8((*cpu).regs.wordregs[regdx]) as u16,
                         );
                         if (*cpu).df != 0 {
                             (*cpu).regs.wordregs[regsi] =
@@ -946,8 +945,7 @@ pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
                         if (*cpu).reptype != 0 && ((*cpu).regs.wordregs[regcx] == 0) {
                             break;
                         }
-                        port_write(
-                            cpu,
+                        (*cpu).ports.write8(
                             (*cpu).regs.wordregs[regdx],
                             getmem8(cpu, (*cpu).useseg, (*cpu).regs.wordregs[regsi]),
                         );
@@ -980,8 +978,7 @@ pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
                         if (*cpu).reptype != 0 && ((*cpu).regs.wordregs[regcx] == 0) {
                             break;
                         }
-                        port_writew(
-                            cpu,
+                        (*cpu).ports.write16(
                             (*cpu).regs.wordregs[regdx],
                             getmem16(cpu, (*cpu).useseg, (*cpu).regs.wordregs[regsi]),
                         );
@@ -2060,25 +2057,29 @@ pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
                     /* IN cpu->regs.byteregs[regal] Ib */
                     (*cpu).oper1b = getmem8(cpu, (*cpu).segregs[regcs], (*cpu).ip);
                     StepIP(cpu, 1);
-                    (*cpu).regs.byteregs[regal] = port_read(cpu, (*cpu).oper1b as u16);
+                    (*cpu).regs.byteregs[regal] = (*cpu).ports.read8((*cpu).oper1b as u16);
                 }
                 0xE5 => {
                     /* IN eAX Ib */
                     (*cpu).oper1b = getmem8(cpu, (*cpu).segregs[regcs], (*cpu).ip);
                     StepIP(cpu, 1);
-                    (*cpu).regs.wordregs[regax] = port_readw(cpu, (*cpu).oper1b as u16);
+                    (*cpu).regs.wordregs[regax] = (*cpu).ports.read16((*cpu).oper1b as u16);
                 }
                 0xE6 => {
                     /* OUT Ib cpu->regs.byteregs[regal] */
                     (*cpu).oper1b = getmem8(cpu, (*cpu).segregs[regcs], (*cpu).ip);
                     StepIP(cpu, 1);
-                    port_write(cpu, (*cpu).oper1b as u16, (*cpu).regs.byteregs[regal]);
+                    (*cpu)
+                        .ports
+                        .write8((*cpu).oper1b as u16, (*cpu).regs.byteregs[regal]);
                 }
                 0xE7 => {
                     /* OUT Ib eAX */
                     (*cpu).oper1b = getmem8(cpu, (*cpu).segregs[regcs], (*cpu).ip);
                     StepIP(cpu, 1);
-                    port_writew(cpu, (*cpu).oper1b as u16, (*cpu).regs.wordregs[regax]);
+                    (*cpu)
+                        .ports
+                        .write16((*cpu).oper1b as u16, (*cpu).regs.wordregs[regax]);
                 }
                 0xE8 => {
                     /* CALL Jv */
@@ -2110,22 +2111,26 @@ pub fn cpu_exec(cpu: *mut CPU_t, execloops: u32) {
                 0xEC => {
                     /* IN cpu->regs.byteregs[regal] regdx */
                     (*cpu).oper1 = (*cpu).regs.wordregs[regdx];
-                    (*cpu).regs.byteregs[regal] = port_read(cpu, (*cpu).oper1);
+                    (*cpu).regs.byteregs[regal] = (*cpu).ports.read8((*cpu).oper1);
                 }
                 0xED => {
                     /* IN eAX regdx */
                     (*cpu).oper1 = (*cpu).regs.wordregs[regdx];
-                    (*cpu).regs.wordregs[regax] = port_readw(cpu, (*cpu).oper1);
+                    (*cpu).regs.wordregs[regax] = (*cpu).ports.read16((*cpu).oper1);
                 }
                 0xEE => {
                     /* OUT regdx cpu->regs.byteregs[regal] */
                     (*cpu).oper1 = (*cpu).regs.wordregs[regdx];
-                    port_write(cpu, (*cpu).oper1, (*cpu).regs.byteregs[regal]);
+                    (*cpu)
+                        .ports
+                        .write8((*cpu).oper1, (*cpu).regs.byteregs[regal]);
                 }
                 0xEF => {
                     /* OUT regdx eAX */
                     (*cpu).oper1 = (*cpu).regs.wordregs[regdx];
-                    port_writew(cpu, (*cpu).oper1, (*cpu).regs.wordregs[regax]);
+                    (*cpu)
+                        .ports
+                        .write16((*cpu).oper1, (*cpu).regs.wordregs[regax]);
                 }
                 0xF0 => { /* LOCK */ }
                 0xF4 => {

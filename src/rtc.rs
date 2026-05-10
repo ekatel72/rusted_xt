@@ -2,8 +2,10 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::ports::ports_cbRegister;
-use crate::types::{ReadB, WriteB};
+use crate::{
+    cpu::types::CPU_t,
+    types::{ReadB, WriteB},
+};
 use chrono::{Datelike, Local, Timelike};
 use std::collections::VecDeque;
 
@@ -35,16 +37,18 @@ pub fn rtc_write() -> WriteB {
     Box::new(|_, _| {})
 }
 
-pub fn rtc_init() {
-    let mut read_bs = VecDeque::new();
-    let mut read_ws = VecDeque::new();
-    let mut write_bs = VecDeque::new();
-    let mut write_ws = VecDeque::new();
-    for _ in 0..NUM_PORTS {
-        read_bs.push_back(Some(rtc_read()));
-        read_ws.push_back(None);
-        write_bs.push_back(Some(rtc_write()));
-        write_ws.push_back(None);
+pub fn rtc_init(cpu: *mut CPU_t) {
+    unsafe {
+        let mut read_bs = VecDeque::new();
+        let mut read_ws = VecDeque::new();
+        let mut write_bs = VecDeque::new();
+        let mut write_ws = VecDeque::new();
+        for _ in 0..NUM_PORTS {
+            read_bs.push_back(Some(rtc_read()));
+            read_ws.push_back(None);
+            write_bs.push_back(Some(rtc_write()));
+            write_ws.push_back(None);
+        }
+        (*cpu).register_ports_cbs(0x240, read_bs, read_ws, write_bs, write_ws);
     }
-    ports_cbRegister(0x240, read_bs, read_ws, write_bs, write_ws);
 }

@@ -10,7 +10,6 @@ mod machine;
 mod machine_types;
 mod memory;
 mod modules;
-mod ports;
 mod rtc;
 mod timing;
 mod types;
@@ -27,7 +26,6 @@ use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
-use crate::ports::ports_init;
 use crate::timing::Timing;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::{Result, bail};
@@ -83,7 +81,6 @@ fn main() -> Result<()> {
         println!("{} (c)2020 Mike Chambers\n", &title);
         println!("[A portable, open source 80186 PC emulator]\n\n");
 
-        ports_init();
         memory_init();
 
         machine.pcap_if = -1;

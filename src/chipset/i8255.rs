@@ -5,10 +5,10 @@ use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
+use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, PCSPEAKER,
 };
-use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
 use crate::types::{KEYSTATE_t, ReadB, WriteB};
 
@@ -40,7 +40,13 @@ impl I8255 {
         })))
     }
 
-    pub fn init(&mut self, timing: *mut Timing, keystate: *mut KEYSTATE_t, pcspeaker: PCSPEAKER) {
+    pub fn init(
+        &mut self,
+        cpu: *mut CPU_t,
+        timing: *mut Timing,
+        keystate: *mut KEYSTATE_t,
+        pcspeaker: PCSPEAKER,
+    ) {
         unsafe {
             let cloned = self.0.clone();
             let mut ref_mut = cloned.borrow_mut();
@@ -58,7 +64,7 @@ impl I8255 {
                 write_bs.push_back(Some(self.writeport()));
                 write_ws.push_back(None);
             }
-            ports_cbRegister(0x60, read_bs, read_ws, write_bs, write_ws);
+            (*cpu).register_ports_cbs(0x60, read_bs, read_ws, write_bs, write_ws);
             (*timing).addTimer(self.refreshToggle(), 66667.0, true);
         }
     }

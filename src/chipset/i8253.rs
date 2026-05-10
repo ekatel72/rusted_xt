@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::chipset::i8259::I8259;
+use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::{PC_SPEAKER_GATE_TIMER2, PCSPEAKER};
-use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
 
@@ -46,7 +46,13 @@ impl I8253 {
         })))
     }
 
-    pub fn init(&mut self, timing: *mut Timing, i8259: I8259, pcspeaker: PCSPEAKER) {
+    pub fn init(
+        &mut self,
+        cpu: *mut CPU_t,
+        timing: *mut Timing,
+        i8259: I8259,
+        pcspeaker: PCSPEAKER,
+    ) {
         unsafe {
             let cloned = self.clone();
             let ref_mut = cloned.0.borrow_mut();
@@ -65,7 +71,7 @@ impl I8253 {
                 write_bs.push_back(Some(self.write()));
                 write_ws.push_back(None);
             }
-            ports_cbRegister(0x40, read_bs, read_ws, write_bs, write_ws);
+            (*cpu).register_ports_cbs(0x40, read_bs, read_ws, write_bs, write_ws);
         }
     }
 

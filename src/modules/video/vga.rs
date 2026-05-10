@@ -2,9 +2,9 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::cpu::types::CPU_t;
 use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::ports::ports_cbRegister;
 use crate::running;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
@@ -231,7 +231,7 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
     }
 }
 
-pub fn vga_init(timing: *mut Timing, console: Arc<Mutex<SdlConsole>>) {
+pub fn vga_init(cpu: *mut CPU_t, timing: *mut Timing, console: Arc<Mutex<SdlConsole>>) {
     unsafe {
         if let Err(_) = sdl_console.set(console.clone()) {
             panic!("OnceLock.set() failed.");
@@ -270,7 +270,7 @@ pub fn vga_init(timing: *mut Timing, console: Arc<Mutex<SdlConsole>>) {
             write_bs.push_back(Some(vga_writeport()));
             write_ws.push_back(None);
         }
-        ports_cbRegister(0x3B4, read_bs, read_ws, write_bs, write_ws);
+        (*cpu).register_ports_cbs(0x3B4, read_bs, read_ws, write_bs, write_ws);
 
         memory_mapCallbackRegister(vga_readmemory(), vga_writememory());
 

@@ -4,8 +4,10 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use crate::ports::ports_cbRegister;
-use crate::types::{ReadB, WriteB};
+use crate::{
+    cpu::types::CPU_t,
+    types::{ReadB, WriteB},
+};
 
 const NUM_PORTS: usize = 2;
 
@@ -29,8 +31,8 @@ impl I8259 {
         I8259(Rc::new(RefCell::new(I8259_t::default())))
     }
 
-    pub fn init(&mut self) {
-        {
+    pub fn init(&mut self, cpu: *mut CPU_t) {
+        unsafe {
             let cloned = self.clone();
             let mut ref_mut = cloned.0.borrow_mut();
             ref_mut.intoffset = 8;
@@ -44,7 +46,7 @@ impl I8259 {
                 write_bs.push_back(Some(self.write()));
                 write_ws.push_back(None);
             }
-            ports_cbRegister(0x20, read_bs, read_ws, write_bs, write_ws);
+            (*cpu).register_ports_cbs(0x20, read_bs, read_ws, write_bs, write_ws);
         }
     }
 

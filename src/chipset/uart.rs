@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use crate::chipset::i8259::I8259;
-use crate::ports::ports_cbRegister;
+use crate::cpu::types::CPU_t;
 use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
@@ -73,6 +73,7 @@ impl UART {
 
     pub fn init(
         &mut self,
+        cpu: *mut CPU_t,
         i8259: I8259,
         base: u16,
         irq: u8,
@@ -81,26 +82,28 @@ impl UART {
         mcr: Option<McrCb>,
         udata2: *mut c_void,
     ) {
-        let cloned = self.clone();
-        let mut ref_mut = cloned.0.borrow_mut();
-        let _ = ref_mut.i8259.set(i8259);
-        ref_mut.irq = irq;
-        ref_mut.udata = udata;
-        ref_mut.txCb = tx;
-        ref_mut.udata2 = udata2;
-        ref_mut.mcrCb = mcr;
-        ref_mut.msr = 0x30;
-        let mut read_bs = VecDeque::new();
-        let mut read_ws = VecDeque::new();
-        let mut write_bs = VecDeque::new();
-        let mut write_ws = VecDeque::new();
-        for _ in 0..NUM_PORTS {
-            read_bs.push_back(Some(self.readport()));
-            read_ws.push_back(None);
-            write_bs.push_back(Some(self.writeport()));
-            write_ws.push_back(None);
+        unsafe {
+            let cloned = self.clone();
+            let mut ref_mut = cloned.0.borrow_mut();
+            let _ = ref_mut.i8259.set(i8259);
+            ref_mut.irq = irq;
+            ref_mut.udata = udata;
+            ref_mut.txCb = tx;
+            ref_mut.udata2 = udata2;
+            ref_mut.mcrCb = mcr;
+            ref_mut.msr = 0x30;
+            let mut read_bs = VecDeque::new();
+            let mut read_ws = VecDeque::new();
+            let mut write_bs = VecDeque::new();
+            let mut write_ws = VecDeque::new();
+            for _ in 0..NUM_PORTS {
+                read_bs.push_back(Some(self.readport()));
+                read_ws.push_back(None);
+                write_bs.push_back(Some(self.writeport()));
+                write_ws.push_back(None);
+            }
+            (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
         }
-        ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
     }
 
     //5, 6, 7, or 8 bit words based on bits 1-0 in LCR

@@ -11,7 +11,7 @@ use core::ptr::{null_mut, write_bytes};
 use core::slice::from_raw_parts_mut;
 use std::collections::VecDeque;
 
-use crate::ports::ports_cbRegister;
+use crate::cpu::types::CPU_t;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
 const NUM_SLOTS: usize = 36;
@@ -284,7 +284,7 @@ impl OPL3 {
         }
     }
 
-    pub fn init(chip: *mut OPL3) {
+    pub fn init(chip: *mut OPL3, cpu: *mut CPU_t) {
         unsafe {
             Self::Reset(chip, SAMPLE_RATE as Bit32u);
 
@@ -298,7 +298,7 @@ impl OPL3 {
                 write_bs.push_back(Some(Self::write(chip)));
                 write_ws.push_back(None);
             }
-            ports_cbRegister(0x388, read_bs, read_ws, write_bs, write_ws);
+            (*cpu).register_ports_cbs(0x388, read_bs, read_ws, write_bs, write_ws);
         }
     }
 

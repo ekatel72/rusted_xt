@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::{i8237::I8237, i8259::I8259};
-use crate::ports::ports_cbRegister;
+use crate::cpu::types::CPU_t;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
 
@@ -69,6 +69,7 @@ impl BLASTER_t {
     }
 
     pub fn init(
+        cpu: *mut CPU_t,
         blaster: *mut BLASTER_t,
         i8237: I8237,
         i8259: I8259,
@@ -95,7 +96,7 @@ impl BLASTER_t {
                 write_bs.push_back(Some(Self::write(blaster)));
                 write_ws.push_back(None);
             }
-            ports_cbRegister(base as u32, read_bs, read_ws, write_bs, write_ws);
+            (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
             (*blaster).timer = (*timing).addTimer(Self::generateSample(blaster), 22050.0, false);
         }
     }

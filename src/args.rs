@@ -2,6 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::cpu::types::CPU_t;
 use crate::machine_types::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
@@ -112,6 +113,7 @@ fn init_uart(
     type_: &UartType,
 ) {
     unsafe {
+        let cpu: *mut CPU_t = &mut machine.CPU;
         let uart = machine.UART.get_unchecked_mut(idx);
         let i8259 = machine.i8259.clone();
         let mut mouse = machine.mouse.clone();
@@ -119,6 +121,7 @@ fn init_uart(
         match type_ {
             UartType::Mouse => {
                 uart.init(
+                    cpu,
                     i8259.clone(),
                     base,
                     irq,
@@ -131,7 +134,7 @@ fn init_uart(
                 (*timing).addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
             }
             UartType::None => {
-                uart.init(i8259, base, irq, None, null_mut(), None, null_mut());
+                uart.init(cpu, i8259, base, irq, None, null_mut(), None, null_mut());
             }
         }
     }
