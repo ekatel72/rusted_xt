@@ -2,11 +2,10 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::chipset::i8259::I8259;
-use crate::modules::audio::pcspeaker::PCSPEAKER_t;
+use crate::modules::audio::pcspeaker::PCSPEAKER;
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
 use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
@@ -25,7 +24,7 @@ pub struct I8253_t {
     latch: [u16; 3usize],
     out: [u8; 3usize],
     pub i8259: OnceCell<I8259>,
-    pub pcspeaker: *mut PCSPEAKER_t,
+    pub pcspeaker: OnceCell<PCSPEAKER>,
 }
 
 #[derive(Clone)]
@@ -43,16 +42,16 @@ impl I8253 {
             latch: [0; 3usize],
             out: [0; 3usize],
             i8259: OnceCell::new(),
-            pcspeaker: null_mut(),
+            pcspeaker: OnceCell::new(),
         })))
     }
 
-    pub fn init(&mut self, timing: *mut Timing, i8259: I8259, pcspeaker: *mut PCSPEAKER_t) {
+    pub fn init(&mut self, timing: *mut Timing, i8259: I8259, pcspeaker: PCSPEAKER) {
         unsafe {
             let cloned = self.clone();
-            let mut ref_mut = cloned.0.borrow_mut();
+            let ref_mut = cloned.0.borrow_mut();
             let _ = ref_mut.i8259.set(i8259);
-            ref_mut.pcspeaker = pcspeaker;
+            let _ = ref_mut.pcspeaker.set(pcspeaker);
 
             (*timing).addTimer(self.tickCallback(), 48000.0, true); //79545.47
 
@@ -193,10 +192,12 @@ impl I8253 {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut i8259 = ref_mut.i8259.clone();
             let i8259 = i8259.get_mut().unwrap();
+            let mut spk = ref_mut.pcspeaker.clone();
+            let spk = spk.get_mut().unwrap();
 
             for i in 0..3 {
                 if (i == 2) && ref_mut.mode[2] != 3 {
-                    PCSPEAKER_t::setGateState(ref_mut.pcspeaker, PC_SPEAKER_GATE_TIMER2, 0);
+                    spk.setGateState(PC_SPEAKER_GATE_TIMER2, 0);
                 }
                 if ref_mut.active[i] != 0 {
                     match ref_mut.mode[i] {
@@ -231,8 +232,7 @@ impl I8253 {
                                     i8259.doirq(0);
                                 }
                                 if i == 2 {
-                                    PCSPEAKER_t::setGateState(
-                                        ref_mut.pcspeaker,
+                                    spk.setGateState(
                                         PC_SPEAKER_GATE_TIMER2,
                                         if ref_mut.reload[i] < 50 {
                                             0

@@ -8,8 +8,7 @@ use crate::machine_types::*;
 use crate::memory::memory_mapRegister;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::{
-    audio::blaster::BLASTER_t, audio::nukedopl::OPL3, audio::pcspeaker::PCSPEAKER_t,
-    input::mouse::MOUSE_t, video::vga::vga_init,
+    audio::blaster::BLASTER_t, audio::nukedopl::OPL3, input::mouse::MOUSE_t, video::vga::vga_init,
 };
 use crate::rtc::rtc_init;
 use crate::timing::Timing;
@@ -26,7 +25,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let mut i8253 = (*machine).i8253.clone();
         let mut i8255 = (*machine).i8255.clone();
         let mut i8237 = (*machine).i8237.clone();
-        let pcspeaker = (&mut (*machine).pcspeaker) as *mut PCSPEAKER_t;
+        let mut pcspeaker = (*machine).pcspeaker.clone();
         let CPU = (&mut (*machine).CPU) as *mut CPU_t;
         let KeyState = (&mut (*machine).KeyState) as *mut KEYSTATE_t;
         let sdl_audio = (&mut (*machine).sdl_audio) as *mut SdlAudio;
@@ -38,10 +37,10 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let timing: *mut Timing = &mut (*machine).timing;
         (*timing).init();
         i8259.init();
-        i8253.init(timing, i8259.clone(), pcspeaker);
+        i8253.init(timing, i8259.clone(), pcspeaker.clone());
         i8237.init(CPU);
-        i8255.init(timing, KeyState, pcspeaker);
-        PCSPEAKER_t::init(timing, pcspeaker);
+        i8255.init(timing, KeyState, pcspeaker.clone());
+        pcspeaker.init(timing);
         SdlAudio::init(sdl_audio, machine);
 
         //check machine HW flags and init devices accordingly

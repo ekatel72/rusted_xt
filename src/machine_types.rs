@@ -5,7 +5,7 @@
 use crate::chipset::{i8237::I8237, i8253::I8253, i8255::I8255, i8259::I8259, uart::UART};
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::sdlaudio::SdlAudio;
-use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER_t};
+use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER};
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::input::mouse::MOUSE_t;
 use crate::modules::video::sdlconsole::SdlConsole;
@@ -42,7 +42,7 @@ pub struct MACHINE_t {
     pub mixOPL: u8,
     pub blaster: BLASTER_t,
     pub mixBlaster: u8,
-    pub pcspeaker: PCSPEAKER_t,
+    pub pcspeaker: PCSPEAKER,
     pub KeyState: KEYSTATE_t,
     pub sdl_audio: SdlAudio,
     pub hwflags: u64,
@@ -68,7 +68,7 @@ impl MACHINE_t {
             mixOPL: 0,
             blaster: BLASTER_t::new(),
             mixBlaster: 0,
-            pcspeaker: PCSPEAKER_t::new(),
+            pcspeaker: PCSPEAKER::new(),
             KeyState: KEYSTATE_t::new(),
             sdl_audio: SdlAudio::new(),
             hwflags: 0,

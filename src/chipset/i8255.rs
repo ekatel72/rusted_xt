@@ -1,11 +1,11 @@
 #![allow(non_snake_case)]
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-use crate::modules::audio::pcspeaker::PCSPEAKER_t;
+use crate::modules::audio::pcspeaker::PCSPEAKER;
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
 use crate::types::{
@@ -15,14 +15,14 @@ use crate::types::{
 const NUM_PORTS: usize = 6;
 
 #[allow(unused)]
-#[derive(Debug, Copy, Clone)]
+#[derive(Clone)]
 pub struct I8255_t {
     sw2: u8,
     portA: u8,
     portB: u8,
     portC: u8,
     keystate: *mut KEYSTATE_t,
-    pcspeaker: *mut PCSPEAKER_t,
+    pcspeaker: OnceCell<PCSPEAKER>,
 }
 
 #[derive(Clone)]
@@ -36,21 +36,16 @@ impl I8255 {
             portB: 0,
             portC: 0,
             keystate: null_mut(),
-            pcspeaker: null_mut(),
+            pcspeaker: OnceCell::new(),
         })))
     }
 
-    pub fn init(
-        &mut self,
-        timing: *mut Timing,
-        keystate: *mut KEYSTATE_t,
-        pcspeaker: *mut PCSPEAKER_t,
-    ) {
+    pub fn init(&mut self, timing: *mut Timing, keystate: *mut KEYSTATE_t, pcspeaker: PCSPEAKER) {
         unsafe {
             let cloned = self.0.clone();
             let mut ref_mut = cloned.borrow_mut();
             ref_mut.keystate = keystate;
-            ref_mut.pcspeaker = pcspeaker;
+            let _ = ref_mut.pcspeaker.set(pcspeaker);
             ref_mut.sw2 = 0x46;
 
             let mut read_bs = VecDeque::new();
@@ -96,16 +91,13 @@ impl I8255 {
                     (*ref_mut.keystate).scancode = 0xAA;
                 }
                 1 => {
+                    let spk = ref_mut.pcspeaker.get_mut().unwrap();
                     if value & 0x01 != 0 {
-                        PCSPEAKER_t::selectGate(ref_mut.pcspeaker, PC_SPEAKER_USE_TIMER2);
+                        spk.selectGate(PC_SPEAKER_USE_TIMER2);
                     } else {
-                        PCSPEAKER_t::selectGate(ref_mut.pcspeaker, PC_SPEAKER_USE_DIRECT);
+                        spk.selectGate(PC_SPEAKER_USE_DIRECT);
                     }
-                    PCSPEAKER_t::setGateState(
-                        ref_mut.pcspeaker,
-                        PC_SPEAKER_GATE_DIRECT,
-                        (value >> 1) & 1,
-                    );
+                    spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1);
                     if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
                         (*ref_mut.keystate).scancode = 0xAA;
                     }

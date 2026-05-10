@@ -1,20 +1,17 @@
 #![allow(non_snake_case)]
 #![allow(static_mut_refs)]
 
+use crate::machine_types::MACHINE_t;
+use crate::modules::audio::blaster::BLASTER_t;
+use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3};
+use crate::timing::Timing;
+use crate::types::SAMPLE_RATE;
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
 use std::ptr::{null_mut, write_bytes};
 
-use crate::machine_types::MACHINE_t;
-use crate::modules::audio::blaster::BLASTER_t;
-use crate::timing::Timing;
-use crate::types::SAMPLE_RATE;
-
 const SAMPLE_BUFFER: u16 = 4800;
 const AUDIO_S16: u16 = 32784;
-
-use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3};
-use crate::modules::audio::pcspeaker::PCSPEAKER_t;
 
 pub const SDL_INIT_AUDIO: u32 = 16;
 
@@ -212,7 +209,7 @@ impl SdlAudio {
 
     fn generateSample(inst: *mut SdlAudio) -> Box<dyn FnMut()> {
         Box::new(move || unsafe {
-            let mut val: i16 = PCSPEAKER_t::getSample(&mut (*(*inst).useMachine).pcspeaker) / 3;
+            let mut val: i16 = (*(*inst).useMachine).pcspeaker.getSample() / 3;
             if (*(*inst).useMachine).mixOPL != 0 {
                 let mut OPLsample: [i16; 2usize] = [0, 0];
                 OPL3::GenerateStream(
