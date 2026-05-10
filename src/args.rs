@@ -2,6 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::SpeedControl;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
@@ -10,7 +11,6 @@ use crate::machine_types::{
 };
 use crate::modules::disk::biosdisk::BootDrive;
 use crate::modules::video::vga::vga_lockFPS;
-use crate::showMIPS;
 use crate::timing::Timing;
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
@@ -140,7 +140,11 @@ fn init_uart(
     }
 }
 
-pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) -> Result<()> {
+pub unsafe fn apply_args(
+    args: &Args,
+    machine: &mut MACHINE_t,
+    mut spd_ctrl: SpeedControl,
+) -> Result<()> {
     unsafe {
         machine.speed = args.speed;
         let mut dsk_inserted = false;
@@ -185,7 +189,7 @@ pub unsafe fn apply_args(args: &Args, machine: &mut MACHINE_t) -> Result<()> {
                 vga_lockFPS = v;
             }
         }
-        showMIPS = args.mips;
+        spd_ctrl.set_showMIPS(args.mips);
         machine.baudrate = args.baud;
 
         if let Some(uart0) = &args.uart0 {

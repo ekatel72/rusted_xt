@@ -3,9 +3,9 @@
 #![allow(non_upper_case_globals)]
 
 use crate::cpu::types::CPU_t;
+use crate::machine_types::MACHINE_t;
 use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::running;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
@@ -231,8 +231,12 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
     }
 }
 
-pub fn vga_init(cpu: *mut CPU_t, timing: *mut Timing, console: Arc<Mutex<SdlConsole>>) {
+pub fn vga_init(machine: *mut MACHINE_t) {
     unsafe {
+        let cpu: *mut CPU_t = &mut (*machine).CPU;
+        let timing: *mut Timing = &mut (*machine).timing;
+        let console = (*machine).console.get_mut().unwrap().clone();
+        let running = (*machine).running.clone();
         if let Err(_) = sdl_console.set(console.clone()) {
             panic!("OnceLock.set() failed.");
         }
@@ -258,7 +262,7 @@ pub fn vga_init(cpu: *mut CPU_t, timing: *mut Timing, console: Arc<Mutex<SdlCons
         vga_hblankEndTimer = (*timing).addTimer(vga_hblankEndCallback(), 100.0, true); //same here
         vga_curScanline = 0;
 
-        thread::spawn(renderer());
+        thread::spawn(renderer(running));
 
         let mut read_bs = VecDeque::new();
         let mut read_ws = VecDeque::new();
@@ -795,9 +799,9 @@ pub fn vga_drawCallback() -> Box<dyn FnMut()> {
     })
 }
 
-fn renderer() -> impl FnMut() {
-    || unsafe {
-        while running {
+fn renderer(running: Arc<Mutex<bool>>) -> impl FnMut() {
+    move || unsafe {
+        while *running.lock().unwrap() {
             if vga_doRender {
                 vga_update(0, 0, vga_w - 1, vga_h - 1);
                 vga_doRender = false;

@@ -116,7 +116,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
 
         (*machine).bios_disk.init(cpu);
 
-        vga_init(cpu, timing, (*machine).console.get_mut().unwrap().clone());
+        vga_init(machine);
     }
 }
 

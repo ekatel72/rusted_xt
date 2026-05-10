@@ -11,6 +11,7 @@ mod machine_types;
 mod memory;
 mod modules;
 mod rtc;
+mod speed_control;
 mod timing;
 mod types;
 
@@ -26,56 +27,18 @@ use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
+use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::{Result, bail};
 use clap::Parser;
 
-pub static mut ops: u64 = 0;
-pub static mut instructionsperloop: u32 = 100;
-pub static mut cpuLimitTimer: u32 = 0;
-pub static mut showMIPS: bool = false;
-pub static mut goCPU: bool = true;
-pub static mut running: bool = true;
-
-fn optimer() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        ops /= 10000;
-        if showMIPS {
-            println!("{}.{} MIPS          \n", ops / 10, ops % 10);
-        }
-        ops = 0;
-    })
-}
-
-fn cputimer() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        goCPU = true;
-    })
-}
-
-fn set_speed(mach: *mut MACHINE_t) -> bool {
-    unsafe {
-        let spd = (*mach).speed;
-        if spd > 0.0 {
-            instructionsperloop = ((spd * 1000000.0) / 140000.0) as u32;
-            println!(
-                "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
-                spd,
-                instructionsperloop * 10000
-            );
-            let timing: *mut Timing = &mut (*mach).timing;
-            (*timing).timerEnable(cpuLimitTimer);
-            return true;
-        }
-        false
-    }
-}
-
 fn main() -> Result<()> {
     unsafe {
         let mut machine = MACHINE_t::new();
+        let running = machine.running.clone();
         let machine = &mut machine;
+        let mut spd_ctrl = SpeedControl::new();
         let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
 
         println!("{} (c)2020 Mike Chambers\n", &title);
@@ -85,7 +48,7 @@ fn main() -> Result<()> {
 
         machine.pcap_if = -1;
         let args = crate::args::Args::parse();
-        apply_args(&args, machine)?;
+        apply_args(&args, machine, spd_ctrl.clone())?;
 
         let console = SdlConsole::build(title, machine);
         if let Err(_) = machine.console.set(console) {
@@ -94,21 +57,23 @@ fn main() -> Result<()> {
         machine_init(machine);
 
         let timing: *mut Timing = &mut machine.timing;
-        (*timing).addTimer(optimer(), 10.0, true);
-        cpuLimitTimer = (*timing).addTimer(cputimer(), 10000.0, false);
-        let limitCPU: bool = set_speed(machine);
+        (*timing).addTimer(spd_ctrl.optimer(), 10.0, true);
+        let cpuLimitTimer = (*timing).addTimer(spd_ctrl.cputimer(), 10000.0, false);
+        spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
+        let limitCPU: bool = spd_ctrl.set_speed(machine);
         let mut curloop: u32 = 0;
         let con = machine.console.get_mut().unwrap().clone();
 
-        while running {
+        while *running.lock().unwrap() {
             if !limitCPU {
-                goCPU = true;
+                spd_ctrl.set_goCPU(true);
             }
+            let goCPU = spd_ctrl.goCPU();
             if goCPU {
                 cpu_interruptCheck(&mut machine.CPU, machine.i8259.clone());
-                cpu_exec(&mut machine.CPU, instructionsperloop);
-                ops += instructionsperloop as u64;
-                goCPU = false;
+                cpu_exec(&mut machine.CPU, spd_ctrl.instructionsperloop());
+                spd_ctrl.add_ops();
+                spd_ctrl.set_goCPU(false);
             }
             (*timing).tick();
             machine.update_sample_timing();
@@ -121,7 +86,7 @@ fn main() -> Result<()> {
                         machine.KeyState.isNew = 1;
                         machine.i8259.doirq(1);
                     }
-                    SDLCONSOLE_EVENT_QUIT => running = false,
+                    SDLCONSOLE_EVENT_QUIT => *running.lock().unwrap() = false,
                     SDLCONSOLE_EVENT_DEBUG_1 => {}
                     SDLCONSOLE_EVENT_DEBUG_2 => {}
                     _ => {}
