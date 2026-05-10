@@ -94,7 +94,8 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         }
 
         cpu_reset(CPU);
-        (*machine).bios_disk.init(CPU);
+        let mut bd = (*machine).bios_disk.clone();
+        bd.init(CPU);
 
         vga_init(timing, (*machine).console.get_mut().unwrap().clone());
     }

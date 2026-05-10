@@ -5,10 +5,10 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::chipset::i8259::I8259;
-use crate::modules::audio::pcspeaker::PCSPEAKER;
+use crate::modules::audio::pcspeaker::{PC_SPEAKER_GATE_TIMER2, PCSPEAKER};
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
-use crate::types::{PC_SPEAKER_GATE_TIMER2, ReadB, WriteB};
+use crate::types::{ReadB, WriteB};
 
 const NUM_PORTS: usize = 4;
 

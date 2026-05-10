@@ -7,8 +7,8 @@ use crate::cpu::{
     types::{CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges},
 };
 use crate::memory::{cpu_read, cpu_write};
-use crate::types::BootDrive;
 use anyhow::{Result, bail};
+use clap::ValueEnum;
 use std::cell::RefCell;
 use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
@@ -19,27 +19,35 @@ pub const SECTOR_SIZE: u16 = 512;
 pub const HDD_SECTORS: u16 = 63;
 pub const HDD_HEADS: u16 = 16;
 
+#[repr(u8)]
+#[derive(Debug, Clone, ValueEnum)]
+#[clap(rename_all = "lowercase")]
+pub enum BootDrive {
+    Fd0 = 0x00,
+    Fd1 = 0x01,
+    Hd0 = 0x80,
+    Hd1 = 0x81,
+}
+
 #[derive(Debug, Clone)]
 pub struct DISK_t {
-    pub diskfile: Cursor<Vec<u8>>,
-    pub filesize: usize,
-    pub cyls: u16,
-    pub sects: u16,
-    pub heads: u16,
-    pub inserted: bool,
-    pub is_hdd: bool,
+    diskfile: Cursor<Vec<u8>>,
+    filesize: usize,
+    cyls: u16,
+    sects: u16,
+    heads: u16,
+    inserted: bool,
+    is_hdd: bool,
 }
 
 #[derive(Debug, Clone)]
-pub struct __BiosDisk {
-    pub bootdrive: BootDrive,
-    pub disks: Vec<DISK_t>,
+pub struct _BiosDisk {
+    bootdrive: BootDrive,
+    disks: Vec<DISK_t>,
 }
 
-pub struct BiosDisk {
-    __bios_disk: Rc<RefCell<__BiosDisk>>,
-}
-
+#[derive(Clone)]
+pub struct BiosDisk(Rc<RefCell<_BiosDisk>>);
 impl BiosDisk {
     pub fn build() -> BiosDisk {
         let mut ds: Vec<DISK_t> = Vec::new();
@@ -54,45 +62,32 @@ impl BiosDisk {
                 is_hdd: false,
             });
         }
-        BiosDisk {
-            __bios_disk: Rc::new(RefCell::new(__BiosDisk {
-                bootdrive: BootDrive::Hd0,
-                disks: ds,
-            })),
-        }
+        BiosDisk(Rc::new(RefCell::new(_BiosDisk {
+            bootdrive: BootDrive::Hd0,
+            disks: ds,
+        })))
     }
 
     pub fn init(&mut self, cpu: *mut CPU_t) {
         let mut lastah: u8 = 0;
         let mut lastcf: u8 = 0;
-        let ptr = self as *mut BiosDisk;
-        let cb13 = Rc::new(RefCell::new(move |cpu, intnum| unsafe {
-            let mut bd13 = (*ptr).__bios_disk.clone();
-            (lastah, lastcf) = __BiosDisk::int13h(&mut bd13, cpu, intnum, lastah, lastcf);
+        let mut bd13 = self.clone();
+        let cb13 = Rc::new(RefCell::new(move |cpu, intnum| {
+            (lastah, lastcf) = bd13.int13h(cpu, intnum, lastah, lastcf);
         }));
         cpu_registerIntCallback(cpu, 0x13, cb13);
 
-        let cb19 = Rc::new(RefCell::new(move |cpu, intnum| unsafe {
-            let mut bd19 = (*ptr).__bios_disk.clone();
-            __BiosDisk::int19h(&mut bd19, cpu, intnum);
+        let mut bd19 = self.clone();
+        let cb19 = Rc::new(RefCell::new(move |cpu, intnum| {
+            bd19.int19h(cpu, intnum);
         }));
         cpu_registerIntCallback(cpu, 0x19, cb19);
     }
 
     pub fn insert(&mut self, cpu: *mut CPU_t, drivenum: usize, filename: &str) -> Result<()> {
-        self.__bios_disk
-            .borrow_mut()
-            .insert(cpu, drivenum, filename)
-    }
-
-    pub fn set_boot(&mut self, drive: BootDrive) {
-        self.__bios_disk.borrow_mut().bootdrive = drive;
-    }
-}
-
-impl __BiosDisk {
-    pub fn insert(&mut self, cpu: *mut CPU_t, drivenum: usize, filename: &str) -> Result<()> {
-        let disk = self.disks.get_mut(drivenum).unwrap();
+        let cloned = self.clone();
+        let mut ref_mut = cloned.0.borrow_mut();
+        let disk = ref_mut.disks.get_mut(drivenum).unwrap();
         let res = fs::read(filename);
         if res.is_err() {
             disk.inserted = false;
@@ -113,7 +108,8 @@ impl __BiosDisk {
             disk.cyls = (disk.filesize as u32
                 / (HDD_SECTORS as u32 * HDD_HEADS as u32 * SECTOR_SIZE as u32))
                 as u16;
-            cpu_write(cpu, 0x475, self.gethdcount());
+            let cnt = self.gethdcount();
+            cpu_write(cpu, 0x475, cnt);
         } else {
             //it's a floppy image
             disk.cyls = 80;
@@ -137,6 +133,10 @@ impl __BiosDisk {
         Ok(())
     }
 
+    pub fn set_boot(&mut self, drive: BootDrive) {
+        self.0.borrow_mut().bootdrive = drive;
+    }
+
     pub fn read(
         &mut self,
         cpu: *mut CPU_t,
@@ -149,7 +149,9 @@ impl __BiosDisk {
         sectcount: u16,
     ) {
         unsafe {
-            let disk = self.disks.get_mut(drivenum as usize).unwrap();
+            let cloned = self.clone();
+            let mut ref_mut = cloned.0.borrow_mut();
+            let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
             }
@@ -201,7 +203,9 @@ impl __BiosDisk {
         sectcount: u16,
     ) {
         unsafe {
-            let disk = self.disks.get_mut(drivenum as usize).unwrap();
+            let cloned = self.clone();
+            let mut ref_mut = cloned.0.borrow_mut();
+            let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
             }
@@ -236,13 +240,7 @@ impl __BiosDisk {
         }
     }
 
-    fn int13h(
-        bd: &mut Rc<RefCell<__BiosDisk>>,
-        cpu: *mut CPU_t,
-        intnum: u8,
-        mut lastah: u8,
-        mut lastcf: u8,
-    ) -> (u8, u8) {
+    fn int13h(&mut self, cpu: *mut CPU_t, intnum: u8, mut lastah: u8, mut lastcf: u8) -> (u8, u8) {
         unsafe {
             if intnum != 0x13 {
                 return (lastah, lastcf);
@@ -259,7 +257,7 @@ impl __BiosDisk {
                 return (lastah, lastcf);
             }
 
-            let mut bd = bd.borrow_mut();
+            let cloned = self.clone();
             match (*cpu).regs.byteregs[regah] {
                 0 => {
                     //reset disk system
@@ -274,7 +272,8 @@ impl __BiosDisk {
                 }
                 2 => {
                     //read sector(s) into memory
-                    if bd.disks[curdisk as usize].inserted {
+                    let inserted = cloned.0.borrow_mut().disks[curdisk as usize].inserted;
+                    if inserted {
                         let cyl = ((*cpu).regs.byteregs[regch] as u16)
                             + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
 
@@ -282,7 +281,7 @@ impl __BiosDisk {
                         let head = (*cpu).regs.byteregs[regdh] as u16;
                         let sectcount = (*cpu).regs.byteregs[regal] as u16;
 
-                        bd.read(
+                        self.read(
                             cpu,
                             curdisk,
                             (*cpu).segregs[reges],
@@ -301,7 +300,8 @@ impl __BiosDisk {
                 }
                 3 => {
                     //write sector(s) from memory
-                    if bd.disks[curdisk as usize].inserted {
+                    let inserted = cloned.0.borrow_mut().disks[curdisk as usize].inserted;
+                    if inserted {
                         let cyl = ((*cpu).regs.byteregs[regch] as u16)
                             + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
 
@@ -311,7 +311,7 @@ impl __BiosDisk {
 
                         let sectcount = (*cpu).regs.byteregs[regal] as u16;
 
-                        bd.write(
+                        self.write(
                             cpu,
                             curdisk,
                             (*cpu).segregs[reges],
@@ -335,7 +335,8 @@ impl __BiosDisk {
                 }
                 8 => {
                     //get drive parameters
-                    let disk = bd.disks.get(curdisk as usize).unwrap();
+                    let ref_mut = cloned.0.borrow_mut();
+                    let disk = ref_mut.disks.get(curdisk as usize).unwrap();
                     if disk.inserted {
                         (*cpu).cf = 0;
                         (*cpu).regs.byteregs[regah] = 0;
@@ -348,7 +349,7 @@ impl __BiosDisk {
                             (*cpu).regs.byteregs[regbl] = 4;
                             (*cpu).regs.byteregs[regdl] = 2;
                         } else {
-                            (*cpu).regs.byteregs[regdl] = bd.gethdcount();
+                            (*cpu).regs.byteregs[regdl] = self.gethdcount();
                         }
                     } else {
                         (*cpu).cf = 1;
@@ -370,33 +371,34 @@ impl __BiosDisk {
         }
     }
 
-    fn int19h(bd: &mut Rc<RefCell<__BiosDisk>>, cpu: *mut CPU_t, intnum: u8) {
+    fn int19h(&mut self, cpu: *mut CPU_t, intnum: u8) {
         unsafe {
             if intnum != 0x19 {
                 return;
             }
-            let mut bd = bd.borrow_mut();
-            cpu_write(cpu, 0x475, bd.gethdcount());
+            let cnt = self.gethdcount();
+            cpu_write(cpu, 0x475, cnt);
 
             //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
             cpu_write(cpu, 0x07C00, 0xFB);
             cpu_write(cpu, 0x07C01, 0xEB);
             cpu_write(cpu, 0x07C02, 0xFE);
-
-            (*cpu).regs.byteregs[regdl] = bd.bootdrive.clone() as u8;
+            (*cpu).regs.byteregs[regdl] = self.0.borrow_mut().bootdrive.clone() as u8;
             let drive_num = if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
                 (*cpu).regs.byteregs[regdl] - 126
             } else {
                 (*cpu).regs.byteregs[regdl]
             };
-            bd.read(cpu, drive_num, 0x0000, 0x7C00, 0, 1, 0, 1);
+            self.read(cpu, drive_num, 0x0000, 0x7C00, 0, 1, 0, 1);
             (*cpu).segregs[regcs] = 0x0000;
             (*cpu).ip = 0x7C00;
         }
     }
 
     fn gethdcount(&mut self) -> u8 {
-        self.disks
+        self.0
+            .borrow_mut()
+            .disks
             .iter()
             .filter(|&v| v.inserted && v.is_hdd)
             .count() as u8

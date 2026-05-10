@@ -4,10 +4,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::timing::Timing;
-use crate::types::{
-    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_GATE_TIMER2, PC_SPEAKER_USE_TIMER2, SAMPLE_RATE,
-};
+use crate::types::SAMPLE_RATE;
 
+pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
+pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
+pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
+pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
 const PC_SPEAKER_MOVEMENT: i16 = 800;
 
 #[derive(Debug, Copy, Clone)]

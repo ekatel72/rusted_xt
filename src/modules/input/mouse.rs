@@ -13,6 +13,8 @@ pub const MOUSE_ACTION_MOVE: u8 = 0;
 pub const MOUSE_ACTION_LEFT: u8 = 1;
 pub const MOUSE_ACTION_RIGHT: u8 = 2;
 pub const MOUSE_PRESSED: u8 = 0;
+pub const MOUSE_NEITHER: u32 = 2;
+pub const MOUSE_UNPRESSED: u32 = 1;
 
 #[derive(Clone)]
 pub struct MOUSE_t {

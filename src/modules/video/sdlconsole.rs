@@ -6,12 +6,12 @@ use crate::machine_types::MACHINE_t;
 use crate::modules::input::mouse::{
     MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED,
 };
+use crate::modules::input::mouse::{MOUSE_NEITHER, MOUSE_UNPRESSED};
 use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
 };
 use crate::modules::video::sdlevent::*;
 use crate::timing::Timing;
-use crate::types::{MOUSE_NEITHER, MOUSE_UNPRESSED, SDL_Keycode};
 
 use core::cmp::{max, min};
 use core::ffi::c_void;

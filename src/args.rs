@@ -7,10 +7,10 @@ use crate::machine_types::{
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
     MACHINE_t,
 };
+use crate::modules::disk::biosdisk::BootDrive;
 use crate::modules::video::vga::vga_lockFPS;
 use crate::showMIPS;
 use crate::timing::Timing;
-use crate::types::BootDrive;
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use core::ptr::null_mut;

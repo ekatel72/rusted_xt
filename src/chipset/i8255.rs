@@ -5,12 +5,12 @@ use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-use crate::modules::audio::pcspeaker::PCSPEAKER;
+use crate::modules::audio::pcspeaker::{
+    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, PCSPEAKER,
+};
 use crate::ports::ports_cbRegister;
 use crate::timing::Timing;
-use crate::types::{
-    KEYSTATE_t, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, ReadB, WriteB,
-};
+use crate::types::{KEYSTATE_t, ReadB, WriteB};
 
 const NUM_PORTS: usize = 6;
 
