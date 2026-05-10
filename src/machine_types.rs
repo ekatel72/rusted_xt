@@ -7,7 +7,7 @@ use crate::cpu::types::CPU_t;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER};
 use crate::modules::disk::biosdisk::BiosDisk;
-use crate::modules::input::mouse::MOUSE_t;
+use crate::modules::input::mouse::MOUSE;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::timing::Timing;
 use crate::types::KEYSTATE_t;
@@ -32,6 +32,13 @@ pub const MACHINE_HW_SKIP_UART1: u64 = 0x1000000000000000;
 pub const MACHINE_HW_SKIP_RTC: u64 = 0x0400000000000000;
 
 pub struct MACHINE_t {
+    pub mixOPL: u8,
+    pub mixBlaster: u8,
+    pub hwflags: u64,
+    pub pcap_if: i32,
+    pub baudrate: u32,
+    pub speed: f64,
+    pub memory: Vec<Vec<u8>>,
     pub CPU: CPU_t,
     pub i8259: I8259,
     pub i8253: I8253,
@@ -39,25 +46,25 @@ pub struct MACHINE_t {
     pub i8255: I8255,
     pub UART: [UART; 2usize],
     pub OPL3: OPL3,
-    pub mixOPL: u8,
     pub blaster: BLASTER_t,
-    pub mixBlaster: u8,
     pub pcspeaker: PCSPEAKER,
     pub KeyState: KEYSTATE_t,
     pub sdl_audio: SdlAudio,
-    pub hwflags: u64,
-    pub pcap_if: i32,
-    pub baudrate: u32,
-    pub speed: f64,
     pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
-    pub memory: Vec<Vec<u8>>,
     pub bios_disk: BiosDisk,
-    pub mouse: MOUSE_t,
+    pub mouse: MOUSE,
     pub timing: Timing,
 }
 impl MACHINE_t {
     pub fn new() -> MACHINE_t {
         MACHINE_t {
+            mixOPL: 0,
+            mixBlaster: 0,
+            hwflags: 0,
+            pcap_if: 0,
+            baudrate: 0,
+            speed: 0.0,
+            memory: Vec::new(),
             CPU: CPU_t::new(),
             i8259: I8259::new(),
             i8253: I8253::new(),
@@ -65,20 +72,13 @@ impl MACHINE_t {
             i8255: I8255::new(),
             UART: [UART::new(), UART::new()],
             OPL3: OPL3::new(),
-            mixOPL: 0,
             blaster: BLASTER_t::new(),
-            mixBlaster: 0,
             pcspeaker: PCSPEAKER::new(),
             KeyState: KEYSTATE_t::new(),
             sdl_audio: SdlAudio::new(),
-            hwflags: 0,
-            pcap_if: 0,
-            baudrate: 0,
-            speed: 0.0,
             console: OnceLock::new(),
-            memory: Vec::new(),
             bios_disk: BiosDisk::build(),
-            mouse: MOUSE_t::new(),
+            mouse: MOUSE::new(),
             timing: Timing::new(),
         }
     }

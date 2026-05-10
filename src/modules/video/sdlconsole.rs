@@ -4,7 +4,7 @@
 
 use crate::machine_types::MACHINE_t;
 use crate::modules::input::mouse::{
-    MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED, MOUSE_t,
+    MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED,
 };
 use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
@@ -115,7 +115,7 @@ pub struct SDL_Texture {
     _unused: [u8; 0],
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SdlConsole {
     pub window: *mut SDL_Window,
     pub renderer: *mut SDL_Renderer,
@@ -133,14 +133,13 @@ pub struct SdlConsole {
     pub lasttime: u64,
     pub doRepeat: bool,
     pub keyTimer: Option<u32>,
-    pub mouse: *mut MOUSE_t,
+    pub mouse: MOUSE,
     pub timing: *mut Timing,
 }
 
 impl SdlConsole {
     pub fn build(title: String, machine: &mut MACHINE_t) -> Arc<Mutex<SdlConsole>> {
         unsafe {
-            let mouse: *mut MOUSE_t = &mut machine.mouse;
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 panic!("SDL_Init failed");
             };
@@ -194,7 +193,7 @@ impl SdlConsole {
                 lasttime: 0,
                 doRepeat: false,
                 keyTimer: None,
-                mouse,
+                mouse: machine.mouse.clone(),
                 timing,
             }));
             let keyTimer = (*timing).addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
@@ -357,8 +356,7 @@ impl SdlConsole {
                 }
                 SDL_MOUSEMOTION => {
                     if self.grabbed {
-                        MOUSE_t::action(
-                            self.mouse,
+                        self.mouse.action(
                             MOUSE_ACTION_MOVE,
                             MOUSE_NEITHER as u8,
                             max(-128, min(event.motion.xrel, 127)),
@@ -384,7 +382,7 @@ impl SdlConsole {
                         } else {
                             MOUSE_UNPRESSED as u8
                         };
-                        MOUSE_t::action(self.mouse, action, state, 0, 0);
+                        self.mouse.action(action, state, 0, 0);
                     }
                     return SDLCONSOLE_EVENT_NONE;
                 }

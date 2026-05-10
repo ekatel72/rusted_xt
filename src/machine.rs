@@ -7,9 +7,7 @@ use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
 use crate::memory::memory_mapRegister;
 use crate::modules::audio::sdlaudio::SdlAudio;
-use crate::modules::{
-    audio::blaster::BLASTER_t, audio::nukedopl::OPL3, input::mouse::MOUSE_t, video::vga::vga_init,
-};
+use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::OPL3, video::vga::vga_init};
 use crate::rtc::rtc_init;
 use crate::timing::Timing;
 use crate::types::KEYSTATE_t;
@@ -60,7 +58,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
             rtc_init();
         }
 
-        let mouse: *mut MOUSE_t = &mut (*machine).mouse;
+        let mut mouse = (*machine).mouse.clone();
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
             uart0.init(i8259.clone(), 0x3F8, 4, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
@@ -71,15 +69,11 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 4,
                 None,
                 null_mut(),
-                Some(MOUSE_t::togglereset(mouse)),
+                Some(mouse.togglereset()),
                 null_mut(),
             );
-            MOUSE_t::init(mouse, uart0);
-            (*timing).addTimer(
-                MOUSE_t::rxpoll(mouse),
-                ((*machine).baudrate / 9) as f64,
-                true,
-            );
+            mouse.init(uart0);
+            (*timing).addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
@@ -92,15 +86,11 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 3,
                 None,
                 null_mut(),
-                Some(MOUSE_t::togglereset(mouse)),
+                Some(mouse.togglereset()),
                 null_mut(),
             );
-            MOUSE_t::init(&mut (*machine).mouse, uart1);
-            (*timing).addTimer(
-                MOUSE_t::rxpoll(mouse),
-                ((*machine).baudrate / 9) as f64,
-                true,
-            );
+            mouse.init(uart1);
+            (*timing).addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
         }
 
         cpu_reset(CPU);

@@ -7,7 +7,6 @@ use crate::machine_types::{
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
     MACHINE_t,
 };
-use crate::modules::input::mouse::MOUSE_t;
 use crate::modules::video::vga::vga_lockFPS;
 use crate::showMIPS;
 use crate::timing::Timing;
@@ -115,7 +114,7 @@ fn init_uart(
     unsafe {
         let uart = machine.UART.get_unchecked_mut(idx);
         let i8259 = machine.i8259.clone();
-        let mouse = &mut machine.mouse;
+        let mut mouse = machine.mouse.clone();
         let timing: *mut Timing = &mut machine.timing;
         match type_ {
             UartType::Mouse => {
@@ -125,11 +124,11 @@ fn init_uart(
                     irq,
                     None,
                     null_mut(),
-                    Some(MOUSE_t::togglereset(mouse)),
+                    Some(mouse.togglereset()),
                     null_mut(),
                 );
-                MOUSE_t::init(mouse, uart.clone());
-                (*timing).addTimer(MOUSE_t::rxpoll(mouse), baudrate as f64 / 9.0, true);
+                mouse.init(uart.clone());
+                (*timing).addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
             }
             UartType::None => {
                 uart.init(i8259, base, irq, None, null_mut(), None, null_mut());
