@@ -11,7 +11,6 @@ use crate::{
         CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
         regdl, regdx, regsi, regsp, regss,
     },
-    memory::{cpu_read, cpu_write},
 };
 
 pub static byteregtable: [u8; 8] = [
@@ -37,12 +36,14 @@ pub static parity: [u8; 0x100] = [
 ];
 
 pub fn cpu_readw(cpu: *mut CPU_t, addr32: u32) -> u16 {
-    cpu_read(cpu, addr32) as u16 | (cpu_read(cpu, addr32 + 1) as u16) << 8
+    unsafe { (*cpu).memmap.read(addr32) as u16 | ((*cpu).memmap.read(addr32 + 1) as u16) << 8 }
 }
 
 pub fn cpu_writew(cpu: *mut CPU_t, addr32: u32, value: u16) {
-    cpu_write(cpu, addr32, value as u8);
-    cpu_write(cpu, addr32 + 1, (value >> 8) as u8);
+    unsafe {
+        (*cpu).memmap.write(addr32, value as u8);
+        (*cpu).memmap.write(addr32 + 1, (value >> 8) as u8);
+    }
 }
 
 pub fn flag_szp8(cpu: *mut CPU_t, value: u8) {
@@ -368,8 +369,8 @@ pub fn readrm16(cpu: *mut CPU_t, rmval: u8) -> u16 {
     unsafe {
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            return cpu_read(cpu, (*cpu).ea) as u16
-                | ((cpu_read(cpu, (*cpu).ea.wrapping_add(1)) as u16) << 8);
+            return (*cpu).memmap.read((*cpu).ea) as u16
+                | (((*cpu).memmap.read((*cpu).ea.wrapping_add(1)) as u16) << 8);
         }
         (*cpu).regs.wordregs[rmval as usize]
     }
@@ -379,7 +380,7 @@ pub fn readrm8(cpu: *mut CPU_t, rmval: u8) -> u8 {
     unsafe {
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            return cpu_read(cpu, (*cpu).ea);
+            return (*cpu).memmap.read((*cpu).ea);
         }
         (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize]
     }
@@ -389,8 +390,10 @@ pub fn writerm16(cpu: *mut CPU_t, rmval: u8, value: u16) {
     unsafe {
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            cpu_write(cpu, (*cpu).ea, (value & 0xFF) as u8);
-            cpu_write(cpu, (*cpu).ea.wrapping_add(1), (value >> 8) as u8);
+            (*cpu).memmap.write((*cpu).ea, (value & 0xFF) as u8);
+            (*cpu)
+                .memmap
+                .write((*cpu).ea.wrapping_add(1), (value >> 8) as u8);
         } else {
             (*cpu).regs.wordregs[rmval as usize] = value;
         }
@@ -401,7 +404,7 @@ pub fn writerm8(cpu: *mut CPU_t, rmval: u8, value: u8) {
     unsafe {
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            cpu_write(cpu, (*cpu).ea, value);
+            (*cpu).memmap.write((*cpu).ea, value);
         } else {
             (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize] = value;
         }
@@ -706,16 +709,18 @@ pub fn cpu_intcall(cpu: *mut CPU_t, intnum: u8) {
     }
 }
 
-pub fn getmem8(mycpu: *mut CPU_t, x: u16, y: u16) -> u8 {
-    cpu_read(mycpu, segbase(x) + y as u32)
+pub fn getmem8(cpu: *mut CPU_t, x: u16, y: u16) -> u8 {
+    unsafe { (*cpu).memmap.read(segbase(x) + y as u32) }
 }
 
 pub fn signext(value: u8) -> i16 {
     value as i8 as i16
 }
 
-pub fn putmem8(mycpu: *mut CPU_t, x: u16, y: u16, z: u8) {
-    cpu_write(mycpu, segbase(x) + y as u32, z);
+pub fn putmem8(cpu: *mut CPU_t, x: u16, y: u16, z: u8) {
+    unsafe {
+        (*cpu).memmap.write(segbase(x) + y as u32, z);
+    }
 }
 
 pub fn putmem16(mycpu: *mut CPU_t, x: u16, y: u16, z: u16) {
@@ -1058,10 +1063,11 @@ pub fn op_grp5(cpu: *mut CPU_t) {
                 push(cpu, (*cpu).segregs[regcs]);
                 push(cpu, (*cpu).ip);
                 getea(cpu, (*cpu).rm);
-                (*cpu).ip = cpu_read(cpu, (*cpu).ea) as u16
-                    | (cpu_read(cpu, (*cpu).ea.wrapping_add(1)) as u16) << 8;
-                (*cpu).segregs[regcs] = cpu_read(cpu, (*cpu).ea.wrapping_add(2)) as u16
-                    | (cpu_read(cpu, (*cpu).ea.wrapping_add(3)) as u16) << 8;
+                let mut memmap = (*cpu).memmap.clone();
+                (*cpu).ip = memmap.read((*cpu).ea) as u16
+                    | (memmap.read((*cpu).ea.wrapping_add(1)) as u16) << 8;
+                (*cpu).segregs[regcs] = memmap.read((*cpu).ea.wrapping_add(2)) as u16
+                    | (memmap.read((*cpu).ea.wrapping_add(3)) as u16) << 8;
             }
             4 => {
                 /* jmp ev */
@@ -1070,10 +1076,11 @@ pub fn op_grp5(cpu: *mut CPU_t) {
             5 => {
                 /* jmp mp */
                 getea(cpu, (*cpu).rm);
-                (*cpu).ip = cpu_read(cpu, (*cpu).ea) as u16
-                    | (cpu_read(cpu, (*cpu).ea.wrapping_add(1)) as u16) << 8;
-                (*cpu).segregs[regcs] = cpu_read(cpu, (*cpu).ea.wrapping_add(2)) as u16
-                    | (cpu_read(cpu, (*cpu).ea.wrapping_add(3)) as u16) << 8;
+                let mut memmap = (*cpu).memmap.clone();
+                (*cpu).ip = memmap.read((*cpu).ea) as u16
+                    | (memmap.read((*cpu).ea.wrapping_add(1)) as u16) << 8;
+                (*cpu).segregs[regcs] = memmap.read((*cpu).ea.wrapping_add(2)) as u16
+                    | (memmap.read((*cpu).ea.wrapping_add(3)) as u16) << 8;
             }
             6 => {
                 /* push ev */

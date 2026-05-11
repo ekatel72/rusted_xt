@@ -2,13 +2,13 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
-use crate::memory::{cpu_read, cpu_write};
+use crate::memory_map::MemoryMap;
 use crate::types::{ReadB, WriteB};
 
 const NUM_PORTS: usize = 16;
@@ -35,12 +35,13 @@ impl I8237_s {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Clone)]
 pub struct I8237_t {
     chan: [I8237_s; 4usize],
     flipflop: u8,
     memtomem: u8,
     cpu: *mut CPU_t,
+    memmap: OnceCell<MemoryMap>,
 }
 
 #[derive(Clone)]
@@ -57,6 +58,7 @@ impl I8237 {
             flipflop: 0,
             memtomem: 0,
             cpu: null_mut(),
+            memmap: OnceCell::new(),
         })))
     }
 
@@ -64,6 +66,7 @@ impl I8237 {
         unsafe {
             let cloned = self.clone();
             cloned.0.borrow_mut().cpu = cpu;
+            let _ = cloned.0.borrow_mut().memmap.set((*cpu).memmap.clone());
             self.reset();
 
             let mut read_bs = VecDeque::new();
@@ -99,7 +102,8 @@ impl I8237 {
             return 0xFF;
         }
 
-        let ret = cpu_read(ref_mut.cpu, ref_mut.chan[ch].page + ref_mut.chan[ch].addr);
+        let addr = ref_mut.chan[ch].page + ref_mut.chan[ch].addr;
+        let ret = ref_mut.memmap.get_mut().unwrap().read(addr);
         ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
         ref_mut.chan[ch].count = ref_mut.chan[ch].count.wrapping_sub(1);
         if ref_mut.chan[ch].count == 0xFFFF {
@@ -121,11 +125,8 @@ impl I8237 {
             return;
         }
 
-        cpu_write(
-            ref_mut.cpu,
-            ref_mut.chan[ch].page + ref_mut.chan[ch].addr,
-            value,
-        );
+        let addr = ref_mut.chan[ch].page + ref_mut.chan[ch].addr;
+        ref_mut.memmap.get_mut().unwrap().write(addr, value);
         ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
         ref_mut.chan[ch].count -= 1;
         if ref_mut.chan[ch].count == 0xFFFF {

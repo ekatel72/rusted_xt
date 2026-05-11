@@ -56,6 +56,7 @@ pub struct MACHINE_t {
     pub mouse: MOUSE,
     pub timing: Timing,
 }
+
 impl MACHINE_t {
     pub fn new() -> MACHINE_t {
         MACHINE_t {
@@ -79,7 +80,7 @@ impl MACHINE_t {
             KeyState: KEYSTATE_t::new(),
             sdl_audio: SdlAudio::new(),
             console: OnceLock::new(),
-            bios_disk: BiosDisk::build(),
+            bios_disk: BiosDisk::new(),
             mouse: MOUSE::new(),
             timing: Timing::new(),
         }

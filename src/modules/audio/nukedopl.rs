@@ -1,18 +1,13 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
-#![allow(unused)]
-
-use core::arch::asm;
-use core::ffi::c_void;
 
 use core::cmp::{max, min};
-use core::ptr::{null_mut, write_bytes};
+use core::ptr::write_bytes;
 use core::slice::from_raw_parts_mut;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 use crate::cpu::types::CPU_t;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
@@ -20,10 +15,7 @@ use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 const NUM_SLOTS: usize = 36;
 const NUM_CHANNELS: usize = 18;
 
-pub type Bitu = usize;
-pub type Bits = isize;
 pub type Bit64u = u64;
-pub type Bit64s = i64;
 pub type Bit32u = u32;
 pub type Bit32s = i32;
 pub type Bit16u = u16;
@@ -203,9 +195,7 @@ pub struct _opl3_slot {
     pub prout: Bit16s,
     pub eg_rout: Bit16s,
     pub eg_out: Bit16s,
-    pub eg_inc: Bit8u,
     pub eg_gen: EnvelopeGenNum,
-    pub eg_rate: Bit8u,
     pub eg_ksl: Bit8u,
     pub trem: *mut Bit8u,
     pub reg_vib: Bit8u,
@@ -762,119 +752,101 @@ impl OPL3 {
     }
 
     fn EnvelopeCalcExp(level: u32) -> i16 {
-        unsafe {
-            let shift = ((min(level, 0x1fff)) >> 8) as u8;
-            let idx = (level & 0xff) as usize;
-            let l_trimed = (exprom[idx] << 1) as u32;
-            (l_trimed >> shift) as i16
-        }
+        let shift = ((min(level, 0x1fff)) >> 8) as u8;
+        let idx = (level & 0xff) as usize;
+        let l_trimed = (exprom[idx] << 1) as u32;
+        (l_trimed >> shift) as i16
     }
 
     fn EnvelopeCalcSin0(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
-            let out = if (phase & 0x100) != 0 {
-                logsinrom[((phase & 0xff) ^ 0xff) as usize]
-            } else {
-                logsinrom[(phase & 0xff) as usize]
-            };
-            let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-            (ret as Bit16u ^ neg) as Bit16s
-        }
+        let phase = phase & 0x3ff;
+        let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
+        let out = if (phase & 0x100) != 0 {
+            logsinrom[((phase & 0xff) ^ 0xff) as usize]
+        } else {
+            logsinrom[(phase & 0xff) as usize]
+        };
+        let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        (ret as Bit16u ^ neg) as Bit16s
     }
 
     fn EnvelopeCalcSin1(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let out = if (phase & 0x200) != 0 {
-                0x1000
-            } else if phase & 0x100 != 0 {
-                logsinrom[((phase & 0xff) ^ 0xff) as usize]
-            } else {
-                logsinrom[(phase & 0xff) as usize]
-            };
-            Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-        }
+        let phase = phase & 0x3ff;
+        let out = if (phase & 0x200) != 0 {
+            0x1000
+        } else if phase & 0x100 != 0 {
+            logsinrom[((phase & 0xff) ^ 0xff) as usize]
+        } else {
+            logsinrom[(phase & 0xff) as usize]
+        };
+        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 
     fn EnvelopeCalcSin2(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let out = if (phase & 0x100) != 0 {
-                logsinrom[((phase & 0xff) ^ 0xff) as usize]
-            } else {
-                logsinrom[(phase & 0xff) as usize]
-            };
-            Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-        }
+        let phase = phase & 0x3ff;
+        let out = if (phase & 0x100) != 0 {
+            logsinrom[((phase & 0xff) ^ 0xff) as usize]
+        } else {
+            logsinrom[(phase & 0xff) as usize]
+        };
+        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 
     fn EnvelopeCalcSin3(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let out = if (phase & 0x100) != 0 {
-                0x1000
-            } else {
-                logsinrom[(phase & 0xff) as usize]
-            };
-            Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-        }
+        let phase = phase & 0x3ff;
+        let out = if (phase & 0x100) != 0 {
+            0x1000
+        } else {
+            logsinrom[(phase & 0xff) as usize]
+        };
+        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 
     fn EnvelopeCalcSin4(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let neg: Bit16u = if (phase & 0x300) == 0x100 { 0xffff } else { 0 };
-            let out = if (phase & 0x200) != 0 {
-                0x1000
-            } else if (phase & 0x80) != 0 {
-                logsinrom[(((phase ^ 0xff) << 1) & 0xff) as usize]
-            } else {
-                logsinrom[((phase << 1) & 0xff) as usize]
-            };
-            let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-            (ret as Bit16u ^ neg) as Bit16s
-        }
+        let phase = phase & 0x3ff;
+        let neg: Bit16u = if (phase & 0x300) == 0x100 { 0xffff } else { 0 };
+        let out = if (phase & 0x200) != 0 {
+            0x1000
+        } else if (phase & 0x80) != 0 {
+            logsinrom[(((phase ^ 0xff) << 1) & 0xff) as usize]
+        } else {
+            logsinrom[((phase << 1) & 0xff) as usize]
+        };
+        let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        (ret as Bit16u ^ neg) as Bit16s
     }
 
     fn EnvelopeCalcSin5(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let out = if (phase & 0x200) != 0 {
-                0x1000
-            } else if (phase & 0x80) != 0 {
-                logsinrom[(((phase ^ 0xff) << 1) & 0xff) as usize]
-            } else {
-                logsinrom[((phase << 1) & 0xff) as usize]
-            };
-            Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-        }
+        let phase = phase & 0x3ff;
+        let out = if (phase & 0x200) != 0 {
+            0x1000
+        } else if (phase & 0x80) != 0 {
+            logsinrom[(((phase ^ 0xff) << 1) & 0xff) as usize]
+        } else {
+            logsinrom[((phase << 1) & 0xff) as usize]
+        };
+        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
     }
 
     fn EnvelopeCalcSin6(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let phase = phase & 0x3ff;
-            let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
-            let ret = Self::EnvelopeCalcExp((envelope << 3) as Bit32u);
-            (ret as Bit16u ^ neg) as Bit16s
-        }
+        let phase = phase & 0x3ff;
+        let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
+        let ret = Self::EnvelopeCalcExp((envelope << 3) as Bit32u);
+        (ret as Bit16u ^ neg) as Bit16s
     }
 
     fn EnvelopeCalcSin7(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        unsafe {
-            let mut phase = phase & 0x3ff;
-            let neg: Bit16u = if (phase & 0x200) != 0 {
-                phase = (phase & 0x1ff) ^ 0x1ff;
-                0xffff
-            } else {
-                0
-            };
+        let mut phase = phase & 0x3ff;
+        let neg: Bit16u = if (phase & 0x200) != 0 {
+            phase = (phase & 0x1ff) ^ 0x1ff;
+            0xffff
+        } else {
+            0
+        };
 
-            let out = phase << 3;
-            let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-            (ret as Bit16u ^ neg) as Bit16s
-        }
+        let out = phase << 3;
+        let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
+        (ret as Bit16u ^ neg) as Bit16s
     }
 
     fn ClipSample(sample: Bit32s) -> Bit16s {
@@ -1111,7 +1083,7 @@ impl OPL3 {
         }
     }
 
-    fn Generate(chip: *mut OPL3, buf: *mut Bit16s, size: Bit32u) {
+    fn Generate(chip: *mut OPL3, buf: *mut Bit16s) {
         unsafe {
             let buf_slice = from_raw_parts_mut(buf, 2);
             let buf: &mut [Bit16s; 2] = buf_slice.try_into().unwrap();
@@ -1231,11 +1203,7 @@ impl OPL3 {
             while (*chip).samplecnt >= (*chip).rateratio {
                 (*chip).oldsamples[0] = (*chip).samples[0];
                 (*chip).oldsamples[1] = (*chip).samples[1];
-                Self::Generate(
-                    chip,
-                    &mut (*chip).samples as *mut Bit16s,
-                    (*chip).samples.len() as Bit32u,
-                );
+                Self::Generate(chip, &mut (*chip).samples as *mut Bit16s);
                 (*chip).samplecnt -= (*chip).rateratio;
             }
             let buf_slice = from_raw_parts_mut(buf, 2);
@@ -1332,13 +1300,11 @@ impl OPL3 {
         }
     }
 
-    fn getSample(chip: *mut OPL3) -> i16 {
-        unsafe {
-            let mut ret: [i16; 2] = [0, 0];
-            Self::Generate(chip, &mut ret as *mut i16, 2);
-            ret[0]
-        }
-    }
+    // fn getSample(chip: *mut OPL3) -> i16 {
+    //         let mut ret: [i16; 2] = [0, 0];
+    //         Self::Generate(chip, &mut ret as *mut i16);
+    //         ret[0]
+    // }
 
     fn write(chip: *mut OPL3) -> WriteB {
         Rc::new(RefCell::new(move |portnum, value| unsafe {

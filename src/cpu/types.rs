@@ -6,6 +6,7 @@
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 use crate::cpu::ports::Ports;
+use crate::memory_map::MemoryMap;
 use crate::types::{ReadB, ReadW, WriteB, WriteW};
 
 pub const regax: usize = 0;
@@ -90,6 +91,7 @@ pub struct CPU_t {
     pub firstip: u16,
     pub int_callback: [Option<Rc<RefCell<dyn FnMut(*mut CPU_t, u8)>>>; 256usize],
     pub ports: Ports,
+    pub memmap: MemoryMap,
 }
 
 impl CPU_t {
@@ -151,6 +153,7 @@ impl CPU_t {
             firstip: 0,
             int_callback: [const { None }; 256usize],
             ports: Ports::new(),
+            memmap: MemoryMap::new(),
         }
     }
 

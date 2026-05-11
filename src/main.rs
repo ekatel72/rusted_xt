@@ -8,7 +8,7 @@ mod chipset;
 mod cpu;
 mod machine;
 mod machine_types;
-mod memory;
+mod memory_map;
 mod modules;
 mod rtc;
 mod speed_control;
@@ -22,7 +22,6 @@ use crate::cpu::exec::cpu_exec;
 use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::machine_init;
 use crate::machine_types::MACHINE_t;
-use crate::memory::memory_init;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
@@ -43,8 +42,6 @@ fn main() -> Result<()> {
 
         println!("{} (c)2020 Mike Chambers\n", &title);
         println!("[A portable, open source 80186 PC emulator]\n\n");
-
-        memory_init();
 
         machine.pcap_if = -1;
         let args = crate::args::Args::parse();

@@ -150,22 +150,22 @@ pub unsafe fn apply_args(
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(&mut machine.CPU, 0, fname)?;
+            machine.bios_disk.insert(0, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.fd1 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(&mut machine.CPU, 1, fname)?;
+            machine.bios_disk.insert(1, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd0 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(&mut machine.CPU, 2, fname)?;
+            machine.bios_disk.insert(2, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd1 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(&mut machine.CPU, 3, fname)?;
+            machine.bios_disk.insert(3, fname)?;
             dsk_inserted = true;
         }
         if !dsk_inserted {

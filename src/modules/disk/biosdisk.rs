@@ -6,10 +6,10 @@ use crate::cpu::{
     instruction_set::cpu_registerIntCallback,
     types::{CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges},
 };
-use crate::memory::{cpu_read, cpu_write};
+use crate::memory_map::MemoryMap;
 use anyhow::{Result, bail};
 use clap::ValueEnum;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
@@ -40,16 +40,17 @@ pub struct DISK_t {
     is_hdd: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct _BiosDisk {
     bootdrive: BootDrive,
     disks: Vec<DISK_t>,
+    memmap: OnceCell<MemoryMap>,
 }
 
 #[derive(Clone)]
 pub struct BiosDisk(Rc<RefCell<_BiosDisk>>);
 impl BiosDisk {
-    pub fn build() -> BiosDisk {
+    pub fn new() -> BiosDisk {
         let mut ds: Vec<DISK_t> = Vec::new();
         for _ in 0..NUM_DISKS {
             ds.push(DISK_t {
@@ -65,26 +66,30 @@ impl BiosDisk {
         BiosDisk(Rc::new(RefCell::new(_BiosDisk {
             bootdrive: BootDrive::Hd0,
             disks: ds,
+            memmap: OnceCell::new(),
         })))
     }
 
     pub fn init(&mut self, cpu: *mut CPU_t) {
-        let mut lastah: u8 = 0;
-        let mut lastcf: u8 = 0;
-        let mut bd13 = self.clone();
-        let cb13 = Rc::new(RefCell::new(move |cpu, intnum| {
-            (lastah, lastcf) = bd13.int13h(cpu, intnum, lastah, lastcf);
-        }));
-        cpu_registerIntCallback(cpu, 0x13, cb13);
+        unsafe {
+            let _ = self.0.borrow_mut().memmap.set((*cpu).memmap.clone());
+            let mut lastah: u8 = 0;
+            let mut lastcf: u8 = 0;
+            let mut bd13 = self.clone();
+            let cb13 = Rc::new(RefCell::new(move |cpu, intnum| {
+                (lastah, lastcf) = bd13.int13h(cpu, intnum, lastah, lastcf);
+            }));
+            cpu_registerIntCallback(cpu, 0x13, cb13);
 
-        let mut bd19 = self.clone();
-        let cb19 = Rc::new(RefCell::new(move |cpu, intnum| {
-            bd19.int19h(cpu, intnum);
-        }));
-        cpu_registerIntCallback(cpu, 0x19, cb19);
+            let mut bd19 = self.clone();
+            let cb19 = Rc::new(RefCell::new(move |cpu, intnum| {
+                bd19.int19h(cpu, intnum);
+            }));
+            cpu_registerIntCallback(cpu, 0x19, cb19);
+        }
     }
 
-    pub fn insert(&mut self, cpu: *mut CPU_t, drivenum: usize, filename: &str) -> Result<()> {
+    pub fn insert(&mut self, drivenum: usize, filename: &str) -> Result<()> {
         let cloned = self.clone();
         let mut ref_mut = cloned.0.borrow_mut();
         let disk = ref_mut.disks.get_mut(drivenum).unwrap();
@@ -109,7 +114,12 @@ impl BiosDisk {
                 / (HDD_SECTORS as u32 * HDD_HEADS as u32 * SECTOR_SIZE as u32))
                 as u16;
             let cnt = self.gethdcount();
-            cpu_write(cpu, 0x475, cnt);
+            self.0
+                .borrow_mut()
+                .memmap
+                .get_mut()
+                .unwrap()
+                .write(0x475, cnt);
         } else {
             //it's a floppy image
             disk.cyls = 80;
@@ -151,6 +161,7 @@ impl BiosDisk {
         unsafe {
             let cloned = self.clone();
             let mut ref_mut = cloned.0.borrow_mut();
+            let mut memmap = ref_mut.memmap.get_mut().unwrap().clone();
             let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
@@ -180,7 +191,7 @@ impl BiosDisk {
                     Err(_) => panic!("Cannot read the diskfile."),
                 }
                 for i in 0..SECTOR_SIZE as usize {
-                    cpu_write(cpu, memdest, buf[i]);
+                    memmap.write(memdest, buf[i]);
                     memdest += 1;
                 }
                 cursect += 1;
@@ -222,11 +233,12 @@ impl BiosDisk {
                 panic!("Bad file offset");
             }
             let mut memdest = ((dstseg as u32) << 4) + (dstoff as u32);
+            let mut memmap = self.0.borrow_mut().memmap.get_mut().unwrap().clone();
 
             for _ in 0..sectcount {
                 let mut buf = [0u8; SECTOR_SIZE as usize];
                 for i in 0..SECTOR_SIZE as usize {
-                    buf[i] = cpu_read(cpu, memdest);
+                    buf[i] = memmap.read(memdest);
                     memdest += 1;
                 }
                 if let Err(_) = disk.diskfile.write(&buf) {
@@ -365,7 +377,9 @@ impl BiosDisk {
             lastcf = (*cpu).cf;
 
             if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
-                cpu_write(cpu, 0x474, (*cpu).regs.byteregs[regah]);
+                let mut ref_mut = cloned.0.borrow_mut();
+                let memmap = ref_mut.memmap.get_mut().unwrap();
+                memmap.write(0x474, (*cpu).regs.byteregs[regah]);
             }
             (lastah, lastcf)
         }
@@ -376,13 +390,14 @@ impl BiosDisk {
             if intnum != 0x19 {
                 return;
             }
+            let mut memmap = self.0.borrow_mut().memmap.get_mut().unwrap().clone();
             let cnt = self.gethdcount();
-            cpu_write(cpu, 0x475, cnt);
+            memmap.write(0x475, cnt);
 
             //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
-            cpu_write(cpu, 0x07C00, 0xFB);
-            cpu_write(cpu, 0x07C01, 0xEB);
-            cpu_write(cpu, 0x07C02, 0xFE);
+            memmap.write(0x07C00, 0xFB);
+            memmap.write(0x07C01, 0xEB);
+            memmap.write(0x07C02, 0xFE);
             (*cpu).regs.byteregs[regdl] = self.0.borrow_mut().bootdrive.clone() as u8;
             let drive_num = if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
                 (*cpu).regs.byteregs[regdl] - 126

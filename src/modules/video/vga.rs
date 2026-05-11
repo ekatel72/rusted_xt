@@ -4,14 +4,14 @@
 
 use crate::cpu::types::CPU_t;
 use crate::machine_types::MACHINE_t;
-use crate::memory::{memory_mapCallbackRegister, memory_mapRegister};
+use crate::memory_map::MemoryMap;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
 use core::mem::size_of;
 use core::ptr::null_mut;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::fs;
 use std::rc::Rc;
@@ -115,6 +115,7 @@ static mut vga_drawTimer: u32 = 0;
 static mut vga_curScanline: u16 = 0;
 static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 static mut vga_timing: *mut Timing = null_mut();
+static mut vga_memmap: OnceCell<MemoryMap> = OnceCell::new();
 
 fn vga_color(c: u32) -> u32 {
     unsafe {
@@ -236,6 +237,8 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
 pub fn vga_init(machine: *mut MACHINE_t) {
     unsafe {
         let cpu: *mut CPU_t = &mut (*machine).CPU;
+        let memmap = (*cpu).memmap.clone();
+        let _ = vga_memmap.set(memmap);
         let timing: *mut Timing = &mut (*machine).timing;
         let console = (*machine).console.get_mut().unwrap().clone();
         let running = (*machine).running.clone();
@@ -278,12 +281,16 @@ pub fn vga_init(machine: *mut MACHINE_t) {
         }
         (*cpu).register_ports_cbs(0x3B4, read_bs, read_ws, write_bs, write_ws);
 
-        memory_mapCallbackRegister(vga_readmemory(), vga_writememory());
+        (*cpu)
+            .memmap
+            .register_callback(vga_readmemory(), vga_writememory());
 
         if let Ok(buf) = fs::read("roms/video/et4000.bin") {
             if buf.len() == 32768 {
                 VBIOS = buf;
-                memory_mapRegister(0xC0000, 32768, VBIOS.as_mut_ptr(), null_mut());
+                (*cpu)
+                    .memmap
+                    .register_memories(0xC0000, 32768, VBIOS.as_mut_ptr(), null_mut());
                 return;
             }
             panic!("VBIOS size mismatched: {}", buf.len());

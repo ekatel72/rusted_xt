@@ -5,7 +5,6 @@
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
-use crate::memory::memory_mapRegister;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::OPL3, video::vga::vga_init};
 use crate::rtc::rtc_init;
@@ -154,10 +153,11 @@ pub fn machine_init(machine: *mut MACHINE_t) {
             },
         ];
         //Initialize machine memory map
+        let mut memmap = (*machine).CPU.memmap.clone();
         for mem in arr.iter() {
             let mut temp: Vec<u8> = vec![0; mem.size as usize];
             if mem.memtype == MACHINE_MEM_RAM {
-                memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), temp.as_mut_ptr());
+                memmap.register_memories(mem.start, mem.size, temp.as_mut_ptr(), temp.as_mut_ptr());
             } else if mem.memtype == MACHINE_MEM_ROM {
                 if let Ok(buf) = fs::read(mem.filename) {
                     if buf.len() != mem.size as usize {
@@ -167,7 +167,7 @@ pub fn machine_init(machine: *mut MACHINE_t) {
                 } else if mem.required == MACHINE_ROM_REQUIRED {
                     panic!("Reading ROM failed");
                 }
-                memory_mapRegister(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
+                memmap.register_memories(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
             }
             (*machine).memory.push(temp);
         }
