@@ -8,9 +8,10 @@ use crate::timing::Timing;
 use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::{ptr, ptr::write_bytes};
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
@@ -327,7 +328,7 @@ impl BLASTER_t {
     }
 
     fn write(blaster: *mut BLASTER_t) -> WriteB {
-        Box::new(move |addr, value| match addr & 0x0F {
+        Rc::new(RefCell::new(move |addr, value| match addr & 0x0F {
             0x06 => {
                 if value == 0 {
                     Self::reset(blaster);
@@ -335,11 +336,11 @@ impl BLASTER_t {
             }
             0x0C => Self::writecmd(blaster, value), //DSP write (command/data)
             _ => {}
-        })
+        }))
     }
 
     fn read(blaster: *mut BLASTER_t) -> ReadB {
-        Box::new(move |addr| unsafe {
+        Rc::new(RefCell::new(move |addr| unsafe {
             match addr & 0x0F {
                 0x0A => Self::getreadbuf(blaster),
                 0x0C => 0x00,
@@ -352,7 +353,7 @@ impl BLASTER_t {
                 }
                 _ => 0xFF,
             }
-        })
+        }))
     }
 
     pub fn getSample(blaster: *mut BLASTER_t) -> i16 {

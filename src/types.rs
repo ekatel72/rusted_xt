@@ -2,6 +2,8 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use std::{cell::RefCell, rc::Rc};
+
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
 pub const SAMPLE_RATE: f64 = 48000.0;
@@ -21,7 +23,7 @@ impl KEYSTATE_t {
     }
 }
 
-pub type ReadB = Box<dyn FnMut(u32) -> u8>;
-pub type ReadW = Box<dyn FnMut(u32) -> u16>;
-pub type WriteB = Box<dyn FnMut(u32, u8)>;
-pub type WriteW = Box<dyn FnMut(u32, u16)>;
+pub type ReadB = Rc<RefCell<dyn FnMut(u32) -> u8>>;
+pub type ReadW = Rc<RefCell<dyn FnMut(u32) -> u16>>;
+pub type WriteB = Rc<RefCell<dyn FnMut(u32, u8)>>;
+pub type WriteW = Rc<RefCell<dyn FnMut(u32, u16)>>;

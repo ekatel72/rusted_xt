@@ -7,12 +7,12 @@ use crate::{
     types::{ReadB, WriteB},
 };
 use chrono::{Datelike, Local, Timelike};
-use std::collections::VecDeque;
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 const NUM_PORTS: usize = 0x18;
 
 fn rtc_read() -> ReadB {
-    Box::new(move |addr| {
+    Rc::new(RefCell::new(move |addr| {
         let td = Local::now();
         let addr = addr & 0x1F;
         let ret = match addr {
@@ -30,11 +30,11 @@ fn rtc_read() -> ReadB {
         let rh: u8 = ((ret / 10) % 10) as u8;
         let rl: u8 = (ret % 10) as u8;
         (rh << 4) | rl
-    })
+    }))
 }
 
 pub fn rtc_write() -> WriteB {
-    Box::new(|_, _| {})
+    Rc::new(RefCell::new(|_, _| {}))
 }
 
 pub fn rtc_init(cpu: *mut CPU_t) {

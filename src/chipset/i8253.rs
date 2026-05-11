@@ -77,7 +77,7 @@ impl I8253 {
 
     fn write(&mut self) -> WriteB {
         let cloned = self.clone();
-        Box::new(move |portnum, value| {
+        Rc::new(RefCell::new(move |portnum, value| {
             let mut ref_mut = cloned.0.borrow_mut();
             let portnum = portnum as usize & 3;
 
@@ -138,14 +138,14 @@ impl I8253 {
                         return;
                     } //illegal 
 
-                    let rl: u8 = (value >> 4) & 3; //read/load mode
+                    let rl: u8 = (value >> 4) & 3 as u8; //read/load mode
                     if rl == 0 {
                         //counter latching operation
                         ref_mut.latch[sel] = ref_mut.counter[sel] as u16;
                     } else {
                         //set mode
                         ref_mut.rlmode[sel] = rl;
-                        ref_mut.mode[sel] = (value >> 1) & 7;
+                        ref_mut.mode[sel] = (value >> 1) & 7 as u8;
                         if ref_mut.mode[sel] & 0x02 != 0 {
                             ref_mut.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
                         }
@@ -155,12 +155,12 @@ impl I8253 {
                 }
                 _ => {}
             }
-        })
+        }))
     }
 
     fn read(&mut self) -> ReadB {
         let cloned = self.clone();
-        Box::new(move |portnum| {
+        Rc::new(RefCell::new(move |portnum| {
             let mut ref_mut = cloned.0.borrow_mut();
             let portnum = portnum as usize & 3;
 
@@ -189,7 +189,7 @@ impl I8253 {
                     }
                 }
             }
-        })
+        }))
     }
 
     fn tickCallback(&mut self) -> Box<dyn FnMut()> {

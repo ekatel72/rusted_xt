@@ -22,7 +22,7 @@ pub fn cpu_write(_: *mut CPU_t, addr32: u32, value: u8) {
         if memory_mapWrite[addr32] != null_mut() {
             *(memory_mapWrite[addr32]) = value;
         } else if let Some(cb) = memory_mapWriteCallback.as_mut() {
-            cb(addr32 as u32, value);
+            cb.borrow_mut()(addr32 as u32, value);
         }
     }
 }
@@ -36,7 +36,7 @@ pub fn cpu_read(_: *mut CPU_t, addr32: u32) -> u8 {
             return v;
         }
         if let Some(cb) = memory_mapReadCallback.as_mut() {
-            return cb(addr32);
+            return cb.borrow_mut()(addr32);
         }
         0xFF
     }

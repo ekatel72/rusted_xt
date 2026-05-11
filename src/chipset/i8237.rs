@@ -150,7 +150,7 @@ impl I8237 {
 
     fn readpage(&mut self) -> ReadB {
         let cloned = self.clone();
-        Box::new(move |addr| {
+        Rc::new(RefCell::new(move |addr| {
             let ch = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -159,12 +159,12 @@ impl I8237 {
                 _ => return 0xFF,
             };
             (cloned.0.borrow().chan[ch].page >> 16) as u8
-        })
+        }))
     }
 
     fn writepage(&mut self) -> WriteB {
         let cloned = self.clone();
-        Box::new(move |addr, value| {
+        Rc::new(RefCell::new(move |addr, value| {
             let ch: usize = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -175,12 +175,12 @@ impl I8237 {
                 }
             };
             cloned.0.borrow_mut().chan[ch].page = (value as u32) << 16;
-        })
+        }))
     }
 
     fn writeport(&mut self) -> WriteB {
         let mut cloned = self.clone();
-        Box::new(move |addr, value| {
+        Rc::new(RefCell::new(move |addr, value| {
             let addr = addr & 0x0F;
             match addr {
                 0..=7 => {
@@ -213,19 +213,20 @@ impl I8237 {
                 }
                 0x09 => {
                     //DMA request register
-                    cloned.0.borrow_mut().chan[(value & 3) as usize].dreq = (value >> 2) & 1;
+                    cloned.0.borrow_mut().chan[(value & 3) as usize].dreq = (value >> 2) & 1 as u8;
                 }
                 0x0A => {
                     //DMA channel 0-3 mask register
-                    cloned.0.borrow_mut().chan[(value & 3) as usize].masked = (value >> 2) & 1;
+                    cloned.0.borrow_mut().chan[(value & 3) as usize].masked =
+                        (value >> 2) & 1 as u8;
                 }
                 0x0B => {
                     let mut ref_mut = cloned.0.borrow_mut();
                     //DMA channel 0-3 mode register
                     let idx = (value & 3) as usize;
-                    ref_mut.chan[idx].operation = (value >> 2) & 3;
-                    ref_mut.chan[idx].mode = (value >> 6) & 3;
-                    ref_mut.chan[idx].autoinit = (value >> 4) & 1;
+                    ref_mut.chan[idx].operation = (value >> 2) & 3 as u8;
+                    ref_mut.chan[idx].mode = (value >> 6) & 3 as u8;
+                    ref_mut.chan[idx].autoinit = (value >> 4) & 1 as u8;
                     ref_mut.chan[idx].addrinc = if value & 0x20 != 0 {
                         0xFFFFFFFF
                     } else {
@@ -244,18 +245,18 @@ impl I8237 {
                     let mut ref_mut = cloned.0.borrow_mut();
                     //DMA write mask register
                     ref_mut.chan[0].masked = value & 1;
-                    ref_mut.chan[1].masked = (value >> 1) & 1;
-                    ref_mut.chan[2].masked = (value >> 2) & 1;
-                    ref_mut.chan[3].masked = (value >> 3) & 1;
+                    ref_mut.chan[1].masked = (value >> 1) & 1 as u8;
+                    ref_mut.chan[2].masked = (value >> 2) & 1 as u8;
+                    ref_mut.chan[3].masked = (value >> 3) & 1 as u8;
                 }
                 _ => {}
             }
-        })
+        }))
     }
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.clone();
-        Box::new(move |addr| {
+        Rc::new(RefCell::new(move |addr| {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0xFF;
 
@@ -287,6 +288,6 @@ impl I8237 {
                 _ => {}
             }
             ret
-        })
+        }))
     }
 }

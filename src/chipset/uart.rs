@@ -125,7 +125,7 @@ impl UART {
     fn writeport(&mut self) -> WriteB {
         let cloned = self.clone();
         let mut cloned2 = self.clone();
-        Box::new(move |addr, value| {
+        Rc::new(RefCell::new(move |addr, value| {
             let mut ref_mut = cloned.0.borrow_mut();
             match addr & 0x07 {
                 0x00 => {
@@ -179,12 +179,12 @@ impl UART {
                 }
                 _ => {}
             }
-        })
+        }))
     }
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.clone();
-        Box::new(move |addr| {
+        Rc::new(RefCell::new(move |addr| {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0; // xFF;
 
@@ -271,6 +271,6 @@ impl UART {
                 _ => {}
             }
             ret
-        })
+        }))
     }
 }

@@ -11,8 +11,10 @@ use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
 use core::mem::size_of;
 use core::ptr::null_mut;
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fs;
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -574,7 +576,7 @@ pub fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
 }
 
 pub fn vga_writeport() -> WriteB {
-    Box::new(move |port, value| unsafe {
+    Rc::new(RefCell::new(move |port, value| unsafe {
         match port {
             0x3B4 => {
                 if (vga_misc & 1) == 0 {
@@ -681,11 +683,11 @@ pub fn vga_writeport() -> WriteB {
             }
             _ => {}
         }
-    })
+    }))
 }
 
 pub fn vga_readport() -> ReadB {
-    Box::new(move |port| unsafe {
+    Rc::new(RefCell::new(move |port| unsafe {
         let ret = match port {
             0x3B4 => {
                 if (vga_misc & 1) == 0 {
@@ -762,7 +764,7 @@ pub fn vga_readport() -> ReadB {
             _ => 0xFF,
         };
         ret
-    })
+    }))
 }
 
 pub fn vga_blinkCallback() -> Box<dyn FnMut()> {
@@ -824,7 +826,7 @@ fn renderer(running: Arc<Mutex<bool>>) -> impl FnMut() {
 }
 
 pub fn vga_writememory() -> WriteB {
-    Box::new(move |addr, value| unsafe {
+    Rc::new(RefCell::new(|addr, value| unsafe {
         if (vga_misc & 0x02) == 0 {
             return; //RAM writes are disabled
         }
@@ -906,11 +908,11 @@ pub fn vga_writememory() -> WriteB {
             }
             _ => {}
         }
-    })
+    }))
 }
 
 pub fn vga_readmemory() -> ReadB {
-    Box::new(move |addr| unsafe {
+    Rc::new(RefCell::new(|addr| unsafe {
         let mut addr = addr as usize - 0xA0000;
         addr = (addr - vga_membase as usize) & vga_memmask as usize;
 
@@ -945,5 +947,5 @@ pub fn vga_readmemory() -> ReadB {
             }
         }
         ret
-    })
+    }))
 }

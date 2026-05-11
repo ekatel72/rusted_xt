@@ -9,7 +9,10 @@ use core::ffi::c_void;
 use core::cmp::{max, min};
 use core::ptr::{null_mut, write_bytes};
 use core::slice::from_raw_parts_mut;
+use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use crate::cpu::types::CPU_t;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
@@ -994,7 +997,7 @@ impl OPL3 {
     }
 
     fn read(chip: *mut OPL3) -> ReadB {
-        Box::new(move |portnum| unsafe {
+        Rc::new(RefCell::new(move |portnum| unsafe {
             if (portnum & 1) != 0 {
                 return 0xFF;
             }
@@ -1011,7 +1014,7 @@ impl OPL3 {
                 0x00
             };
             ret | if ret != 0 { 0x80 } else { 0x00 }
-        })
+        }))
     }
 
     fn PhaseGenerate(slot: *mut opl3_slot) {
@@ -1338,7 +1341,7 @@ impl OPL3 {
     }
 
     fn write(chip: *mut OPL3) -> WriteB {
-        Box::new(move |portnum, value| unsafe {
+        Rc::new(RefCell::new(move |portnum, value| unsafe {
             match portnum {
                 0x388 => (*chip).port = value as u16,
                 0x389 => {
@@ -1349,6 +1352,6 @@ impl OPL3 {
                 }
                 _ => {}
             }
-        })
+        }))
     }
 }

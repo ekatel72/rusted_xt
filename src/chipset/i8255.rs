@@ -71,7 +71,7 @@ impl I8255 {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.0.clone();
-        Box::new(move |portnum| unsafe {
+        Rc::new(RefCell::new(move |portnum| unsafe {
             let ref_mut = cloned.borrow_mut();
             match portnum & 7 {
                 0 => return (*ref_mut.keystate).scancode,
@@ -85,12 +85,12 @@ impl I8255 {
                 _ => {}
             }
             0xFF
-        })
+        }))
     }
 
     fn writeport(&mut self) -> WriteB {
         let cloned = self.0.clone();
-        Box::new(move |portnum, value| unsafe {
+        Rc::new(RefCell::new(move |portnum, value| unsafe {
             let mut ref_mut = cloned.borrow_mut();
             match portnum & 7 {
                 0 => {
@@ -103,7 +103,7 @@ impl I8255 {
                     } else {
                         spk.selectGate(PC_SPEAKER_USE_DIRECT);
                     }
-                    spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1);
+                    spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
                     if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
                         (*ref_mut.keystate).scancode = 0xAA;
                     }
@@ -111,7 +111,7 @@ impl I8255 {
                 }
                 _ => {}
             }
-        })
+        }))
     }
 
     fn refreshToggle(&mut self) -> Box<dyn FnMut()> {
