@@ -116,29 +116,32 @@ pub struct SDL_Texture {
 }
 
 #[derive(Clone)]
-pub struct SdlConsole {
-    pub window: *mut SDL_Window,
-    pub renderer: *mut SDL_Renderer,
-    pub texture: *mut SDL_Texture,
-    pub frameTime: [u64; 30],
-    pub curkey: u8,
-    pub lastKey: u8,
-    pub frameIdx: u8,
-    pub grabbed: bool,
-    pub ctrl: u8,
-    pub alt: u8,
-    pub curw: i32,
-    pub curh: i32,
-    pub title: String,
-    pub lasttime: u64,
-    pub doRepeat: bool,
-    pub keyTimer: Option<u32>,
-    pub mouse: MOUSE,
-    pub timing: Timing,
+struct _SdlConsole {
+    window: *mut SDL_Window,
+    renderer: *mut SDL_Renderer,
+    texture: *mut SDL_Texture,
+    frameTime: [u64; 30],
+    curkey: u8,
+    lastKey: u8,
+    frameIdx: u8,
+    grabbed: bool,
+    ctrl: u8,
+    alt: u8,
+    curw: i32,
+    curh: i32,
+    title: String,
+    lasttime: u64,
+    doRepeat: bool,
+    keyTimer: Option<u32>,
+    mouse: MOUSE,
+    timing: Timing,
 }
 
+#[derive(Clone)]
+pub struct SdlConsole(Arc<Mutex<_SdlConsole>>);
+unsafe impl Send for SdlConsole {}
 impl SdlConsole {
-    pub fn build(title: String, machine: &mut MACHINE_t) -> Arc<Mutex<SdlConsole>> {
+    pub fn build(title: String, machine: &mut MACHINE_t) -> SdlConsole {
         unsafe {
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 panic!("SDL_Init failed");
@@ -176,7 +179,7 @@ impl SdlConsole {
                 panic!("SDL_CreateTexture failed");
             }
             let mut timing = machine.timing.clone();
-            let inst = Arc::new(Mutex::new(SdlConsole {
+            let inst = SdlConsole(Arc::new(Mutex::new(_SdlConsole {
                 title,
                 window,
                 renderer,
@@ -195,51 +198,61 @@ impl SdlConsole {
                 keyTimer: None,
                 mouse: machine.mouse.clone(),
                 timing: timing.clone(),
-            }));
+            })));
             let keyTimer = timing.addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
-            inst.lock().unwrap().keyTimer = Some(keyTimer);
+            inst.0.lock().unwrap().keyTimer = Some(keyTimer);
             inst
         }
     }
 
     pub fn scancode(&self) -> u8 {
-        self.curkey
+        self.0.lock().unwrap().curkey
     }
 
     pub fn blit(&mut self, pixels: *mut u32, w: i32, h: i32, stride: i32) {
         unsafe {
             let curtime = Timing::getCur();
 
-            if (w != self.curw) || (h != self.curh) {
+            if (w != self.curw()) || (h != self.curh()) {
                 self.set_window(w, h);
             }
-            SDL_UpdateTexture(self.texture, null_mut(), pixels as *mut c_void, stride);
-            SDL_RenderClear(self.renderer);
-            SDL_RenderCopy(self.renderer, self.texture, null_mut(), null_mut());
-            SDL_RenderPresent(self.renderer);
+            let tex = self.0.lock().unwrap().texture;
+            let rndr = self.0.lock().unwrap().renderer;
+            SDL_UpdateTexture(tex, null_mut(), pixels as *mut c_void, stride);
+            SDL_RenderClear(rndr);
+            SDL_RenderCopy(rndr, tex, null_mut(), null_mut());
+            SDL_RenderPresent(rndr);
+            let lasttime = self.0.lock().unwrap().lasttime;
 
-            if self.lasttime != 0 {
-                let idx = min(self.frameIdx as usize, self.frameTime.len() - 1);
-                self.frameTime[idx] = curtime - self.lasttime;
-                self.frameIdx += 1;
-                if self.frameIdx >= 30 {
-                    self.frameIdx = 0;
-                    let mut avgcount: u64 = 0;
-                    let mut curavg = 0;
-                    for i in 0..30 {
-                        if self.frameTime[i] != 0 {
-                            curavg += self.frameTime[i];
-                            avgcount += 1;
+            if lasttime != 0 {
+                let s = {
+                    let mut ref_mut = self.0.lock().unwrap();
+                    let idx = min(ref_mut.frameIdx as usize, ref_mut.frameTime.len() - 1);
+                    ref_mut.frameTime[idx] = curtime - lasttime;
+                    ref_mut.frameIdx += 1;
+                    if ref_mut.frameIdx >= 30 {
+                        ref_mut.frameIdx = 0;
+                        let mut avgcount: u64 = 0;
+                        let mut curavg = 0;
+                        for i in 0..30 {
+                            if ref_mut.frameTime[i] != 0 {
+                                curavg += ref_mut.frameTime[i];
+                                avgcount += 1;
+                            }
                         }
-                    }
-                    curavg /= max(1, avgcount);
+                        curavg /= max(1, avgcount);
 
-                    let v = ((self.timing.getFreq() * 10) / max(1, curavg)) / 10;
-                    let s = format!("{:.2} FPS", v);
+                        let v = ((ref_mut.timing.getFreq() * 10) / max(1, curavg)) / 10;
+                        format!("{:.2} FPS", v)
+                    } else {
+                        String::from("")
+                    }
+                };
+                if !s.is_empty() {
                     self.set_title(&s);
                 }
             }
-            self.lasttime = curtime;
+            self.0.lock().unwrap().lasttime = curtime;
         }
     }
 
@@ -247,9 +260,9 @@ impl SdlConsole {
         unsafe {
             let mut event: SDL_Event = zeroed::<SDL_Event>();
 
-            if self.doRepeat {
-                self.doRepeat = false;
-                self.curkey = self.lastKey;
+            if self.doRepeat() {
+                self.set_doRepeat(false);
+                self.set_curkey(self.lastKey());
                 return SDLCONSOLE_EVENT_KEY;
             }
             if SDL_PollEvent(&mut event) == 0 {
@@ -267,22 +280,24 @@ impl SdlConsole {
                         SDLK_F12 => return SDLCONSOLE_EVENT_DEBUG_2,
                         _ => {
                             if event.key.keysym.sym == SDLK_LCTRL as i32 {
-                                self.ctrl = 1
-                            };
+                                self.set_ctrl(1);
+                            }
                             if event.key.keysym.sym == SDLK_LALT as i32 {
-                                self.alt = 1
-                            };
-                            if (self.ctrl & self.alt) != 0 {
+                                self.set_alt(1);
+                            }
+                            if (self.ctrl() & self.alt()) != 0 {
                                 self.mousegrab();
                             }
-                            self.curkey = Self::translateScancode(event.key.keysym.sym);
-                            if self.curkey == 0x00 {
+                            self.set_curkey(Self::translateScancode(event.key.keysym.sym));
+                            if self.curkey() == 0x00 {
                                 return SDLCONSOLE_EVENT_NONE;
                             } else {
-                                self.lastKey = self.curkey;
+                                self.set_lastKey(self.curkey());
 
-                                self.timing.updateIntervalFreq(self.keyTimer.unwrap(), 2.0);
-                                self.timing.timerEnable(self.keyTimer.unwrap());
+                                let mut ref_mut = self.0.lock().unwrap();
+                                let kt = ref_mut.keyTimer.unwrap();
+                                ref_mut.timing.updateIntervalFreq(kt, 2.0);
+                                ref_mut.timing.timerEnable(kt);
                                 return SDLCONSOLE_EVENT_KEY;
                             }
                         }
@@ -293,24 +308,26 @@ impl SdlConsole {
                         return SDLCONSOLE_EVENT_NONE;
                     }
                     if event.key.keysym.sym == SDLK_LCTRL as i32 {
-                        self.ctrl = 0;
+                        self.set_ctrl(0);
                     }
                     if event.key.keysym.sym == SDLK_LALT as i32 {
-                        self.alt = 0;
+                        self.set_alt(0);
                     }
-                    self.curkey = Self::translateScancode(event.key.keysym.sym) | 0x80;
-                    if (self.curkey & 0x7F) == self.lastKey {
-                        self.timing.timerDisable(self.keyTimer.unwrap());
+                    self.set_curkey(Self::translateScancode(event.key.keysym.sym) | 0x80);
+                    if (self.curkey() & 0x7F) == self.lastKey() {
+                        let mut ref_mut = self.0.lock().unwrap();
+                        let kt = ref_mut.keyTimer.unwrap();
+                        ref_mut.timing.timerDisable(kt);
                     }
-                    return if self.curkey == 0x80 {
+                    return if self.curkey() == 0x80 {
                         SDLCONSOLE_EVENT_NONE
                     } else {
                         SDLCONSOLE_EVENT_KEY
                     };
                 }
                 SDL_MOUSEMOTION => {
-                    if self.grabbed {
-                        self.mouse.action(
+                    if self.grabbed() {
+                        self.0.lock().unwrap().mouse.action(
                             MOUSE_ACTION_MOVE,
                             MOUSE_NEITHER as u8,
                             max(-128, min(event.motion.xrel, 127)),
@@ -323,20 +340,20 @@ impl SdlConsole {
                     let mut action: u8 = 0;
                     if event.button.button == SDL_BUTTON_LEFT as u8 {
                         action = MOUSE_ACTION_LEFT;
-                        if self.grabbed {
+                        if self.grabbed() {
                             self.mousegrab();
                             // break is not valid here in Rust, we just continue execution
                         }
                     } else if event.button.button == SDL_BUTTON_RIGHT as u8 {
                         action = MOUSE_ACTION_RIGHT;
                     }
-                    if self.grabbed {
+                    if self.grabbed() {
                         let state = if event.button.state == 1 {
                             MOUSE_PRESSED
                         } else {
                             MOUSE_UNPRESSED as u8
                         };
-                        self.mouse.action(action, state, 0, 0);
+                        self.0.lock().unwrap().mouse.action(action, state, 0, 0);
                     }
                     return SDLCONSOLE_EVENT_NONE;
                 }
@@ -351,78 +368,144 @@ impl SdlConsole {
 
     pub fn destroy_all(&mut self) {
         unsafe {
-            if !self.window.is_null() {
-                SDL_DestroyWindow(self.window);
-                self.window = null_mut();
+            let mut ref_mut = self.0.lock().unwrap();
+            if !ref_mut.window.is_null() {
+                SDL_DestroyWindow(ref_mut.window);
+                ref_mut.window = null_mut();
             }
-            if !self.renderer.is_null() {
-                SDL_DestroyRenderer(self.renderer);
-                self.renderer = null_mut();
+            if !ref_mut.renderer.is_null() {
+                SDL_DestroyRenderer(ref_mut.renderer);
+                ref_mut.renderer = null_mut();
             }
-            if !self.renderer.is_null() {
-                SDL_DestroyTexture(self.texture);
-                self.texture = null_mut();
+            if !ref_mut.texture.is_null() {
+                SDL_DestroyTexture(ref_mut.texture);
+                ref_mut.texture = null_mut();
             }
         }
     }
 
     fn set_window(&mut self, w: i32, h: i32) {
         unsafe {
-            SDL_SetWindowSize(self.window, w, h);
+            let mut ref_mut = self.0.lock().unwrap();
+            SDL_SetWindowSize(ref_mut.window, w, h);
 
-            if !self.renderer.is_null() {
-                SDL_DestroyRenderer(self.renderer);
-                self.renderer = null_mut();
+            if !ref_mut.renderer.is_null() {
+                SDL_DestroyRenderer(ref_mut.renderer);
+                ref_mut.renderer = null_mut();
             }
-            self.renderer = SDL_CreateRenderer(self.window, -1, 0);
-            if self.renderer == null_mut() {
-                self.destroy_all();
+            ref_mut.renderer = SDL_CreateRenderer(ref_mut.window, -1, 0);
+            if ref_mut.renderer == null_mut() {
+                if !ref_mut.window.is_null() {
+                    SDL_DestroyWindow(ref_mut.window);
+                    ref_mut.window = null_mut();
+                }
                 panic!("SDL_CreateRenderer failed");
             }
 
-            if !self.texture.is_null() {
-                SDL_DestroyTexture(self.texture);
-                self.texture = null_mut();
+            if !ref_mut.texture.is_null() {
+                SDL_DestroyTexture(ref_mut.texture);
+                ref_mut.texture = null_mut();
             }
-            self.texture = SDL_CreateTexture(
-                self.renderer,
+            ref_mut.texture = SDL_CreateTexture(
+                ref_mut.renderer,
                 SDL_PIXELFORMAT_ARGB8888,
                 SDL_TEXTUREACCESS_STREAMING,
                 w,
                 h,
             );
-            if self.texture == null_mut() {
-                self.destroy_all();
+            if ref_mut.texture == null_mut() {
+                if !ref_mut.window.is_null() {
+                    SDL_DestroyWindow(ref_mut.window);
+                    ref_mut.window = null_mut();
+                }
+                if !ref_mut.renderer.is_null() {
+                    SDL_DestroyRenderer(ref_mut.renderer);
+                    ref_mut.renderer = null_mut();
+                }
                 panic!("SDL_CreateTexture failed");
             }
-            self.curw = w;
-            self.curh = h;
+            ref_mut.curw = w;
+            ref_mut.curh = h;
         }
     }
 
     fn mousegrab(&mut self) {
         unsafe {
-            self.ctrl = 0;
-            self.alt = 0;
-            if self.grabbed {
+            let mut ref_mut = self.0.lock().unwrap();
+            ref_mut.ctrl = 0;
+            ref_mut.alt = 0;
+            if ref_mut.grabbed {
                 SDL_SetRelativeMouseMode(SDL_FALSE);
-                self.grabbed = false;
+                ref_mut.grabbed = false;
             } else {
                 SDL_SetRelativeMouseMode(SDL_TRUE);
-                self.grabbed = true;
+                ref_mut.grabbed = true;
             }
         }
     }
     fn set_title(&mut self, title: &String) {
         unsafe {
-            let s = format!("{} - {}", self.title, title);
-            SDL_SetWindowTitle(self.window, s.as_ptr() as *const i8);
+            let ref_ = self.0.lock().unwrap();
+            let s = format!("{} - {}", ref_.title, title);
+            SDL_SetWindowTitle(ref_.window, s.as_ptr() as *const i8);
         }
     }
 
-    fn keyRepeat(con: Arc<Mutex<SdlConsole>>) -> TimerCallBack {
+    fn doRepeat(&self) -> bool {
+        self.0.lock().unwrap().doRepeat
+    }
+
+    fn lastKey(&self) -> u8 {
+        self.0.lock().unwrap().lastKey
+    }
+
+    fn ctrl(&self) -> u8 {
+        self.0.lock().unwrap().ctrl
+    }
+
+    fn alt(&self) -> u8 {
+        self.0.lock().unwrap().alt
+    }
+
+    fn curkey(&self) -> u8 {
+        self.0.lock().unwrap().curkey
+    }
+
+    fn grabbed(&self) -> bool {
+        self.0.lock().unwrap().grabbed
+    }
+
+    fn curw(&self) -> i32 {
+        self.0.lock().unwrap().curw
+    }
+
+    fn curh(&self) -> i32 {
+        self.0.lock().unwrap().curh
+    }
+
+    fn set_doRepeat(&mut self, b: bool) {
+        self.0.lock().unwrap().doRepeat = b;
+    }
+
+    fn set_curkey(&mut self, v: u8) {
+        self.0.lock().unwrap().curkey = v;
+    }
+
+    fn set_ctrl(&mut self, v: u8) {
+        self.0.lock().unwrap().ctrl = v;
+    }
+
+    fn set_alt(&mut self, v: u8) {
+        self.0.lock().unwrap().alt = v;
+    }
+
+    fn set_lastKey(&mut self, v: u8) {
+        self.0.lock().unwrap().lastKey = v;
+    }
+
+    fn keyRepeat(con: SdlConsole) -> TimerCallBack {
         Box::new(move || -> Option<TimerRequest> {
-            let mut con = con.lock().unwrap();
+            let mut con = con.0.lock().unwrap();
             let mut timing = con.timing.clone();
             con.doRepeat = true;
             timing.updateIntervalFreq(con.keyTimer.unwrap(), 15.0);

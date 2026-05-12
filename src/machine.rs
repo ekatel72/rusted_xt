@@ -6,13 +6,14 @@ use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::machine_types::*;
 use crate::modules::audio::sdlaudio::SdlAudio;
+use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::OPL3, video::vga::vga_init};
 use crate::rtc::rtc_init;
 use crate::types::KEYSTATE_t;
 use core::ptr::null_mut;
 use std::fs;
 
-pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
+pub fn machine_init_generic_xt(machine: *mut MACHINE_t, console: SdlConsole) {
     unsafe {
         if machine.is_null() {
             panic!("*macheine is null");
@@ -122,11 +123,11 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
 
         (*machine).bios_disk.init(cpu);
 
-        vga_init(machine);
+        vga_init(machine, console);
     }
 }
 
-pub fn machine_init(machine: *mut MACHINE_t) {
+pub fn machine_init(machine: *mut MACHINE_t, console: SdlConsole) {
     unsafe {
         //description: "Generic XT clone with VGA, speed unlimited",
         let def = MACHINEDEF_t {
@@ -186,6 +187,6 @@ pub fn machine_init(machine: *mut MACHINE_t) {
         } else if (*machine).speed < 0.0 {
             (*machine).speed = -1.0;
         }
-        machine_init_generic_xt(machine);
+        machine_init_generic_xt(machine, console);
     }
 }

@@ -15,7 +15,6 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::fs;
 use std::rc::Rc;
-use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -113,7 +112,6 @@ static mut vga_hblankTimer: u32 = 0;
 static mut vga_hblankEndTimer: u32 = 0;
 static mut vga_drawTimer: u32 = 0;
 static mut vga_curScanline: u16 = 0;
-static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
 static mut vga_timing: OnceCell<Timing> = OnceCell::new();
 static mut vga_memmap: OnceCell<MemoryMap> = OnceCell::new();
 
@@ -234,24 +232,20 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
     }
 }
 
-pub fn vga_init(machine: *mut MACHINE_t) {
+pub fn vga_init(machine: *mut MACHINE_t, mut console: SdlConsole) {
     unsafe {
         let cpu: *mut CPU_t = &mut (*machine).CPU;
         let memmap = (*cpu).memmap.clone();
         let _ = vga_memmap.set(memmap);
         let mut timing = (*machine).timing.clone();
-        let console = (*machine).console.get_mut().unwrap().clone();
         let running = (*machine).running.clone();
-        if let Err(_) = sdl_console.set(console.clone()) {
-            panic!("OnceLock.set() failed.");
-        }
         let _ = vga_timing.set(timing.clone());
         for y in 0..400 {
             for x in 0..640 {
                 vga_framebuffer[y][x] = vga_color(0);
             }
         }
-        console.lock().unwrap().blit(
+        console.blit(
             vga_framebuffer.as_mut_ptr() as *mut u32,
             640,
             400,
@@ -267,7 +261,7 @@ pub fn vga_init(machine: *mut MACHINE_t) {
         vga_hblankEndTimer = timing.addTimer(vga_hblankEndCallback(), 100.0, true); //same here
         vga_curScanline = 0;
 
-        thread::spawn(renderer(running));
+        thread::spawn(renderer(running, console));
 
         let mut read_bs = VecDeque::new();
         let mut read_ws = VecDeque::new();
@@ -827,7 +821,7 @@ pub fn vga_drawCallback() -> TimerCallBack {
     })
 }
 
-fn renderer(running: Arc<Mutex<bool>>) -> impl FnMut() {
+fn renderer(running: Arc<Mutex<bool>>, mut console: SdlConsole) -> impl FnMut() {
     move || unsafe {
         while *running.lock().unwrap() {
             if vga_doRender {
@@ -836,8 +830,7 @@ fn renderer(running: Arc<Mutex<bool>>) -> impl FnMut() {
             }
 
             if vga_doBlit {
-                let con = sdl_console.get_mut().unwrap();
-                con.lock().unwrap().blit(
+                console.blit(
                     vga_framebuffer.as_mut_ptr() as *mut u32,
                     vga_w as i32,
                     vga_h as i32,

@@ -28,7 +28,7 @@ use crate::modules::video::sdlconsole::{
 };
 use crate::speed_control::SpeedControl;
 use crate::types::{STR_TITLE, STR_VERSION};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::Parser;
 
 fn main() -> Result<()> {
@@ -46,11 +46,8 @@ fn main() -> Result<()> {
         let args = crate::args::Args::parse();
         apply_args(&args, machine, spd_ctrl.clone())?;
 
-        let console = SdlConsole::build(title, machine);
-        if let Err(_) = machine.console.set(console) {
-            bail!("OnceLock::set() failed");
-        }
-        machine_init(machine);
+        let mut console = SdlConsole::build(title, machine);
+        machine_init(machine, console.clone());
 
         let mut timing = machine.timing.clone();
         timing.addTimer(spd_ctrl.optimer(), 10.0, true);
@@ -58,7 +55,6 @@ fn main() -> Result<()> {
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
         let limitCPU: bool = spd_ctrl.set_speed(machine);
         let mut curloop: u32 = 0;
-        let con = machine.console.get_mut().unwrap().clone();
 
         while *running.lock().unwrap() {
             if !limitCPU {
@@ -75,10 +71,10 @@ fn main() -> Result<()> {
             machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {
-                let evt = con.lock().unwrap().poll_event();
+                let evt = console.poll_event();
                 match evt {
                     SDLCONSOLE_EVENT_KEY => {
-                        machine.KeyState.scancode = con.lock().unwrap().scancode();
+                        machine.KeyState.scancode = console.scancode();
                         machine.KeyState.isNew = 1;
                         machine.i8259.doirq(1);
                     }
@@ -90,7 +86,7 @@ fn main() -> Result<()> {
                 curloop = 0;
             }
         }
-        con.lock().unwrap().destroy_all();
+        console.destroy_all();
         Ok(())
     }
 }

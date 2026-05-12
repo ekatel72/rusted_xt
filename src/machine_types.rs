@@ -8,10 +8,9 @@ use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::audio::{blaster::BLASTER_t, nukedopl::OPL3, pcspeaker::PCSPEAKER};
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::input::mouse::MOUSE;
-use crate::modules::video::sdlconsole::SdlConsole;
 use crate::timing::Timing;
 use crate::types::KEYSTATE_t;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 pub const MACHINE_MEM_RAM: u8 = 0;
 pub const MACHINE_MEM_ROM: u8 = 1;
@@ -51,7 +50,6 @@ pub struct MACHINE_t {
     pub pcspeaker: PCSPEAKER,
     pub KeyState: KEYSTATE_t,
     pub sdl_audio: SdlAudio,
-    pub console: OnceLock<Arc<Mutex<SdlConsole>>>,
     pub bios_disk: BiosDisk,
     pub mouse: MOUSE,
     pub timing: Timing,
@@ -79,7 +77,6 @@ impl MACHINE_t {
             pcspeaker: PCSPEAKER::new(),
             KeyState: KEYSTATE_t::new(),
             sdl_audio: SdlAudio::new(),
-            console: OnceLock::new(),
             bios_disk: BiosDisk::new(),
             mouse: MOUSE::new(),
             timing: Timing::new(),
