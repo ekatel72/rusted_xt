@@ -1,5 +1,5 @@
 use crate::machine_types::MACHINE_t;
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -25,9 +25,9 @@ impl SpeedControl {
         })))
     }
 
-    pub fn optimer(&mut self) -> Box<dyn FnMut()> {
+    pub fn optimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || {
+        Box::new(move || -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             ref_mut.ops /= 10000;
             let ops = ref_mut.ops;
@@ -35,13 +35,15 @@ impl SpeedControl {
                 println!("{}.{} MIPS          \n", ops / 10, ops % 10);
             }
             ref_mut.ops = 0;
+            None
         })
     }
 
-    pub fn cputimer(&mut self) -> Box<dyn FnMut()> {
+    pub fn cputimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || {
+        Box::new(move || -> Option<TimerRequest> {
             cloned.0.borrow_mut().goCPU = true;
+            None
         })
     }
 
@@ -56,8 +58,7 @@ impl SpeedControl {
                     spd,
                     ref_mut.instructionsperloop * 10000
                 );
-                let timing: *mut Timing = &mut (*mach).timing;
-                (*timing).timerEnable(ref_mut.cpuLimitTimer);
+                (*mach).timing.timerEnable(ref_mut.cpuLimitTimer);
                 return true;
             }
             false

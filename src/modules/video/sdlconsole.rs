@@ -11,7 +11,7 @@ use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
 };
 use crate::modules::video::sdlevent::*;
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 
 use core::cmp::{max, min};
 use core::ffi::c_void;
@@ -134,7 +134,7 @@ pub struct SdlConsole {
     pub doRepeat: bool,
     pub keyTimer: Option<u32>,
     pub mouse: MOUSE,
-    pub timing: *mut Timing,
+    pub timing: Timing,
 }
 
 impl SdlConsole {
@@ -175,7 +175,7 @@ impl SdlConsole {
                 SDL_DestroyRenderer(renderer);
                 panic!("SDL_CreateTexture failed");
             }
-            let timing: *mut Timing = &mut machine.timing;
+            let mut timing = machine.timing.clone();
             let inst = Arc::new(Mutex::new(SdlConsole {
                 title,
                 window,
@@ -194,62 +194,16 @@ impl SdlConsole {
                 doRepeat: false,
                 keyTimer: None,
                 mouse: machine.mouse.clone(),
-                timing,
+                timing: timing.clone(),
             }));
-            let keyTimer = (*timing).addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
+            let keyTimer = timing.addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
             inst.lock().unwrap().keyTimer = Some(keyTimer);
             inst
         }
     }
-    pub fn mousegrab(&mut self) {
-        unsafe {
-            self.ctrl = 0;
-            self.alt = 0;
-            if self.grabbed {
-                SDL_SetRelativeMouseMode(SDL_FALSE);
-                self.grabbed = false;
-            } else {
-                SDL_SetRelativeMouseMode(SDL_TRUE);
-                self.grabbed = true;
-            }
-        }
-    }
+
     pub fn scancode(&self) -> u8 {
         self.curkey
-    }
-
-    pub fn set_window(&mut self, w: i32, h: i32) {
-        unsafe {
-            SDL_SetWindowSize(self.window, w, h);
-
-            if !self.renderer.is_null() {
-                SDL_DestroyRenderer(self.renderer);
-                self.renderer = null_mut();
-            }
-            self.renderer = SDL_CreateRenderer(self.window, -1, 0);
-            if self.renderer == null_mut() {
-                self.destroy_all();
-                panic!("SDL_CreateRenderer failed");
-            }
-
-            if !self.texture.is_null() {
-                SDL_DestroyTexture(self.texture);
-                self.texture = null_mut();
-            }
-            self.texture = SDL_CreateTexture(
-                self.renderer,
-                SDL_PIXELFORMAT_ARGB8888,
-                SDL_TEXTUREACCESS_STREAMING,
-                w,
-                h,
-            );
-            if self.texture == null_mut() {
-                self.destroy_all();
-                panic!("SDL_CreateTexture failed");
-            }
-            self.curw = w;
-            self.curh = h;
-        }
     }
 
     pub fn blit(&mut self, pixels: *mut u32, w: i32, h: i32, stride: i32) {
@@ -280,7 +234,7 @@ impl SdlConsole {
                     }
                     curavg /= max(1, avgcount);
 
-                    let v = (((*self.timing).getFreq() * 10) / max(1, curavg)) / 10;
+                    let v = ((self.timing.getFreq() * 10) / max(1, curavg)) / 10;
                     let s = format!("{:.2} FPS", v);
                     self.set_title(&s);
                 }
@@ -327,8 +281,8 @@ impl SdlConsole {
                             } else {
                                 self.lastKey = self.curkey;
 
-                                (*self.timing).updateIntervalFreq(self.keyTimer.unwrap(), 2.0);
-                                (*self.timing).timerEnable(self.keyTimer.unwrap());
+                                self.timing.updateIntervalFreq(self.keyTimer.unwrap(), 2.0);
+                                self.timing.timerEnable(self.keyTimer.unwrap());
                                 return SDLCONSOLE_EVENT_KEY;
                             }
                         }
@@ -346,7 +300,7 @@ impl SdlConsole {
                     }
                     self.curkey = Self::translateScancode(event.key.keysym.sym) | 0x80;
                     if (self.curkey & 0x7F) == self.lastKey {
-                        (*self.timing).timerDisable(self.keyTimer.unwrap());
+                        self.timing.timerDisable(self.keyTimer.unwrap());
                     }
                     return if self.curkey == 0x80 {
                         SDLCONSOLE_EVENT_NONE
@@ -412,6 +366,53 @@ impl SdlConsole {
         }
     }
 
+    fn set_window(&mut self, w: i32, h: i32) {
+        unsafe {
+            SDL_SetWindowSize(self.window, w, h);
+
+            if !self.renderer.is_null() {
+                SDL_DestroyRenderer(self.renderer);
+                self.renderer = null_mut();
+            }
+            self.renderer = SDL_CreateRenderer(self.window, -1, 0);
+            if self.renderer == null_mut() {
+                self.destroy_all();
+                panic!("SDL_CreateRenderer failed");
+            }
+
+            if !self.texture.is_null() {
+                SDL_DestroyTexture(self.texture);
+                self.texture = null_mut();
+            }
+            self.texture = SDL_CreateTexture(
+                self.renderer,
+                SDL_PIXELFORMAT_ARGB8888,
+                SDL_TEXTUREACCESS_STREAMING,
+                w,
+                h,
+            );
+            if self.texture == null_mut() {
+                self.destroy_all();
+                panic!("SDL_CreateTexture failed");
+            }
+            self.curw = w;
+            self.curh = h;
+        }
+    }
+
+    fn mousegrab(&mut self) {
+        unsafe {
+            self.ctrl = 0;
+            self.alt = 0;
+            if self.grabbed {
+                SDL_SetRelativeMouseMode(SDL_FALSE);
+                self.grabbed = false;
+            } else {
+                SDL_SetRelativeMouseMode(SDL_TRUE);
+                self.grabbed = true;
+            }
+        }
+    }
     fn set_title(&mut self, title: &String) {
         unsafe {
             let s = format!("{} - {}", self.title, title);
@@ -419,12 +420,13 @@ impl SdlConsole {
         }
     }
 
-    fn keyRepeat(con: Arc<Mutex<SdlConsole>>) -> Box<dyn FnMut()> {
-        Box::new(move || unsafe {
+    fn keyRepeat(con: Arc<Mutex<SdlConsole>>) -> TimerCallBack {
+        Box::new(move || -> Option<TimerRequest> {
             let mut con = con.lock().unwrap();
-            let timing = con.timing;
+            let mut timing = con.timing.clone();
             con.doRepeat = true;
-            (*timing).updateIntervalFreq(con.keyTimer.unwrap(), 15.0);
+            timing.updateIntervalFreq(con.keyTimer.unwrap(), 15.0);
+            None
         })
     }
 

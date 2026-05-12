@@ -6,7 +6,7 @@ use crate::cpu::types::CPU_t;
 use crate::machine_types::MACHINE_t;
 use crate::memory_map::MemoryMap;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
 use core::mem::size_of;
@@ -114,7 +114,7 @@ static mut vga_hblankEndTimer: u32 = 0;
 static mut vga_drawTimer: u32 = 0;
 static mut vga_curScanline: u16 = 0;
 static mut sdl_console: OnceLock<Arc<Mutex<SdlConsole>>> = OnceLock::new();
-static mut vga_timing: *mut Timing = null_mut();
+static mut vga_timing: OnceCell<Timing> = OnceCell::new();
 static mut vga_memmap: OnceCell<MemoryMap> = OnceCell::new();
 
 fn vga_color(c: u32) -> u32 {
@@ -239,13 +239,13 @@ pub fn vga_init(machine: *mut MACHINE_t) {
         let cpu: *mut CPU_t = &mut (*machine).CPU;
         let memmap = (*cpu).memmap.clone();
         let _ = vga_memmap.set(memmap);
-        let timing: *mut Timing = &mut (*machine).timing;
+        let mut timing = (*machine).timing.clone();
         let console = (*machine).console.get_mut().unwrap().clone();
         let running = (*machine).running.clone();
         if let Err(_) = sdl_console.set(console.clone()) {
             panic!("OnceLock.set() failed.");
         }
-        vga_timing = timing;
+        let _ = vga_timing.set(timing.clone());
         for y in 0..400 {
             for x in 0..640 {
                 vga_framebuffer[y][x] = vga_color(0);
@@ -261,10 +261,10 @@ pub fn vga_init(machine: *mut MACHINE_t) {
         if vga_lockFPS >= 1.0 {
             vga_targetFPS = vga_lockFPS;
         }
-        (*timing).addTimer(vga_blinkCallback(), 3.75, true);
-        vga_drawTimer = (*timing).addTimer(vga_drawCallback(), vga_targetFPS, true);
-        vga_hblankTimer = (*timing).addTimer(vga_hblankCallback(), 10000.0, true); //nonsense frequency values to begin with is fine
-        vga_hblankEndTimer = (*timing).addTimer(vga_hblankEndCallback(), 100.0, true); //same here
+        timing.addTimer(vga_blinkCallback(), 3.75, true);
+        vga_drawTimer = timing.addTimer(vga_drawCallback(), vga_targetFPS, true);
+        vga_hblankTimer = timing.addTimer(vga_hblankCallback(), 10000.0, true); //nonsense frequency values to begin with is fine
+        vga_hblankEndTimer = timing.addTimer(vga_hblankEndCallback(), 100.0, true); //same here
         vga_curScanline = 0;
 
         thread::spawn(renderer(running));
@@ -328,7 +328,8 @@ pub fn vga_updateScanlineTiming() {
         vga_targetFPS =
             pixelclock / ((vga_htotal as f64 + 5.0) * vga_dots as f64 * vga_vblankend as f64);
 
-        let pixelclock_ratio = (*vga_timing).getFreq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
+        let vga_timing_mut = vga_timing.get_mut().unwrap();
+        let pixelclock_ratio = vga_timing_mut.getFreq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
         vga_dispinterval = ((vga_htotal as f64 + 5.0) * vga_dots as f64 * pixelclock_ratio) as u64;
         vga_hblankinterval = (vga_hblanklen as f64 * pixelclock_ratio) as u64;
         vga_vblankinterval =
@@ -341,12 +342,12 @@ pub fn vga_updateScanlineTiming() {
             lastFPS = vga_targetFPS;
         }
 
-        (*vga_timing).updateInterval(vga_hblankTimer, vga_dispinterval);
-        (*vga_timing).updateInterval(vga_hblankEndTimer, vga_hblankinterval);
-        (*vga_timing).timerEnable(vga_hblankTimer);
-        (*vga_timing).timerDisable(vga_hblankEndTimer);
+        vga_timing_mut.updateInterval(vga_hblankTimer, vga_dispinterval);
+        vga_timing_mut.updateInterval(vga_hblankEndTimer, vga_hblankinterval);
+        vga_timing_mut.timerEnable(vga_hblankTimer);
+        vga_timing_mut.timerDisable(vga_hblankEndTimer);
         if vga_lockFPS == 0.0 {
-            (*vga_timing).updateIntervalFreq(vga_drawTimer, vga_targetFPS);
+            vga_timing_mut.updateIntervalFreq(vga_drawTimer, vga_targetFPS);
         }
     }
 }
@@ -774,37 +775,55 @@ pub fn vga_readport() -> ReadB {
     }))
 }
 
-pub fn vga_blinkCallback() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        vga_cursor_blink_state ^= 1;
-    })
-}
-
-pub fn vga_hblankCallback() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        (*vga_timing).timerEnable(vga_hblankEndTimer);
-        vga_status1 |= 0x01;
-        vga_curScanline = vga_curScanline.wrapping_add(1);
-        if vga_curScanline as u64 == vga_vblankstart {
-            vga_status1 |= 0x08;
-        } else if vga_curScanline as u64 == vga_vblankend {
-            vga_curScanline = 0;
-            vga_status1 &= 0xF7;
+pub fn vga_blinkCallback() -> TimerCallBack {
+    Box::new(|| -> Option<TimerRequest> {
+        unsafe {
+            vga_cursor_blink_state ^= 1;
+            None
         }
     })
 }
 
-pub fn vga_hblankEndCallback() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        (*vga_timing).timerDisable(vga_hblankEndTimer);
-        vga_status1 &= 0xFE;
+pub fn vga_hblankCallback() -> TimerCallBack {
+    Box::new(|| -> Option<TimerRequest> {
+        unsafe {
+            // vga_timing.get_mut().unwrap().timerEnable(vga_hblankEndTimer);
+            vga_status1 |= 0x01;
+            vga_curScanline = vga_curScanline.wrapping_add(1);
+            if vga_curScanline as u64 == vga_vblankstart {
+                vga_status1 |= 0x08;
+            } else if vga_curScanline as u64 == vga_vblankend {
+                vga_curScanline = 0;
+                vga_status1 &= 0xF7;
+            }
+            Some(TimerRequest {
+                enabled: true,
+                id: vga_hblankEndTimer,
+            })
+        }
     })
 }
 
-pub fn vga_drawCallback() -> Box<dyn FnMut()> {
-    Box::new(|| unsafe {
-        vga_doRender = true;
-        vga_doBlit = true;
+pub fn vga_hblankEndCallback() -> TimerCallBack {
+    Box::new(|| -> Option<TimerRequest> {
+        unsafe {
+            // vga_timing.get_mut().unwrap().timerDisable(vga_hblankEndTimer);
+            vga_status1 &= 0xFE;
+            Some(TimerRequest {
+                enabled: false,
+                id: vga_hblankEndTimer,
+            })
+        }
+    })
+}
+
+pub fn vga_drawCallback() -> TimerCallBack {
+    Box::new(|| -> Option<TimerRequest> {
+        unsafe {
+            vga_doRender = true;
+            vga_doBlit = true;
+            None
+        }
     })
 }
 

@@ -9,7 +9,7 @@ use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, PCSPEAKER,
 };
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{KEYSTATE_t, ReadB, WriteB};
 
 const NUM_PORTS: usize = 6;
@@ -43,7 +43,7 @@ impl I8255 {
     pub fn init(
         &mut self,
         cpu: *mut CPU_t,
-        timing: *mut Timing,
+        mut timing: Timing,
         keystate: *mut KEYSTATE_t,
         pcspeaker: PCSPEAKER,
     ) {
@@ -65,7 +65,7 @@ impl I8255 {
                 write_ws.push_back(None);
             }
             (*cpu).register_ports_cbs(0x60, read_bs, read_ws, write_bs, write_ws);
-            (*timing).addTimer(self.refreshToggle(), 66667.0, true);
+            timing.addTimer(self.refreshToggle(), 66667.0, true);
         }
     }
 
@@ -114,11 +114,12 @@ impl I8255 {
         }))
     }
 
-    fn refreshToggle(&mut self) -> Box<dyn FnMut()> {
+    fn refreshToggle(&mut self) -> TimerCallBack {
         let cloned = self.0.clone();
-        Box::new(move || {
+        Box::new(move || -> Option<TimerRequest> {
             //simulate DRAM refresh toggle, many BIOSes require this...
             cloned.borrow_mut().portB ^= 0x10;
+            None
         })
     }
 }

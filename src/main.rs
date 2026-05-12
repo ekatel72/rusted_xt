@@ -27,7 +27,6 @@ use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
 use crate::speed_control::SpeedControl;
-use crate::timing::Timing;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::{Result, bail};
 use clap::Parser;
@@ -53,9 +52,9 @@ fn main() -> Result<()> {
         }
         machine_init(machine);
 
-        let timing: *mut Timing = &mut machine.timing;
-        (*timing).addTimer(spd_ctrl.optimer(), 10.0, true);
-        let cpuLimitTimer = (*timing).addTimer(spd_ctrl.cputimer(), 10000.0, false);
+        let mut timing = machine.timing.clone();
+        timing.addTimer(spd_ctrl.optimer(), 10.0, true);
+        let cpuLimitTimer = timing.addTimer(spd_ctrl.cputimer(), 10000.0, false);
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
         let limitCPU: bool = spd_ctrl.set_speed(machine);
         let mut curloop: u32 = 0;
@@ -72,7 +71,7 @@ fn main() -> Result<()> {
                 spd_ctrl.add_ops();
                 spd_ctrl.set_goCPU(false);
             }
-            (*timing).tick();
+            timing.tick();
             machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {

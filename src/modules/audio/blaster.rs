@@ -4,13 +4,12 @@
 
 use crate::chipset::{i8237::I8237, i8259::I8259};
 use crate::cpu::types::CPU_t;
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
 use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
-use std::ptr::null_mut;
 use std::rc::Rc;
 use std::{ptr, ptr::write_bytes};
 
@@ -21,7 +20,7 @@ const NUM_PORTS: usize = 16;
 pub struct BLASTER_t {
     pub i8237: OnceCell<I8237>,
     pub i8259: OnceCell<I8259>,
-    pub timing: *mut Timing,
+    pub timing: OnceCell<Timing>,
     pub dspenable: u8,
     pub sample: i16,
     pub readbuf: [u8; 16usize],
@@ -47,7 +46,7 @@ impl BLASTER_t {
         BLASTER_t {
             i8237: OnceCell::new(),
             i8259: OnceCell::new(),
-            timing: null_mut(),
+            timing: OnceCell::new(),
             dspenable: 0,
             sample: 0,
             readbuf: [0; 16usize],
@@ -74,7 +73,7 @@ impl BLASTER_t {
         blaster: *mut BLASTER_t,
         i8237: I8237,
         i8259: I8259,
-        timing: *mut Timing,
+        timing: Timing,
         base: u16,
         dma: u8,
         irq: u8,
@@ -83,7 +82,8 @@ impl BLASTER_t {
             write_bytes(blaster, 0, 1);
             let _ = (*blaster).i8237.set(i8237);
             let _ = (*blaster).i8259.set(i8259);
-            (*blaster).timing = timing;
+            let mut timing_mut = timing.clone();
+            let _ = (*blaster).timing.set(timing);
             (*blaster).dmachan = dma;
             (*blaster).irq = irq;
 
@@ -98,7 +98,7 @@ impl BLASTER_t {
                 write_ws.push_back(None);
             }
             (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
-            (*blaster).timer = (*timing).addTimer(Self::generateSample(blaster), 22050.0, false);
+            (*blaster).timer = timing_mut.addTimer(Self::generateSample(blaster), 22050.0, false);
         }
     }
 
@@ -148,7 +148,11 @@ impl BLASTER_t {
                         (*blaster).autoinit = 0;
                         (*blaster).dorecord = if (*blaster).lastcmd == 0x24 { 1 } else { 0 };
                         (*blaster).activedma = 1;
-                        (*(*blaster).timing).timerEnable((*blaster).timer);
+                        (*blaster)
+                            .timing
+                            .get_mut()
+                            .unwrap()
+                            .timerEnable((*blaster).timer);
                     }
                     return;
                 }
@@ -156,7 +160,10 @@ impl BLASTER_t {
                     //set time constant
                     (*blaster).timeconst = value;
                     (*blaster).samplerate = 1000000.0 / (256.0 - value as f64);
-                    (*(*blaster).timing)
+                    (*blaster)
+                        .timing
+                        .get_mut()
+                        .unwrap()
                         .updateIntervalFreq((*blaster).timer, (*blaster).samplerate);
                     (*blaster).lastcmd = 0;
                     return;
@@ -185,7 +192,11 @@ impl BLASTER_t {
                         (*blaster).dmacount = 0;
                         (*blaster).silencedsp = 1;
                         (*blaster).autoinit = 0;
-                        (*(*blaster).timing).timerEnable((*blaster).timer);
+                        (*blaster)
+                            .timing
+                            .get_mut()
+                            .unwrap()
+                            .timerEnable((*blaster).timer);
                     }
                     return;
                 }
@@ -231,7 +242,11 @@ impl BLASTER_t {
                     (*blaster).autoinit = 1;
                     (*blaster).dorecord = if value == 0x2C { 1 } else { 0 };
                     (*blaster).activedma = 1;
-                    (*(*blaster).timing).timerEnable((*blaster).timer);
+                    (*blaster)
+                        .timing
+                        .get_mut()
+                        .unwrap()
+                        .timerEnable((*blaster).timer);
                 }
                 0x20 => Self::putreadbuf(blaster, 128), //direct DAC, 8-bit record
                 0x40 => {}                              //set time constant
@@ -243,7 +258,11 @@ impl BLASTER_t {
                 0xD0 => {
                     //halt DMA operation, 8-bit
                     (*blaster).activedma = 0;
-                    (*(*blaster).timing).timerDisable((*blaster).timer);
+                    (*blaster)
+                        .timing
+                        .get_mut()
+                        .unwrap()
+                        .timerDisable((*blaster).timer);
                 }
                 0xD1 => {
                     //speaker on
@@ -253,7 +272,11 @@ impl BLASTER_t {
                 0xD4 => {
                     //continue DMA operation, 8-bit
                     (*blaster).activedma = 1;
-                    (*(*blaster).timing).timerEnable((*blaster).timer);
+                    (*blaster)
+                        .timing
+                        .get_mut()
+                        .unwrap()
+                        .timerEnable((*blaster).timer);
                 }
                 0xDA => {
                     //exit auto-initialize DMA operation, 8-bit
@@ -291,38 +314,45 @@ impl BLASTER_t {
         }
     }
 
-    fn generateSample(blaster: *mut BLASTER_t) -> Box<dyn FnMut()> {
+    fn generateSample(blaster: *mut BLASTER_t) -> TimerCallBack {
         //for DMA mode
-        Box::new(move || unsafe {
-            if (*blaster).silencedsp == 0 {
-                if (*blaster).dorecord == 0 {
-                    (*blaster).sample =
-                        (*blaster).i8237.get_mut().unwrap().read((*blaster).dmachan) as i16;
-                    (*blaster).sample -= 128;
-                    (*blaster).sample *= 256;
+        Box::new(move || -> Option<TimerRequest> {
+            unsafe {
+                if (*blaster).silencedsp == 0 {
+                    if (*blaster).dorecord == 0 {
+                        (*blaster).sample =
+                            (*blaster).i8237.get_mut().unwrap().read((*blaster).dmachan) as i16;
+                        (*blaster).sample -= 128;
+                        (*blaster).sample *= 256;
+                    } else {
+                        (*blaster)
+                            .i8237
+                            .get_mut()
+                            .unwrap()
+                            .write((*blaster).dmachan, 128); //silence
+                    }
                 } else {
-                    (*blaster)
-                        .i8237
-                        .get_mut()
-                        .unwrap()
-                        .write((*blaster).dmachan, 128); //silence
+                    (*blaster).sample = 0;
                 }
-            } else {
-                (*blaster).sample = 0;
-            }
 
-            (*blaster).dmacount += 1;
-            if (*blaster).dmacount == (*blaster).dmalen {
-                (*blaster).dmacount = 0;
-                (*blaster).i8259.get_mut().unwrap().doirq((*blaster).irq);
-                if (*blaster).autoinit == 0 {
-                    (*blaster).activedma = 0;
-                    (*(*blaster).timing).timerDisable((*blaster).timer);
+                (*blaster).dmacount += 1;
+                if (*blaster).dmacount == (*blaster).dmalen {
+                    (*blaster).dmacount = 0;
+                    (*blaster).i8259.get_mut().unwrap().doirq((*blaster).irq);
+                    if (*blaster).autoinit == 0 {
+                        (*blaster).activedma = 0;
+                        (*blaster)
+                            .timing
+                            .get_mut()
+                            .unwrap()
+                            .timerDisable((*blaster).timer);
+                    }
                 }
-            }
 
-            if (*blaster).dspenable == 0 {
-                (*blaster).sample = 0;
+                if (*blaster).dspenable == 0 {
+                    (*blaster).sample = 0;
+                }
+                None
             }
         })
     }

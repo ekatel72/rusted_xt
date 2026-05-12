@@ -8,7 +8,6 @@ use crate::machine_types::*;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::OPL3, video::vga::vga_init};
 use crate::rtc::rtc_init;
-use crate::timing::Timing;
 use crate::types::KEYSTATE_t;
 use core::ptr::null_mut;
 use std::fs;
@@ -31,21 +30,29 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
         let mut uart0 = (*machine).UART[0].clone();
         let mut uart1 = (*machine).UART[1].clone();
         let hwflags = (*machine).hwflags;
-        let timing: *mut Timing = &mut (*machine).timing;
-        (*timing).init();
+        let mut timing = (*machine).timing.clone();
         cpu_reset(cpu);
         i8259.init(cpu);
-        i8253.init(cpu, timing, i8259.clone(), pcspeaker.clone());
+        i8253.init(cpu, timing.clone(), i8259.clone(), pcspeaker.clone());
         i8237.init(cpu);
-        i8255.init(cpu, timing, KeyState, pcspeaker.clone());
-        pcspeaker.init(timing);
+        i8255.init(cpu, timing.clone(), KeyState, pcspeaker.clone());
+        pcspeaker.init(timing.clone());
         SdlAudio::init(sdl_audio, machine);
 
         //check machine HW flags and init devices accordingly
         if ((*machine).hwflags & MACHINE_HW_BLASTER) != 0
             && ((*machine).hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            BLASTER_t::init(cpu, blaster, i8237, i8259.clone(), timing, 0x220, 1, 5);
+            BLASTER_t::init(
+                cpu,
+                blaster,
+                i8237,
+                i8259.clone(),
+                timing.clone(),
+                0x220,
+                1,
+                5,
+            );
             OPL3::init(OPL3, cpu);
             (*machine).mixBlaster = 1;
             (*machine).mixOPL = 1;
@@ -83,7 +90,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 null_mut(),
             );
             mouse.init(uart0);
-            (*timing).addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
+            timing.addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
@@ -110,7 +117,7 @@ pub fn machine_init_generic_xt(machine: *mut MACHINE_t) {
                 null_mut(),
             );
             mouse.init(uart1);
-            (*timing).addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
+            timing.addTimer(mouse.rxpoll(), ((*machine).baudrate / 9) as f64, true);
         }
 
         (*machine).bios_disk.init(cpu);

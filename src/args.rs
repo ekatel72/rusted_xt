@@ -11,7 +11,6 @@ use crate::machine_types::{
 };
 use crate::modules::disk::biosdisk::BootDrive;
 use crate::modules::video::vga::vga_lockFPS;
-use crate::timing::Timing;
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use core::ptr::null_mut;
@@ -117,7 +116,7 @@ fn init_uart(
         let uart = machine.UART.get_unchecked_mut(idx);
         let i8259 = machine.i8259.clone();
         let mut mouse = machine.mouse.clone();
-        let timing: *mut Timing = &mut machine.timing;
+        let mut timing = machine.timing.clone();
         match type_ {
             UartType::Mouse => {
                 uart.init(
@@ -131,7 +130,7 @@ fn init_uart(
                     null_mut(),
                 );
                 mouse.init(uart.clone());
-                (*timing).addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
+                timing.addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
             }
             UartType::None => {
                 uart.init(cpu, i8259, base, irq, None, null_mut(), None, null_mut());

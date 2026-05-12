@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::chipset::i8259::I8259;
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::{PC_SPEAKER_GATE_TIMER2, PCSPEAKER};
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{ReadB, WriteB};
 
 const NUM_PORTS: usize = 4;
@@ -49,7 +49,7 @@ impl I8253 {
     pub fn init(
         &mut self,
         cpu: *mut CPU_t,
-        timing: *mut Timing,
+        mut timing: Timing,
         i8259: I8259,
         pcspeaker: PCSPEAKER,
     ) {
@@ -59,7 +59,7 @@ impl I8253 {
             let _ = ref_mut.i8259.set(i8259);
             let _ = ref_mut.pcspeaker.set(pcspeaker);
 
-            (*timing).addTimer(self.tickCallback(), 48000.0, true); //79545.47
+            timing.addTimer(self.tickCallback(), 48000.0, true); //79545.47
 
             let mut read_bs = VecDeque::new();
             let mut read_ws = VecDeque::new();
@@ -192,9 +192,9 @@ impl I8253 {
         }))
     }
 
-    fn tickCallback(&mut self) -> Box<dyn FnMut()> {
+    fn tickCallback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || {
+        Box::new(move || -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut i8259 = ref_mut.i8259.clone();
             let i8259 = i8259.get_mut().unwrap();
@@ -254,6 +254,7 @@ impl I8253 {
                     }
                 }
             }
+            None
         })
     }
 }

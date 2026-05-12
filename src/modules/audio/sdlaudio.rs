@@ -4,10 +4,11 @@
 use crate::machine_types::MACHINE_t;
 use crate::modules::audio::blaster::BLASTER_t;
 use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3};
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::SAMPLE_RATE;
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
+use std::cell::OnceCell;
 use std::ptr::{null_mut, write_bytes};
 
 const SAMPLE_BUFFER: u16 = 4800;
@@ -64,7 +65,7 @@ pub struct SdlAudio {
     pub bufferpos: i16,
     pub updateTiming: u8,
     pub buffer: [u8; SAMPLE_BUFFER as usize],
-    pub timing: *mut Timing,
+    pub timing: OnceCell<Timing>,
 }
 
 impl SdlAudio {
@@ -79,7 +80,7 @@ impl SdlAudio {
             bufferpos: 0,
             updateTiming: 0,
             buffer: [0; SAMPLE_BUFFER as usize],
-            timing: null_mut(),
+            timing: OnceCell::new(),
         }
     }
 
@@ -91,8 +92,8 @@ impl SdlAudio {
             if SDL_Init(SDL_INIT_AUDIO) != 0 {
                 panic!("SDL_Init() failed");
             }
-            let timing: *mut Timing = &mut (*machine).timing;
-            (*inst).timing = timing;
+            let mut timing = (*machine).timing.clone();
+            let _ = (*inst).timing.set(timing.clone());
             (*inst).mutex = SDL_CreateMutex();
             (*inst).canFill = SDL_CreateCond();
             (*inst).canBuffer = SDL_CreateCond();
@@ -117,7 +118,7 @@ impl SdlAudio {
 
             (*inst).rateFast = SAMPLE_RATE * 1.01;
 
-            (*inst).timer = (*timing).addTimer(Self::generateSample(inst), SAMPLE_RATE, true);
+            (*inst).timer = timing.addTimer(Self::generateSample(inst), SAMPLE_RATE, true);
 
             SDL_PauseAudio(1);
             SDL_CondSignal((*inst).canFill);
@@ -127,22 +128,23 @@ impl SdlAudio {
 
     pub fn updateSampleTiming(inst: *mut SdlAudio) {
         unsafe {
+            let mut timing = (*inst).timing.get_mut().unwrap().clone();
             if (*inst).updateTiming == SDLAUDIO_TIMING_FAST {
-                (*(*inst).timing).updateIntervalFreq((*inst).timer, (*inst).rateFast);
+                timing.updateIntervalFreq((*inst).timer, (*inst).rateFast);
             } else if (*inst).updateTiming == SDLAUDIO_TIMING_NORMAL {
-                (*(*inst).timing).updateIntervalFreq((*inst).timer, SAMPLE_RATE);
+                timing.updateIntervalFreq((*inst).timer, SAMPLE_RATE);
                 SDL_PauseAudio(0);
             }
             (*inst).updateTiming = 0;
         }
     }
 
-    fn bufferSample(inst: *mut SdlAudio, val: i16) {
+    fn bufferSample(inst: *mut SdlAudio, val: i16) -> Option<TimerRequest> {
         unsafe {
             let idx = (*inst).bufferpos as usize;
             if idx >= SAMPLE_BUFFER as usize {
                 //this shouldn't happen
-                return;
+                return None;
             }
 
             (*inst).buffer[idx] = val as u8;
@@ -155,8 +157,12 @@ impl SdlAudio {
             }
 
             if (*inst).bufferpos == SAMPLE_BUFFER as i16 {
-                (*(*inst).timing).timerDisable((*inst).timer);
+                return Some(TimerRequest {
+                    enabled: false,
+                    id: (*inst).timer,
+                });
             }
+            None
         }
     }
 
@@ -165,7 +171,8 @@ impl SdlAudio {
             write_bytes(dst, 0, len);
             let dst: &mut [u8] = from_raw_parts_mut(dst, len);
             if (*inst).bufferpos < (SAMPLE_BUFFER as f64 * 0.75) as i16 {
-                (*(*inst).timing).timerEnable((*inst).timer);
+                let mut timing = (*inst).timing.get_mut().unwrap().clone();
+                timing.timerEnable((*inst).timer);
             }
 
             if ((*inst).bufferpos << 1) < len as i16 {
@@ -207,24 +214,26 @@ impl SdlAudio {
         Self::moveBuffer(ptr, stream, len as usize);
     }
 
-    fn generateSample(inst: *mut SdlAudio) -> Box<dyn FnMut()> {
-        Box::new(move || unsafe {
-            let mut val: i16 = (*(*inst).useMachine).pcspeaker.getSample() / 3;
-            if (*(*inst).useMachine).mixOPL != 0 {
-                let mut OPLsample: [i16; 2usize] = [0, 0];
-                OPL3::GenerateStream(
-                    &mut (*(*inst).useMachine).OPL3,
-                    &mut OPLsample as *mut Bit16s,
-                    OPLsample.len() as Bit32u,
-                    1,
-                );
-                val += OPLsample[0] / 2;
-            }
-            if (*(*inst).useMachine).mixBlaster != 0 {
-                val += BLASTER_t::getSample(&mut (*(*inst).useMachine).blaster) / 3;
-            }
+    fn generateSample(inst: *mut SdlAudio) -> TimerCallBack {
+        Box::new(move || -> Option<TimerRequest> {
+            unsafe {
+                let mut val: i16 = (*(*inst).useMachine).pcspeaker.getSample() / 3;
+                if (*(*inst).useMachine).mixOPL != 0 {
+                    let mut OPLsample: [i16; 2usize] = [0, 0];
+                    OPL3::GenerateStream(
+                        &mut (*(*inst).useMachine).OPL3,
+                        &mut OPLsample as *mut Bit16s,
+                        OPLsample.len() as Bit32u,
+                        1,
+                    );
+                    val += OPLsample[0] / 2;
+                }
+                if (*(*inst).useMachine).mixBlaster != 0 {
+                    val += BLASTER_t::getSample(&mut (*(*inst).useMachine).blaster) / 3;
+                }
 
-            Self::bufferSample(inst, val);
+                Self::bufferSample(inst, val)
+            }
         })
     }
 }

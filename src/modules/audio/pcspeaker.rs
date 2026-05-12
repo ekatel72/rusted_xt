@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::timing::Timing;
+use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::SAMPLE_RATE;
 
 pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
@@ -30,11 +30,9 @@ impl PCSPEAKER {
         })))
     }
 
-    pub fn init(&mut self, timing: *mut Timing) {
-        unsafe {
-            self.0.borrow_mut().gateSelect = PC_SPEAKER_GATE_DIRECT;
-            (*timing).addTimer(self.callback(), SAMPLE_RATE, true);
-        }
+    pub fn init(&mut self, mut timing: Timing) {
+        self.0.borrow_mut().gateSelect = PC_SPEAKER_GATE_DIRECT;
+        timing.addTimer(self.callback(), SAMPLE_RATE, true);
     }
 
     pub fn setGateState(&mut self, gate: u8, value: u8) {
@@ -53,9 +51,9 @@ impl PCSPEAKER {
         self.0.borrow().amplitude
     }
 
-    fn callback(&mut self) -> Box<dyn FnMut()> {
+    fn callback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || {
+        Box::new(move || -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             if ref_mut.gateSelect == PC_SPEAKER_USE_TIMER2 {
                 if ref_mut.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
@@ -82,6 +80,7 @@ impl PCSPEAKER {
             if ref_mut.amplitude < 0 {
                 ref_mut.amplitude = 0;
             }
+            None
         })
     }
 }

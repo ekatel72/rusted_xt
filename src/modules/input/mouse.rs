@@ -3,6 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::uart::{McrCb, UART};
+use crate::timing::{TimerCallBack, TimerRequest};
 use core::ffi::c_void;
 use core::ptr;
 use std::cell::{OnceCell, RefCell};
@@ -57,27 +58,30 @@ impl MOUSE {
         }))
     }
 
-    pub fn rxpoll(&mut self) -> Box<dyn FnMut()> {
+    pub fn rxpoll(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || unsafe {
-            let mut ref_mut = cloned.0.borrow_mut();
-            let mut uart = ref_mut.uart.clone();
-            if uart.get().is_none() {
-                return;
-            };
-            let uart = uart.get_mut().unwrap();
-            if uart.rxnew() != 0 {
-                return;
-            };
-            if ref_mut.bufpos == 0 {
-                return;
-            };
+        Box::new(move || -> Option<TimerRequest> {
+            unsafe {
+                let mut ref_mut = cloned.0.borrow_mut();
+                let mut uart = ref_mut.uart.clone();
+                if uart.get().is_none() {
+                    return None;
+                };
+                let uart = uart.get_mut().unwrap();
+                if uart.rxnew() != 0 {
+                    return None;
+                };
+                if ref_mut.bufpos == 0 {
+                    return None;
+                };
 
-            uart.rxdata(ref_mut.buf[0]);
-            let dst = ref_mut.buf.as_mut_ptr() as *mut c_void;
-            let src = (ref_mut.buf.as_ptr() as *mut c_void).add(1);
-            ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
-            ref_mut.bufpos -= 1;
+                uart.rxdata(ref_mut.buf[0]);
+                let dst = ref_mut.buf.as_mut_ptr() as *mut c_void;
+                let src = (ref_mut.buf.as_ptr() as *mut c_void).add(1);
+                ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
+                ref_mut.bufpos -= 1;
+                None
+            }
         })
     }
 
