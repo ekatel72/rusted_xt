@@ -16,7 +16,6 @@ use std::{ptr, ptr::write_bytes};
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 const NUM_PORTS: usize = 16;
 
-#[derive(Clone)]
 pub struct BLASTER_t {
     pub dspenable: u8,
     pub sample: i16,

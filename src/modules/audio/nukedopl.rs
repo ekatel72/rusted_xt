@@ -147,7 +147,6 @@ pub struct _opl3_writebuf {
 }
 pub type opl3_writebuf = _opl3_writebuf;
 
-#[derive(Debug, Copy, Clone)]
 pub struct OPL3 {
     pub channel: [opl3_channel; 18usize],
     pub slot: [opl3_slot; 36usize],
