@@ -2,12 +2,12 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::uart::{McrCb, UART};
+use crate::chipset::uart::McrCb;
 use crate::machine::Machine;
 use crate::timing::{TimerCallBack, TimerRequest};
 use core::ffi::c_void;
 use core::ptr;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 pub const MOUSE_BUFFER_LEN: usize = 60;
@@ -22,7 +22,7 @@ pub const MOUSE_UNPRESSED: u32 = 1;
 pub struct MOUSE_t {
     left: u8,
     right: u8,
-    uart: OnceCell<UART>,
+    uart_index: Option<usize>,
     buf: [u8; MOUSE_BUFFER_LEN],
     bufpos: u8,
     lasttoggle: u8,
@@ -35,15 +35,15 @@ impl MOUSE {
         MOUSE(Rc::new(RefCell::new(MOUSE_t {
             left: 0,
             right: 0,
-            uart: OnceCell::new(),
+            uart_index: None,
             buf: [0; MOUSE_BUFFER_LEN], //room for six events
             bufpos: 0,
             lasttoggle: 0,
         })))
     }
 
-    pub fn init(&mut self, uart: UART) {
-        let _ = self.0.borrow_mut().uart.set(uart);
+    pub fn init(&mut self, uart_index: usize) {
+        self.0.borrow_mut().uart_index = Some(uart_index);
     }
 
     pub fn togglereset(&mut self) -> McrCb {
@@ -61,14 +61,11 @@ impl MOUSE {
 
     pub fn rxpoll(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |machine: &mut Machine| -> Option<TimerRequest> {
             unsafe {
                 let mut ref_mut = cloned.0.borrow_mut();
-                let mut uart = ref_mut.uart.clone();
-                if uart.get().is_none() {
-                    return None;
-                };
-                let uart = uart.get_mut().unwrap();
+                let uidx = ref_mut.uart_index.unwrap();
+                let mut uart = machine.uart_clone(uidx);
                 if uart.rxnew() != 0 {
                     return None;
                 };
@@ -76,7 +73,7 @@ impl MOUSE {
                     return None;
                 };
 
-                uart.rxdata(ref_mut.buf[0]);
+                uart.rxdata(machine.i8259_clone(), ref_mut.buf[0]);
                 let dst = ref_mut.buf.as_mut_ptr() as *mut c_void;
                 let src = (ref_mut.buf.as_ptr() as *mut c_void).add(1);
                 ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
@@ -89,7 +86,7 @@ impl MOUSE {
     pub fn action(&mut self, action: u8, state: u8, xrel: i32, yrel: i32) {
         let cloned = self.clone();
         let mut ref_mut = cloned.0.borrow_mut();
-        if ref_mut.uart.get().is_none() {
+        if ref_mut.uart_index.is_none() {
             return;
         }
 

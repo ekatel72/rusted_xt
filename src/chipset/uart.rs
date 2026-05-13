@@ -2,10 +2,11 @@
 
 use crate::chipset::i8259::I8259;
 use crate::cpu::types::CPU_t;
+use crate::machine::Machine;
 use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -42,7 +43,6 @@ pub struct UART_t {
     udata2: *mut c_void,
     txCb: Option<TxCb>,
     mcrCb: Option<McrCb>,
-    i8259: OnceCell<I8259>,
 }
 
 #[derive(Clone)]
@@ -67,14 +67,12 @@ impl UART {
             udata2: null_mut(),
             txCb: None,
             mcrCb: None,
-            i8259: OnceCell::new(),
         })))
     }
 
     pub fn init(
         &mut self,
         cpu: *mut CPU_t,
-        i8259: I8259,
         base: u16,
         irq: u8,
         tx: Option<TxCb>,
@@ -85,7 +83,6 @@ impl UART {
         unsafe {
             let cloned = self.clone();
             let mut ref_mut = cloned.0.borrow_mut();
-            let _ = ref_mut.i8259.set(i8259);
             ref_mut.irq = irq;
             ref_mut.udata = udata;
             ref_mut.txCb = tx;
@@ -107,14 +104,14 @@ impl UART {
     }
 
     //5, 6, 7, or 8 bit words based on bits 1-0 in LCR
-    pub fn rxdata(&mut self, value: u8) {
+    pub fn rxdata(&mut self, mut i8259: I8259, value: u8) {
         let mut ref_mut = self.0.borrow_mut();
         ref_mut.rx = value;
         ref_mut.rxnew = 1;
         if ref_mut.ien & UART_IRQ_RX_ENABLE != 0 {
             ref_mut.pendirq |= UART_PENDING_RX;
             let irq = ref_mut.irq;
-            ref_mut.i8259.get_mut().unwrap().doirq(irq);
+            i8259.doirq(irq);
         }
     }
 
@@ -125,27 +122,28 @@ impl UART {
     fn writeport(&mut self) -> WriteB {
         let cloned = self.clone();
         let mut cloned2 = self.clone();
-        Rc::new(RefCell::new(move |addr, value| {
+        Rc::new(RefCell::new(move |machine: &mut Machine, addr, value| {
             let mut ref_mut = cloned.0.borrow_mut();
+            let mut i8259 = machine.i8259_clone();
             match addr & 0x07 {
                 0x00 => {
                     if ref_mut.dlab == 0 {
                         ref_mut.tx = value & UART_WORDMASK[(ref_mut.lcr & 0x03) as usize];
                         if ref_mut.mcr & 0x10 != 0 {
                             //loopback mode
-                            cloned2.rxdata(ref_mut.tx);
+                            cloned2.rxdata(i8259.clone(), ref_mut.tx);
                         } else {
                             if let Some(func) = ref_mut.txCb {
                                 func(ref_mut.udata, ref_mut.tx);
                                 if ref_mut.ien & UART_IRQ_TX_ENABLE != 0 {
                                     ref_mut.pendirq |= UART_PENDING_TX;
                                     let irq = ref_mut.irq;
-                                    ref_mut.i8259.get_mut().unwrap().doirq(irq);
+                                    i8259.doirq(irq);
                                 }
                                 if ref_mut.ien & UART_IRQ_LSR_ENABLE != 0 {
                                     ref_mut.pendirq |= UART_PENDING_LSR;
                                     let irq = ref_mut.irq;
-                                    ref_mut.i8259.get_mut().unwrap().doirq(irq);
+                                    i8259.doirq(irq);
                                 }
                             }
                         }
@@ -184,9 +182,10 @@ impl UART {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |addr| {
+        Rc::new(RefCell::new(move |machine: &mut Machine, addr| {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0; // xFF;
+            let mut i8259 = machine.i8259_clone();
 
             match addr & 0x07 {
                 0x00 => {
@@ -196,7 +195,7 @@ impl UART {
                         if ref_mut.ien & UART_IRQ_LSR_ENABLE != 0 {
                             ref_mut.pendirq |= UART_PENDING_LSR;
                             let irq = ref_mut.irq;
-                            ref_mut.i8259.get_mut().unwrap().doirq(irq);
+                            i8259.doirq(irq);
                         }
                         ref_mut.rx
                     } else {
@@ -226,7 +225,7 @@ impl UART {
                     }
                     if ref_mut.pendirq != 0 {
                         let irq = ref_mut.irq;
-                        ref_mut.i8259.get_mut().unwrap().doirq(irq);
+                        i8259.doirq(irq);
                     }
                 }
                 0x03 => {

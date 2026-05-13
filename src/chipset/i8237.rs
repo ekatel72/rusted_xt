@@ -8,6 +8,7 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
+use crate::machine::Machine;
 use crate::memory_map::MemoryMap;
 use crate::types::{ReadB, WriteB};
 
@@ -94,7 +95,7 @@ impl I8237 {
         }
     }
 
-    pub fn read(&mut self, ch: u8) -> u8 {
+    pub fn read(&mut self, machine: &mut Machine, ch: u8) -> u8 {
         let mut ref_mut = self.0.borrow_mut();
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());
@@ -103,7 +104,7 @@ impl I8237 {
         }
 
         let addr = ref_mut.chan[ch].page + ref_mut.chan[ch].addr;
-        let ret = ref_mut.memmap.get_mut().unwrap().read(addr);
+        let ret = ref_mut.memmap.get_mut().unwrap().read(machine, addr);
         ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
         ref_mut.chan[ch].count = ref_mut.chan[ch].count.wrapping_sub(1);
         if ref_mut.chan[ch].count == 0xFFFF {
@@ -117,7 +118,7 @@ impl I8237 {
         ret
     }
 
-    pub fn write(&mut self, ch: u8, value: u8) {
+    pub fn write(&mut self, machine: &mut Machine, ch: u8, value: u8) {
         let mut ref_mut = self.0.borrow_mut();
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());
@@ -126,7 +127,11 @@ impl I8237 {
         }
 
         let addr = ref_mut.chan[ch].page + ref_mut.chan[ch].addr;
-        ref_mut.memmap.get_mut().unwrap().write(addr, value);
+        ref_mut
+            .memmap
+            .get_mut()
+            .unwrap()
+            .write(machine, addr, value);
         ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
         ref_mut.chan[ch].count -= 1;
         if ref_mut.chan[ch].count == 0xFFFF {
@@ -151,7 +156,7 @@ impl I8237 {
 
     fn readpage(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |addr| {
+        Rc::new(RefCell::new(move |_: &mut Machine, addr| {
             let ch = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -165,7 +170,7 @@ impl I8237 {
 
     fn writepage(&mut self) -> WriteB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |addr, value| {
+        Rc::new(RefCell::new(move |_: &mut Machine, addr, value| {
             let ch: usize = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -181,7 +186,7 @@ impl I8237 {
 
     fn writeport(&mut self) -> WriteB {
         let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |addr, value| {
+        Rc::new(RefCell::new(move |_: &mut Machine, addr, value| {
             let addr = addr & 0x0F;
             match addr {
                 0..=7 => {
@@ -257,7 +262,7 @@ impl I8237 {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |addr| {
+        Rc::new(RefCell::new(move |_: &mut Machine, addr| {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0xFF;
 

@@ -24,7 +24,6 @@ use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
-use crate::speed_control::SpeedControl;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
@@ -33,24 +32,23 @@ fn main() -> Result<()> {
     unsafe {
         let mut machine = Machine::new();
         let running = machine.running_clone();
-        let machine = &mut machine;
-        let mut spd_ctrl = SpeedControl::new();
         let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
 
         println!("{} (c)2020 Mike Chambers\n", &title);
         println!("[A portable, open source 80186 PC emulator]\n\n");
 
         let args = crate::args::Args::parse();
-        apply_args(&args, machine, spd_ctrl.clone())?;
+        apply_args(&args, &mut machine)?;
 
-        let mut console = SdlConsole::build(title, machine);
+        let mut console = SdlConsole::build(title, &mut machine);
         machine.init(console.clone());
 
         let mut timing = machine.timing_clone();
+        let mut spd_ctrl = machine.spd_ctrl_clone();
         timing.addTimer(spd_ctrl.optimer(), 10.0, true);
         let cpuLimitTimer = timing.addTimer(spd_ctrl.cputimer(), 10000.0, false);
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
-        let limitCPU: bool = spd_ctrl.set_speed(machine);
+        let limitCPU: bool = spd_ctrl.set_speed(&mut machine);
         let mut curloop: u32 = 0;
 
         while *running.lock().unwrap() {
@@ -59,12 +57,13 @@ fn main() -> Result<()> {
             }
             let goCPU = spd_ctrl.goCPU();
             if goCPU {
-                cpu_interruptCheck(machine.cpu_ptr(), machine.i8259_clone());
-                cpu_exec(machine.cpu_ptr(), spd_ctrl.instructionsperloop());
+                let i8259 = machine.i8259_clone();
+                cpu_interruptCheck(&mut machine, i8259);
+                cpu_exec(&mut machine);
                 spd_ctrl.add_ops();
                 spd_ctrl.set_goCPU(false);
             }
-            timing.tick(machine);
+            timing.tick(&mut machine);
             machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {

@@ -2,6 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::machine::Machine;
 use crate::types::{ReadB, ReadW, WriteB, WriteW};
 use std::cmp::min;
 use std::collections::VecDeque;
@@ -44,37 +45,37 @@ impl Ports {
         }
     }
 
-    pub fn write8(&mut self, portnum: u16, value: u8) {
+    pub fn write8(&mut self, machine: &mut Machine, portnum: u16, value: u8) {
         let portnum = (portnum & 0x0FFF) as usize;
         if let Some(cb) = self.cbWriteB[portnum].as_mut() {
-            cb.borrow_mut()(portnum as u32, value);
+            cb.borrow_mut()(machine, portnum as u32, value);
         }
     }
 
-    pub fn write16(&mut self, portnum: u16, value: u16) {
+    pub fn write16(&mut self, machine: &mut Machine, portnum: u16, value: u16) {
         let portnum = portnum & 0x0FFF;
         if let Some(cb) = self.cbWriteW[portnum as usize].as_mut() {
-            cb.borrow_mut()(portnum as u32, value);
+            cb.borrow_mut()(machine, portnum as u32, value);
             return;
         }
-        self.write8(portnum, value as u8);
-        self.write8(portnum + 1, (value >> 8) as u8);
+        self.write8(machine, portnum, value as u8);
+        self.write8(machine, portnum + 1, (value >> 8) as u8);
     }
 
-    pub fn read8(&mut self, portnum: u16) -> u8 {
+    pub fn read8(&mut self, machine: &mut Machine, portnum: u16) -> u8 {
         let portnum = (portnum & 0x0FFF) as usize;
         if let Some(cb) = self.cbReadB[portnum].as_mut() {
-            return cb.borrow_mut()(portnum as u32);
+            return cb.borrow_mut()(machine, portnum as u32);
         }
         0xFF
     }
 
-    pub fn read16(&mut self, portnum: u16) -> u16 {
+    pub fn read16(&mut self, machine: &mut Machine, portnum: u16) -> u16 {
         let portnum = portnum & 0x0FFF;
         if let Some(cb) = self.cbReadW[portnum as usize].as_mut() {
-            return cb.borrow_mut()(portnum as u32);
+            return cb.borrow_mut()(machine, portnum as u32);
         }
-        let lo = self.read8(portnum) as u16;
-        lo | ((self.read8(portnum + 1) as u16) << 8)
+        let lo = self.read8(machine, portnum) as u16;
+        lo | ((self.read8(machine, portnum + 1) as u16) << 8)
     }
 }

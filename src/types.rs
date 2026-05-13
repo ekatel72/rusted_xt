@@ -4,6 +4,8 @@
 
 use std::{cell::RefCell, rc::Rc};
 
+use crate::machine::Machine;
+
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
 pub const SAMPLE_RATE: f64 = 48000.0;
@@ -15,13 +17,11 @@ pub struct KEYSTATE_t {
 
 impl KEYSTATE_t {
     pub fn new() -> KEYSTATE_t {
-        KEYSTATE_t {
-            scancode: 0,
-        }
+        KEYSTATE_t { scancode: 0 }
     }
 }
 
-pub type ReadB = Rc<RefCell<dyn FnMut(u32) -> u8>>;
-pub type ReadW = Rc<RefCell<dyn FnMut(u32) -> u16>>;
-pub type WriteB = Rc<RefCell<dyn FnMut(u32, u8)>>;
-pub type WriteW = Rc<RefCell<dyn FnMut(u32, u16)>>;
+pub type ReadB = Rc<RefCell<dyn FnMut(&mut Machine, u32) -> u8>>;
+pub type ReadW = Rc<RefCell<dyn FnMut(&mut Machine, u32) -> u16>>;
+pub type WriteB = Rc<RefCell<dyn FnMut(&mut Machine, u32, u8)>>;
+pub type WriteW = Rc<RefCell<dyn FnMut(&mut Machine, u32, u16)>>;

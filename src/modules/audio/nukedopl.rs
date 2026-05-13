@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
+use crate::machine::Machine;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
 const NUM_SLOTS: usize = 36;
@@ -969,7 +970,7 @@ impl OPL3 {
     }
 
     fn read(chip: *mut OPL3) -> ReadB {
-        Rc::new(RefCell::new(move |portnum| unsafe {
+        Rc::new(RefCell::new(move |_: &mut Machine, portnum| unsafe {
             if (portnum & 1) != 0 {
                 return 0xFF;
             }
@@ -1307,17 +1308,19 @@ impl OPL3 {
     // }
 
     fn write(chip: *mut OPL3) -> WriteB {
-        Rc::new(RefCell::new(move |portnum, value| unsafe {
-            match portnum {
-                0x388 => (*chip).port = value as u16,
-                0x389 => {
-                    if (*chip).port == 0x04 {
-                        (*chip).data4 = value;
+        Rc::new(RefCell::new(
+            move |_: &mut Machine, portnum, value| unsafe {
+                match portnum {
+                    0x388 => (*chip).port = value as u16,
+                    0x389 => {
+                        if (*chip).port == 0x04 {
+                            (*chip).data4 = value;
+                        }
+                        Self::WriteRegBuffered(chip, value);
                     }
-                    Self::WriteRegBuffered(chip, value);
+                    _ => {}
                 }
-                _ => {}
-            }
-        }))
+            },
+        ))
     }
 }

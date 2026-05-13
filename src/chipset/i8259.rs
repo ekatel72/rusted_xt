@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::{
     cpu::types::CPU_t,
+    machine::Machine,
     types::{ReadB, WriteB},
 };
 
@@ -79,7 +80,7 @@ impl I8259 {
 
     fn write(&mut self) -> WriteB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |portnum, value| {
+        Rc::new(RefCell::new(move |_: &mut Machine, portnum, value| {
             let mut ref_mut = cloned.0.borrow_mut();
             if (portnum & 1) == 0 {
                 if (value & 0x10) != 0 {
@@ -149,7 +150,7 @@ impl I8259 {
 
     fn read(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |portnum| {
+        Rc::new(RefCell::new(move |_: &mut Machine, portnum| {
             let ref_mut = cloned.0.borrow_mut();
             if (portnum & 1) == 0 {
                 if ref_mut.readmode == 0 {

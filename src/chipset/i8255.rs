@@ -1,17 +1,16 @@
 #![allow(non_snake_case)]
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
 use crate::machine::Machine;
 use crate::modules::audio::pcspeaker::{
-    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, PCSPEAKER,
+    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
 };
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
-use crate::types::{KEYSTATE_t, ReadB, WriteB};
+use crate::types::{ReadB, WriteB};
 
 const NUM_PORTS: usize = 6;
 
@@ -22,8 +21,6 @@ pub struct I8255_t {
     portA: u8,
     portB: u8,
     portC: u8,
-    keystate: *mut KEYSTATE_t,
-    pcspeaker: OnceCell<PCSPEAKER>,
 }
 
 #[derive(Clone)]
@@ -36,23 +33,13 @@ impl I8255 {
             portA: 0,
             portB: 0,
             portC: 0,
-            keystate: null_mut(),
-            pcspeaker: OnceCell::new(),
         })))
     }
 
-    pub fn init(
-        &mut self,
-        cpu: *mut CPU_t,
-        mut timing: Timing,
-        keystate: *mut KEYSTATE_t,
-        pcspeaker: PCSPEAKER,
-    ) {
+    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
         unsafe {
             let cloned = self.0.clone();
             let mut ref_mut = cloned.borrow_mut();
-            ref_mut.keystate = keystate;
-            let _ = ref_mut.pcspeaker.set(pcspeaker);
             ref_mut.sw2 = 0x46;
 
             let mut read_bs = VecDeque::new();
@@ -72,10 +59,10 @@ impl I8255 {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.0.clone();
-        Rc::new(RefCell::new(move |portnum| unsafe {
+        Rc::new(RefCell::new(move |machine: &mut Machine, portnum| {
             let ref_mut = cloned.borrow_mut();
             match portnum & 7 {
-                0 => return (*ref_mut.keystate).scancode,
+                0 => return machine.scancode(),
                 1 => return ref_mut.portB,
                 2 => {
                     if (ref_mut.portB & 8) != 0 {
@@ -91,28 +78,30 @@ impl I8255 {
 
     fn writeport(&mut self) -> WriteB {
         let cloned = self.0.clone();
-        Rc::new(RefCell::new(move |portnum, value| unsafe {
-            let mut ref_mut = cloned.borrow_mut();
-            match portnum & 7 {
-                0 => {
-                    (*ref_mut.keystate).scancode = 0xAA;
-                }
-                1 => {
-                    let spk = ref_mut.pcspeaker.get_mut().unwrap();
-                    if value & 0x01 != 0 {
-                        spk.selectGate(PC_SPEAKER_USE_TIMER2);
-                    } else {
-                        spk.selectGate(PC_SPEAKER_USE_DIRECT);
+        Rc::new(RefCell::new(
+            move |machine: &mut Machine, portnum, value| {
+                let mut ref_mut = cloned.borrow_mut();
+                match portnum & 7 {
+                    0 => {
+                        machine.set_scancode(0xAA);
                     }
-                    spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
-                    if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
-                        (*ref_mut.keystate).scancode = 0xAA;
+                    1 => {
+                        let mut spk = machine.pcspeaker_clone();
+                        if value & 0x01 != 0 {
+                            spk.selectGate(PC_SPEAKER_USE_TIMER2);
+                        } else {
+                            spk.selectGate(PC_SPEAKER_USE_DIRECT);
+                        }
+                        spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
+                        if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
+                            machine.set_scancode(0xAA);
+                        }
+                        ref_mut.portB = (value & 0xEF) | (ref_mut.portB & 0x10);
                     }
-                    ref_mut.portB = (value & 0xEF) | (ref_mut.portB & 0x10);
+                    _ => {}
                 }
-                _ => {}
-            }
-        }))
+            },
+        ))
     }
 
     fn refreshToggle(&mut self) -> TimerCallBack {

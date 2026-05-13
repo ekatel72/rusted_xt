@@ -2,7 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::SpeedControl;
 use crate::cpu::types::CPU_t;
 use crate::machine::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
@@ -113,14 +112,12 @@ fn init_uart(
 ) {
     let cpu: *mut CPU_t = machine.cpu_ptr();
     let mut uart = machine.uart_clone(idx);
-    let i8259 = machine.i8259_clone();
     let mut mouse = machine.mouse_clone();
     let mut timing = machine.timing_clone();
     match type_ {
         UartType::Mouse => {
             uart.init(
                 cpu,
-                i8259.clone(),
                 base,
                 irq,
                 None,
@@ -128,22 +125,17 @@ fn init_uart(
                 Some(mouse.togglereset()),
                 null_mut(),
             );
-            mouse.init(uart.clone());
+            mouse.init(idx);
             timing.addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
         }
         UartType::None => {
-            uart.init(cpu, i8259, base, irq, None, null_mut(), None, null_mut());
+            uart.init(cpu, base, irq, None, null_mut(), None, null_mut());
         }
     }
 }
 
-pub unsafe fn apply_args(
-    args: &Args,
-    machine: &mut Machine,
-    mut spd_ctrl: SpeedControl,
-) -> Result<()> {
+pub unsafe fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
     unsafe {
-        machine.set_speed(args.speed);
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let fname = dsk_path.to_str().unwrap();
@@ -186,7 +178,7 @@ pub unsafe fn apply_args(
                 vga_lockFPS = v;
             }
         }
-        spd_ctrl.set_showMIPS(args.mips);
+        machine.set_showMIPS(args.mips);
         machine.set_baudrate(args.baud);
 
         if let Some(uart0) = &args.uart0 {

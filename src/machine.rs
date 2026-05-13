@@ -5,6 +5,7 @@
 use crate::chipset::{i8237::I8237, i8253::I8253, i8255::I8255, i8259::I8259, uart::UART};
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
+use crate::memory_map::MemoryMap;
 use crate::modules::audio::pcspeaker::PCSPEAKER;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::disk::biosdisk::{BiosDisk, BootDrive};
@@ -12,6 +13,7 @@ use crate::modules::input::mouse::MOUSE;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::OPL3, video::vga::vga_init};
 use crate::rtc::rtc_init;
+use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
 use crate::types::KEYSTATE_t;
 use anyhow::Result;
@@ -74,6 +76,7 @@ struct MACHINE_t {
     pub bios_disk: BiosDisk,
     pub mouse: MOUSE,
     pub timing: Timing,
+    pub spd_ctrl: SpeedControl,
 }
 
 pub struct Machine(&'static mut MACHINE_t);
@@ -102,6 +105,7 @@ impl Machine {
             bios_disk: BiosDisk::new(),
             mouse: MOUSE::new(),
             timing: Timing::new(),
+            spd_ctrl: SpeedControl::new(),
         })))
     }
 
@@ -173,7 +177,12 @@ impl Machine {
     }
 
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {
-        self.0.bios_disk.insert(drivenum, filename)
+        let mut bios_disk = self.0.bios_disk.clone();
+        bios_disk.insert(self, drivenum, filename)
+    }
+
+    pub fn instructionsperloop(&mut self) -> u32 {
+        self.0.spd_ctrl.instructionsperloop()
     }
 
     pub fn speed(&mut self) -> f64 {
@@ -196,12 +205,20 @@ impl Machine {
         self.0.mixOPL
     }
 
+    pub fn scancode(&self) -> u8 {
+        self.0.KeyState.scancode
+    }
+
     pub fn timing_clone(&mut self) -> Timing {
         self.0.timing.clone()
     }
 
     pub fn i8259_clone(&mut self) -> I8259 {
         self.0.i8259.clone()
+    }
+
+    pub fn i8237_clone(&mut self) -> I8237 {
+        self.0.i8237.clone()
     }
 
     pub fn mouse_clone(&mut self) -> MOUSE {
@@ -214,6 +231,18 @@ impl Machine {
 
     pub fn running_clone(&mut self) -> Arc<Mutex<bool>> {
         self.0.running.clone()
+    }
+
+    pub fn pcspeaker_clone(&mut self) -> PCSPEAKER {
+        self.0.pcspeaker.clone()
+    }
+
+    pub fn spd_ctrl_clone(&mut self) -> SpeedControl {
+        self.0.spd_ctrl.clone()
+    }
+
+    pub fn memmap_clone(&mut self) -> MemoryMap {
+        self.0.CPU.memmap.clone()
     }
 
     pub fn cpu_ptr(&mut self) -> *mut CPU_t {
@@ -236,12 +265,12 @@ impl Machine {
         self.0.bios_disk.set_boot(drive);
     }
 
-    pub fn set_speed(&mut self, value: f64) {
-        self.0.speed = value;
-    }
-
     pub fn set_scancode(&mut self, code: u8) {
         self.0.KeyState.scancode = code;
+    }
+
+    pub fn set_showMIPS(&mut self, b: bool) {
+        self.0.spd_ctrl.set_showMIPS(b);
     }
 
     fn init_generic_xt(&mut self, console: SdlConsole) {
@@ -251,7 +280,6 @@ impl Machine {
         let mut i8237 = self.0.i8237.clone();
         let mut pcspeaker = self.0.pcspeaker.clone();
         let cpu: *mut CPU_t = &mut self.0.CPU;
-        let KeyState = (&mut self.0.KeyState) as *mut KEYSTATE_t;
         let sdl_audio = (&mut self.0.sdl_audio) as *mut SdlAudio;
         let blaster = (&mut self.0.blaster) as *mut BLASTER_t;
         let OPL3 = (&mut self.0.OPL3) as *mut OPL3;
@@ -261,9 +289,9 @@ impl Machine {
         let mut timing = self.0.timing.clone();
         cpu_reset(cpu);
         i8259.init(cpu);
-        i8253.init(cpu, timing.clone(), i8259.clone(), pcspeaker.clone());
+        i8253.init(cpu, timing.clone());
         i8237.init(cpu);
-        i8255.init(cpu, timing.clone(), KeyState, pcspeaker.clone());
+        i8255.init(cpu, timing.clone());
         pcspeaker.init(timing.clone());
         SdlAudio::init(sdl_audio, self);
 
@@ -271,16 +299,7 @@ impl Machine {
         if (self.0.hwflags & MACHINE_HW_BLASTER) != 0
             && (self.0.hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            BLASTER_t::init(
-                cpu,
-                blaster,
-                i8237,
-                i8259.clone(),
-                timing.clone(),
-                0x220,
-                1,
-                5,
-            );
+            BLASTER_t::init(cpu, blaster, timing.clone(), 0x220, 1, 5);
             OPL3::init(OPL3, cpu);
             self.0.mixBlaster = 1;
             self.0.mixOPL = 1;
@@ -295,21 +314,11 @@ impl Machine {
 
         let mut mouse = self.0.mouse.clone();
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            uart0.init(
-                cpu,
-                i8259.clone(),
-                0x3F8,
-                4,
-                None,
-                null_mut(),
-                None,
-                null_mut(),
-            );
+            uart0.init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
             uart0.init(
                 cpu,
-                i8259.clone(),
                 0x3F8,
                 4,
                 None,
@@ -317,26 +326,16 @@ impl Machine {
                 Some(mouse.togglereset()),
                 null_mut(),
             );
-            mouse.init(uart0);
+            mouse.init(0);
             timing.addTimer(mouse.rxpoll(), (self.0.baudrate / 9) as f64, true);
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            uart1.init(
-                cpu,
-                i8259.clone(),
-                0x2F8,
-                3,
-                None,
-                null_mut(),
-                None,
-                null_mut(),
-            );
+            uart1.init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
             uart1.init(
                 cpu,
-                i8259.clone(),
                 0x2F8,
                 3,
                 None,
@@ -344,13 +343,13 @@ impl Machine {
                 Some(mouse.togglereset()),
                 null_mut(),
             );
-            mouse.init(uart1);
+            mouse.init(1);
             timing.addTimer(mouse.rxpoll(), (self.0.baudrate / 9) as f64, true);
         }
 
-        self.0.bios_disk.init(cpu);
+        let mut bios_disk = self.0.bios_disk.clone();
+        bios_disk.init(self);
 
         vga_init(self, console);
     }
-
 }

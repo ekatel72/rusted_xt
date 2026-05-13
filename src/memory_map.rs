@@ -2,6 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::machine::Machine;
 use crate::types::{ReadB, WriteB};
 use core::ptr::null_mut;
 use std::cell::OnceCell;
@@ -32,19 +33,19 @@ impl MemoryMap {
         })))
     }
 
-    pub fn write(&mut self, addr32: u32, value: u8) {
+    pub fn write(&mut self, machine: &mut Machine, addr32: u32, value: u8) {
         unsafe {
             let addr32 = (addr32 & MEMORY_MASK) as usize;
             let mut ref_mut = self.0.lock().unwrap();
             if ref_mut.write[addr32] != null_mut() {
                 *(ref_mut.write[addr32]) = value;
             } else if let Some(cb) = ref_mut.write_callback.get_mut() {
-                cb.borrow_mut()(addr32 as u32, value);
+                cb.borrow_mut()(machine, addr32 as u32, value);
             }
         }
     }
 
-    pub fn read(&mut self, addr32: u32) -> u8 {
+    pub fn read(&mut self, machine: &mut Machine, addr32: u32) -> u8 {
         unsafe {
             let addr32 = addr32 & MEMORY_MASK;
             let mut ref_mut = self.0.lock().unwrap();
@@ -53,7 +54,7 @@ impl MemoryMap {
                 return v;
             }
             if let Some(cb) = ref_mut.read_callback.get_mut() {
-                return cb.borrow_mut()(addr32);
+                return cb.borrow_mut()(machine, addr32);
             }
             0xFF
         }

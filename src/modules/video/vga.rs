@@ -4,14 +4,13 @@
 
 use crate::cpu::types::CPU_t;
 use crate::machine::Machine;
-use crate::memory_map::MemoryMap;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::timing::{TimerCallBack, TimerRequest, Timing};
+use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::{ReadB, WriteB};
 use core::cmp::{max, min};
 use core::mem::size_of;
 use core::ptr::null_mut;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fs;
 use std::rc::Rc;
@@ -112,8 +111,6 @@ static mut vga_hblankTimer: u32 = 0;
 static mut vga_hblankEndTimer: u32 = 0;
 static mut vga_drawTimer: u32 = 0;
 static mut vga_curScanline: u16 = 0;
-static mut vga_timing: OnceCell<Timing> = OnceCell::new();
-static mut vga_memmap: OnceCell<MemoryMap> = OnceCell::new();
 
 fn vga_color(c: u32) -> u32 {
     unsafe {
@@ -161,7 +158,7 @@ fn vga_calcmemorymap() {
     }
 }
 
-fn vga_calcscreensize() {
+fn vga_calcscreensize(machine: &mut Machine) {
     unsafe {
         vga_w = (1 + vga_crtcd[0x01] as u32 - (((vga_crtcd[0x05] & 0x60) as u32) >> 5)) * vga_dots;
         vga_h = (1 + vga_crtcd[0x12] as u32)
@@ -175,7 +172,7 @@ fn vga_calcscreensize() {
         if ((vga_shiftmode & 0x20) == 0) && (vga_seqd[0x01] & 0x08) != 0 {
             vga_w <<= 1;
         }
-        vga_updateScanlineTiming();
+        vga_updateScanlineTiming(machine);
     }
 }
 
@@ -201,7 +198,7 @@ fn vga_writecrtci(value: u8) {
     }
 }
 
-fn vga_writecrtcd(value: u8) {
+fn vga_writecrtcd(machine: &mut Machine, value: u8) {
     unsafe {
         if vga_crtci > 0x18 {
             return;
@@ -210,7 +207,7 @@ fn vga_writecrtcd(value: u8) {
 
         match vga_crtci {
             0x01 | 0x12 | 0x07 => {
-                vga_calcscreensize();
+                vga_calcscreensize(machine);
             }
             //0x09 => {
             //    vga_scandbl = value & 0x1F; //(value & 0x80) ? 1 : 0;
@@ -235,11 +232,8 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
 pub fn vga_init(machine: &mut Machine, mut console: SdlConsole) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
-        let memmap = (*cpu).memmap.clone();
-        let _ = vga_memmap.set(memmap);
         let mut timing = machine.timing_clone();
         let running = machine.running_clone();
-        let _ = vga_timing.set(timing.clone());
         for y in 0..400 {
             for x in 0..640 {
                 vga_framebuffer[y][x] = vga_color(0);
@@ -293,7 +287,7 @@ pub fn vga_init(machine: &mut Machine, mut console: SdlConsole) {
     }
 }
 
-pub fn vga_updateScanlineTiming() {
+pub fn vga_updateScanlineTiming(machine: &mut Machine) {
     unsafe {
         let pixelclock: f64;
         static mut lastw: u32 = 0;
@@ -322,8 +316,8 @@ pub fn vga_updateScanlineTiming() {
         vga_targetFPS =
             pixelclock / ((vga_htotal as f64 + 5.0) * vga_dots as f64 * vga_vblankend as f64);
 
-        let vga_timing_mut = vga_timing.get_mut().unwrap();
-        let pixelclock_ratio = vga_timing_mut.getFreq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
+        let mut timing = machine.timing_clone();
+        let pixelclock_ratio = timing.getFreq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
         vga_dispinterval = ((vga_htotal as f64 + 5.0) * vga_dots as f64 * pixelclock_ratio) as u64;
         vga_hblankinterval = (vga_hblanklen as f64 * pixelclock_ratio) as u64;
         vga_vblankinterval =
@@ -336,12 +330,12 @@ pub fn vga_updateScanlineTiming() {
             lastFPS = vga_targetFPS;
         }
 
-        vga_timing_mut.updateInterval(vga_hblankTimer, vga_dispinterval);
-        vga_timing_mut.updateInterval(vga_hblankEndTimer, vga_hblankinterval);
-        vga_timing_mut.timerEnable(vga_hblankTimer);
-        vga_timing_mut.timerDisable(vga_hblankEndTimer);
+        timing.updateInterval(vga_hblankTimer, vga_dispinterval);
+        timing.updateInterval(vga_hblankEndTimer, vga_hblankinterval);
+        timing.timerEnable(vga_hblankTimer);
+        timing.timerDisable(vga_hblankEndTimer);
         if vga_lockFPS == 0.0 {
-            vga_timing_mut.updateIntervalFreq(vga_drawTimer, vga_targetFPS);
+            timing.updateIntervalFreq(vga_drawTimer, vga_targetFPS);
         }
     }
 }
@@ -578,118 +572,120 @@ pub fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
 }
 
 pub fn vga_writeport() -> WriteB {
-    Rc::new(RefCell::new(move |port, value| unsafe {
-        match port {
-            0x3B4 => {
-                if (vga_misc & 1) == 0 {
-                    vga_writecrtci(value);
+    Rc::new(RefCell::new(
+        move |machine: &mut Machine, port, value| unsafe {
+            match port {
+                0x3B4 => {
+                    if (vga_misc & 1) == 0 {
+                        vga_writecrtci(value);
+                    }
                 }
-            }
-            0x3B5 => {
-                if (vga_misc & 1) == 0 {
-                    vga_writecrtcd(value);
+                0x3B5 => {
+                    if (vga_misc & 1) == 0 {
+                        vga_writecrtcd(machine, value);
+                    }
                 }
-            }
-            0x3C0 | 0x3C1 => {
-                if vga_attrflipflop == 0 {
-                    vga_attri = value & 0x1F;
-                    vga_attrpal = value & 0x20;
-                } else if vga_attri < 0x15 {
-                    vga_attrd[vga_attri as usize] = value;
+                0x3C0 | 0x3C1 => {
+                    if vga_attrflipflop == 0 {
+                        vga_attri = value & 0x1F;
+                        vga_attrpal = value & 0x20;
+                    } else if vga_attri < 0x15 {
+                        vga_attrd[vga_attri as usize] = value;
+                    }
+                    vga_attrflipflop ^= 1;
                 }
-                vga_attrflipflop ^= 1;
-            }
-            0x3C7 => {
-                vga_DAC.state = VGA_DAC_MODE_READ as u8;
-                vga_DAC.index = value;
-                vga_DAC.step = 0;
-            }
-            0x3C8 => {
-                vga_DAC.state = VGA_DAC_MODE_WRITE as u8;
-                vga_DAC.index = value;
-                vga_DAC.step = 0;
-            }
-            0x3C9 => {
-                let a = vga_DAC.index as usize;
-                let b = vga_DAC.step as usize;
-                if a < vga_DAC.pal.len() && b < vga_DAC.pal[0].len() {
-                    vga_DAC.pal[a][b] = value & 0x3F;
-                }
-                vga_DAC.step += 1;
-                if vga_DAC.step == 3 {
-                    let idx = vga_DAC.index as usize;
-                    vga_palette[idx][0] = vga_DAC.pal[idx][0] << 2;
-                    vga_palette[idx][1] = vga_DAC.pal[idx][1] << 2;
-                    vga_palette[idx][2] = vga_DAC.pal[idx][2] << 2;
+                0x3C7 => {
+                    vga_DAC.state = VGA_DAC_MODE_READ as u8;
+                    vga_DAC.index = value;
                     vga_DAC.step = 0;
-                    vga_DAC.index = vga_DAC.index.wrapping_add(1);
                 }
-            }
-            0x3C2 => {
-                vga_misc = value;
-            }
-            0x3C4 => {
-                vga_seqi = value & 0x1F;
-            }
-            0x3C5 => {
-                if vga_seqi < 0x05 {
-                    vga_seqd[vga_seqi as usize] = value;
-                    match vga_seqi {
-                        0x01 => {
-                            vga_dots = if (value & 0x01) != 0 { 8 } else { 9 };
-                            vga_dbl = if (value & 0x08) != 0 { 1 } else { 0 };
-                            vga_calcscreensize();
-                        }
-                        0x02 => {
-                            vga_enableplane = value & 0x0F;
-                        }
-                        _ => {}
+                0x3C8 => {
+                    vga_DAC.state = VGA_DAC_MODE_WRITE as u8;
+                    vga_DAC.index = value;
+                    vga_DAC.step = 0;
+                }
+                0x3C9 => {
+                    let a = vga_DAC.index as usize;
+                    let b = vga_DAC.step as usize;
+                    if a < vga_DAC.pal.len() && b < vga_DAC.pal[0].len() {
+                        vga_DAC.pal[a][b] = value & 0x3F;
+                    }
+                    vga_DAC.step += 1;
+                    if vga_DAC.step == 3 {
+                        let idx = vga_DAC.index as usize;
+                        vga_palette[idx][0] = vga_DAC.pal[idx][0] << 2;
+                        vga_palette[idx][1] = vga_DAC.pal[idx][1] << 2;
+                        vga_palette[idx][2] = vga_DAC.pal[idx][2] << 2;
+                        vga_DAC.step = 0;
+                        vga_DAC.index = vga_DAC.index.wrapping_add(1);
                     }
                 }
-            }
-            0x3CE => {
-                vga_gfxi = value & 0x1F;
-            }
-            0x3CF => {
-                if vga_gfxi < 0x09 {
-                    vga_gfxd[vga_gfxi as usize] = value;
-                    match vga_gfxi {
-                        0x03 => {
-                            vga_rotate = value & 7;
-                            vga_logicop = (value >> 3) & 3;
+                0x3C2 => {
+                    vga_misc = value;
+                }
+                0x3C4 => {
+                    vga_seqi = value & 0x1F;
+                }
+                0x3C5 => {
+                    if vga_seqi < 0x05 {
+                        vga_seqd[vga_seqi as usize] = value;
+                        match vga_seqi {
+                            0x01 => {
+                                vga_dots = if (value & 0x01) != 0 { 8 } else { 9 };
+                                vga_dbl = if (value & 0x08) != 0 { 1 } else { 0 };
+                                vga_calcscreensize(machine);
+                            }
+                            0x02 => {
+                                vga_enableplane = value & 0x0F;
+                            }
+                            _ => {}
                         }
-                        0x04 => {
-                            vga_readmap = value & 3;
-                        }
-                        0x05 => {
-                            vga_wmode = value & 3;
-                            vga_rmode = (value >> 3) & 1;
-                            vga_shiftmode = (value >> 5) & 3;
-                        }
-                        0x06 => {
-                            vga_calcmemorymap();
-                        }
-                        _ => {}
                     }
                 }
-            }
-            0x3D4 => {
-                if (vga_misc & 1) == 1 {
-                    vga_writecrtci(value);
+                0x3CE => {
+                    vga_gfxi = value & 0x1F;
                 }
-            }
-            0x3D5 => {
-                if (vga_misc & 1) == 1 {
-                    vga_writecrtcd(value);
+                0x3CF => {
+                    if vga_gfxi < 0x09 {
+                        vga_gfxd[vga_gfxi as usize] = value;
+                        match vga_gfxi {
+                            0x03 => {
+                                vga_rotate = value & 7;
+                                vga_logicop = (value >> 3) & 3;
+                            }
+                            0x04 => {
+                                vga_readmap = value & 3;
+                            }
+                            0x05 => {
+                                vga_wmode = value & 3;
+                                vga_rmode = (value >> 3) & 1;
+                                vga_shiftmode = (value >> 5) & 3;
+                            }
+                            0x06 => {
+                                vga_calcmemorymap();
+                            }
+                            _ => {}
+                        }
+                    }
                 }
+                0x3D4 => {
+                    if (vga_misc & 1) == 1 {
+                        vga_writecrtci(value);
+                    }
+                }
+                0x3D5 => {
+                    if (vga_misc & 1) == 1 {
+                        vga_writecrtcd(machine, value);
+                    }
+                }
+                _ => {}
             }
-            _ => {}
-        }
-    }))
+        },
+    ))
 }
 
 pub fn vga_readport() -> ReadB {
-    Rc::new(RefCell::new(move |port| unsafe {
+    Rc::new(RefCell::new(move |_: &mut Machine, port| unsafe {
         let ret = match port {
             0x3B4 => {
                 if (vga_misc & 1) == 0 {
@@ -845,7 +841,7 @@ fn renderer(running: Arc<Mutex<bool>>, mut console: SdlConsole) -> impl FnMut() 
 }
 
 pub fn vga_writememory() -> WriteB {
-    Rc::new(RefCell::new(|addr, value| unsafe {
+    Rc::new(RefCell::new(|_: &mut Machine, addr, value| unsafe {
         if (vga_misc & 0x02) == 0 {
             return; //RAM writes are disabled
         }
@@ -931,7 +927,7 @@ pub fn vga_writememory() -> WriteB {
 }
 
 pub fn vga_readmemory() -> ReadB {
-    Rc::new(RefCell::new(|addr| unsafe {
+    Rc::new(RefCell::new(|_: &mut Machine, addr| unsafe {
         let mut addr = addr as usize - 0xA0000;
         addr = (addr - vga_membase as usize) & vga_memmask as usize;
 
