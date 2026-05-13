@@ -3,7 +3,8 @@
 
 use crate::machine::Machine;
 use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3};
-use crate::timing::{TimerCallBack, TimerRequest, Timing};
+use crate::sdl_timing::SdlTiming;
+use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::SAMPLE_RATE;
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
@@ -55,7 +56,7 @@ pub struct SdlAudio {
     pub bufferpos: i16,
     pub updateTiming: u8,
     pub buffer: [u8; SAMPLE_BUFFER as usize],
-    pub timing: OnceCell<Timing>,
+    pub timing: OnceCell<SdlTiming>,
 }
 
 impl SdlAudio {
@@ -72,14 +73,12 @@ impl SdlAudio {
         }
     }
 
-    pub fn init(inst: *mut SdlAudio, machine: &mut Machine) {
+    pub fn init(inst: *mut SdlAudio, mut timing: SdlTiming) {
         unsafe {
             if SDL_Init(SDL_INIT_AUDIO) != 0 {
                 panic!("SDL_Init() failed");
             }
-            let mut timing = machine.timing_clone();
             let _ = (*inst).timing.set(timing.clone());
-            // (*inst).mutex = SDL_CreateMutex();
             (*inst).canFill = SDL_CreateCond();
             (*inst).canBuffer = SDL_CreateCond();
 

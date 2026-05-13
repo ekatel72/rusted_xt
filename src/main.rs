@@ -10,6 +10,7 @@ mod machine;
 mod memory_map;
 mod modules;
 mod rtc;
+mod sdl_timing;
 mod speed_control;
 mod timing;
 mod types;
@@ -25,6 +26,7 @@ use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
+use crate::sdl_timing::SdlTiming;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
@@ -41,10 +43,11 @@ fn main() -> Result<()> {
         let args = crate::args::Args::parse();
         apply_args(&args, &mut machine)?;
 
-        let mut console = SdlConsole::build(title, &mut machine);
+        let mut sdl_timing = SdlTiming::new();
+        let mut console = SdlConsole::build(title, &mut machine, sdl_timing.clone());
         let mut sdl_audio = SdlAudio::new();
         machine.init(console.clone());
-        SdlAudio::init(&mut sdl_audio, &mut machine);
+        SdlAudio::init(&mut sdl_audio, sdl_timing.clone());
 
         let mut timing = machine.timing_clone();
         let mut spd_ctrl = machine.spd_ctrl_clone();
@@ -67,6 +70,7 @@ fn main() -> Result<()> {
                 spd_ctrl.set_goCPU(false);
             }
             timing.tick(&mut machine);
+            sdl_timing.tick(&mut machine);
             machine.update_sample_timing(&mut sdl_audio);
             curloop += 1;
             if curloop == 100 {

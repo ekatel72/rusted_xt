@@ -11,7 +11,8 @@ use crate::modules::input::sdlkeys::{
     SDLK_F11, SDLK_F12, SDLK_LALT, SDLK_LCTRL, sdlconsole_translateMatrix,
 };
 use crate::modules::video::sdlevent::*;
-use crate::timing::{TimerCallBack, TimerRequest, Timing};
+use crate::sdl_timing::SdlTiming;
+use crate::timing::{TimerCallBack, TimerRequest};
 
 use core::cmp::{max, min};
 use core::ffi::c_void;
@@ -134,14 +135,14 @@ struct _SdlConsole {
     doRepeat: bool,
     keyTimer: Option<u32>,
     mouse: MOUSE,
-    timing: Timing,
+    timing: SdlTiming,
 }
 
 #[derive(Clone)]
 pub struct SdlConsole(Arc<Mutex<_SdlConsole>>);
 unsafe impl Send for SdlConsole {}
 impl SdlConsole {
-    pub fn build(title: String, machine: &mut Machine) -> SdlConsole {
+    pub fn build(title: String, machine: &mut Machine, mut timing: SdlTiming) -> SdlConsole {
         unsafe {
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 panic!("SDL_Init failed");
@@ -178,7 +179,6 @@ impl SdlConsole {
                 SDL_DestroyRenderer(renderer);
                 panic!("SDL_CreateTexture failed");
             }
-            let mut timing = machine.timing_clone();
             let inst = SdlConsole(Arc::new(Mutex::new(_SdlConsole {
                 title,
                 window,
@@ -211,7 +211,7 @@ impl SdlConsole {
 
     pub fn blit(&mut self, pixels: *mut u32, w: i32, h: i32, stride: i32) {
         unsafe {
-            let curtime = Timing::getCur();
+            let curtime = SdlTiming::getCur();
 
             if (w != self.curw()) || (h != self.curh()) {
                 self.set_window(w, h);

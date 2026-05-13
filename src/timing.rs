@@ -10,24 +10,24 @@ use std::{
 use crate::machine::Machine;
 
 #[derive(Clone, Copy)]
-pub struct TimerRequest {
+pub(crate) struct TimerRequest {
     pub enabled: bool,
     pub id: u32,
 }
 
 pub type TimerCallBack = Box<dyn FnMut(&mut Machine) -> Option<TimerRequest>>;
 
-struct TIMER {
-    interval: u64,
-    previous: u64,
-    enabled: bool,
-    callback: TimerCallBack,
+pub(crate) struct TIMER {
+    pub interval: u64,
+    pub previous: u64,
+    pub enabled: bool,
+    pub callback: TimerCallBack,
 }
 
-struct _Timing {
-    cur: u64,
-    freq: u64,
-    timers: Vec<TIMER>,
+pub(crate) struct _Timing {
+    pub cur: u64,
+    pub freq: u64,
+    pub timers: Vec<TIMER>,
 }
 
 #[derive(Clone)]
