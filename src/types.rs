@@ -11,14 +11,12 @@ pub const SAMPLE_RATE: f64 = 48000.0;
 #[derive(Debug, Copy, Clone)]
 pub struct KEYSTATE_t {
     pub scancode: u8,
-    pub isNew: u8,
 }
 
 impl KEYSTATE_t {
     pub fn new() -> KEYSTATE_t {
         KEYSTATE_t {
             scancode: 0,
-            isNew: 0,
         }
     }
 }

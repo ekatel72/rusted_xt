@@ -6,6 +6,7 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
+use crate::machine::Machine;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2, PCSPEAKER,
 };
@@ -116,7 +117,7 @@ impl I8255 {
 
     fn refreshToggle(&mut self) -> TimerCallBack {
         let cloned = self.0.clone();
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             //simulate DRAM refresh toggle, many BIOSes require this...
             cloned.borrow_mut().portB ^= 0x10;
             None

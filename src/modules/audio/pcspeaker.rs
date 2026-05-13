@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::machine::Machine;
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::SAMPLE_RATE;
 
@@ -53,7 +54,7 @@ impl PCSPEAKER {
 
     fn callback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             if ref_mut.gateSelect == PC_SPEAKER_USE_TIMER2 {
                 if ref_mut.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0

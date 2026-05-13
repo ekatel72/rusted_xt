@@ -1,8 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(static_mut_refs)]
 
-use crate::machine_types::MACHINE_t;
-use crate::modules::audio::blaster::BLASTER_t;
+use crate::machine::Machine;
 use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3};
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::SAMPLE_RATE;
@@ -59,7 +58,6 @@ pub struct SdlAudio {
     pub mutex: *mut SDL_mutex,
     pub canFill: *mut SDL_cond,
     pub canBuffer: *mut SDL_cond,
-    pub useMachine: *mut MACHINE_t,
     pub rateFast: f64,
     pub timer: u32,
     pub bufferpos: i16,
@@ -74,7 +72,6 @@ impl SdlAudio {
             mutex: null_mut(),
             canFill: null_mut(),
             canBuffer: null_mut(),
-            useMachine: null_mut(),
             rateFast: 0.0,
             timer: 0,
             bufferpos: 0,
@@ -84,15 +81,12 @@ impl SdlAudio {
         }
     }
 
-    pub fn init(inst: *mut SdlAudio, machine: *mut MACHINE_t) {
+    pub fn init(inst: *mut SdlAudio, machine: &mut Machine) {
         unsafe {
-            if machine.is_null() {
-                panic!("*machine is null");
-            }
             if SDL_Init(SDL_INIT_AUDIO) != 0 {
                 panic!("SDL_Init() failed");
             }
-            let mut timing = (*machine).timing.clone();
+            let mut timing = machine.timing_clone();
             let _ = (*inst).timing.set(timing.clone());
             (*inst).mutex = SDL_CreateMutex();
             (*inst).canFill = SDL_CreateCond();
@@ -113,8 +107,6 @@ impl SdlAudio {
             if SDL_OpenAudio(&mut wanted, null_mut()) < 0 {
                 panic!("SDL_OpenAudio() failed");
             }
-
-            (*inst).useMachine = machine;
 
             (*inst).rateFast = SAMPLE_RATE * 1.01;
 
@@ -215,25 +207,23 @@ impl SdlAudio {
     }
 
     fn generateSample(inst: *mut SdlAudio) -> TimerCallBack {
-        Box::new(move || -> Option<TimerRequest> {
-            unsafe {
-                let mut val: i16 = (*(*inst).useMachine).pcspeaker.getSample() / 3;
-                if (*(*inst).useMachine).mixOPL != 0 {
-                    let mut OPLsample: [i16; 2usize] = [0, 0];
-                    OPL3::GenerateStream(
-                        &mut (*(*inst).useMachine).OPL3,
-                        &mut OPLsample as *mut Bit16s,
-                        OPLsample.len() as Bit32u,
-                        1,
-                    );
-                    val += OPLsample[0] / 2;
-                }
-                if (*(*inst).useMachine).mixBlaster != 0 {
-                    val += BLASTER_t::getSample(&mut (*(*inst).useMachine).blaster) / 3;
-                }
-
-                Self::bufferSample(inst, val)
+        Box::new(move |machine: &mut Machine| -> Option<TimerRequest> {
+            let mut val: i16 = machine.speaker_sample() / 3;
+            if machine.mixOPL() != 0 {
+                let mut OPLsample: [i16; 2usize] = [0, 0];
+                OPL3::GenerateStream(
+                    machine.opl3_ptr(),
+                    &mut OPLsample as *mut Bit16s,
+                    OPLsample.len() as Bit32u,
+                    1,
+                );
+                val += OPLsample[0] / 2;
             }
+            if machine.mixBlaster() != 0 {
+                val += machine.blaster_sample() / 3;
+            }
+
+            Self::bufferSample(inst, val)
         })
     }
 }

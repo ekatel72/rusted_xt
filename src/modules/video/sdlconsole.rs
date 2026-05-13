@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::machine_types::MACHINE_t;
+use crate::machine::Machine;
 use crate::modules::input::mouse::{
     MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED,
 };
@@ -141,7 +141,7 @@ struct _SdlConsole {
 pub struct SdlConsole(Arc<Mutex<_SdlConsole>>);
 unsafe impl Send for SdlConsole {}
 impl SdlConsole {
-    pub fn build(title: String, machine: &mut MACHINE_t) -> SdlConsole {
+    pub fn build(title: String, machine: &mut Machine) -> SdlConsole {
         unsafe {
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 panic!("SDL_Init failed");
@@ -178,7 +178,7 @@ impl SdlConsole {
                 SDL_DestroyRenderer(renderer);
                 panic!("SDL_CreateTexture failed");
             }
-            let mut timing = machine.timing.clone();
+            let mut timing = machine.timing_clone();
             let inst = SdlConsole(Arc::new(Mutex::new(_SdlConsole {
                 title,
                 window,
@@ -196,7 +196,7 @@ impl SdlConsole {
                 lasttime: 0,
                 doRepeat: false,
                 keyTimer: None,
-                mouse: machine.mouse.clone(),
+                mouse: machine.mouse_clone(),
                 timing: timing.clone(),
             })));
             let keyTimer = timing.addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
@@ -504,7 +504,7 @@ impl SdlConsole {
     }
 
     fn keyRepeat(con: SdlConsole) -> TimerCallBack {
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             let mut con = con.0.lock().unwrap();
             let mut timing = con.timing.clone();
             con.doRepeat = true;

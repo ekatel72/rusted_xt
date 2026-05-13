@@ -1,4 +1,4 @@
-use crate::machine_types::MACHINE_t;
+use crate::machine::Machine;
 use crate::timing::{TimerCallBack, TimerRequest};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -27,7 +27,7 @@ impl SpeedControl {
 
     pub fn optimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             ref_mut.ops /= 10000;
             let ops = ref_mut.ops;
@@ -41,28 +41,26 @@ impl SpeedControl {
 
     pub fn cputimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             cloned.0.borrow_mut().goCPU = true;
             None
         })
     }
 
-    pub fn set_speed(&mut self, mach: *mut MACHINE_t) -> bool {
-        unsafe {
-            let mut ref_mut = self.0.borrow_mut();
-            let spd = (*mach).speed;
-            if spd > 0.0 {
-                ref_mut.instructionsperloop = ((spd * 1000000.0) / 140000.0) as u32;
-                println!(
-                    "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
-                    spd,
-                    ref_mut.instructionsperloop * 10000
-                );
-                (*mach).timing.timerEnable(ref_mut.cpuLimitTimer);
-                return true;
-            }
-            false
+    pub fn set_speed(&mut self, machine: &mut Machine) -> bool {
+        let mut ref_mut = self.0.borrow_mut();
+        let spd = machine.speed();
+        if spd > 0.0 {
+            ref_mut.instructionsperloop = ((spd * 1000000.0) / 140000.0) as u32;
+            println!(
+                "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
+                spd,
+                ref_mut.instructionsperloop * 10000
+            );
+            machine.timing_clone().timerEnable(ref_mut.cpuLimitTimer);
+            return true;
         }
+        false
     }
 
     pub fn add_ops(&mut self) {

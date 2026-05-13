@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::cpu::types::CPU_t;
-use crate::machine_types::MACHINE_t;
+use crate::machine::Machine;
 use crate::memory_map::MemoryMap;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
@@ -232,13 +232,13 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
     }
 }
 
-pub fn vga_init(machine: *mut MACHINE_t, mut console: SdlConsole) {
+pub fn vga_init(machine: &mut Machine, mut console: SdlConsole) {
     unsafe {
-        let cpu: *mut CPU_t = &mut (*machine).CPU;
+        let cpu: *mut CPU_t = machine.cpu_ptr();
         let memmap = (*cpu).memmap.clone();
         let _ = vga_memmap.set(memmap);
-        let mut timing = (*machine).timing.clone();
-        let running = (*machine).running.clone();
+        let mut timing = machine.timing_clone();
+        let running = machine.running_clone();
         let _ = vga_timing.set(timing.clone());
         for y in 0..400 {
             for x in 0..640 {
@@ -770,7 +770,7 @@ pub fn vga_readport() -> ReadB {
 }
 
 pub fn vga_blinkCallback() -> TimerCallBack {
-    Box::new(|| -> Option<TimerRequest> {
+    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
         unsafe {
             vga_cursor_blink_state ^= 1;
             None
@@ -779,7 +779,7 @@ pub fn vga_blinkCallback() -> TimerCallBack {
 }
 
 pub fn vga_hblankCallback() -> TimerCallBack {
-    Box::new(|| -> Option<TimerRequest> {
+    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
         unsafe {
             // vga_timing.get_mut().unwrap().timerEnable(vga_hblankEndTimer);
             vga_status1 |= 0x01;
@@ -799,7 +799,7 @@ pub fn vga_hblankCallback() -> TimerCallBack {
 }
 
 pub fn vga_hblankEndCallback() -> TimerCallBack {
-    Box::new(|| -> Option<TimerRequest> {
+    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
         unsafe {
             // vga_timing.get_mut().unwrap().timerDisable(vga_hblankEndTimer);
             vga_status1 &= 0xFE;
@@ -812,7 +812,7 @@ pub fn vga_hblankEndCallback() -> TimerCallBack {
 }
 
 pub fn vga_drawCallback() -> TimerCallBack {
-    Box::new(|| -> Option<TimerRequest> {
+    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
         unsafe {
             vga_doRender = true;
             vga_doBlit = true;

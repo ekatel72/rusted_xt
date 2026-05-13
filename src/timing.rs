@@ -7,13 +7,15 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::machine::Machine;
+
 #[derive(Clone, Copy)]
 pub struct TimerRequest {
     pub enabled: bool,
     pub id: u32,
 }
 
-pub type TimerCallBack = Box<dyn FnMut() -> Option<TimerRequest>>;
+pub type TimerCallBack = Box<dyn FnMut(&mut Machine) -> Option<TimerRequest>>;
 
 struct TIMER {
     interval: u64,
@@ -39,7 +41,7 @@ impl Timing {
         })))
     }
 
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self, machine: &mut Machine) {
         let mut cloned = self.clone();
         let cur = Timing::getCur();
         let mut requests: Vec<TimerRequest> = Vec::new();
@@ -49,7 +51,7 @@ impl Timing {
             for tmr in ref_mut.timers.iter_mut() {
                 if cur >= (tmr.previous + tmr.interval) {
                     if tmr.enabled {
-                        if let Some(res) = tmr.callback.as_mut()() {
+                        if let Some(res) = tmr.callback.as_mut()(machine) {
                             requests.push(res);
                         }
                         tmr.previous += tmr.interval;

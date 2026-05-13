@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::chipset::i8259::I8259;
 use crate::cpu::types::CPU_t;
+use crate::machine::Machine;
 use crate::modules::audio::pcspeaker::{PC_SPEAKER_GATE_TIMER2, PCSPEAKER};
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{ReadB, WriteB};
@@ -194,7 +195,7 @@ impl I8253 {
 
     fn tickCallback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut i8259 = ref_mut.i8259.clone();
             let i8259 = i8259.get_mut().unwrap();

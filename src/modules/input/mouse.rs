@@ -3,6 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::chipset::uart::{McrCb, UART};
+use crate::machine::Machine;
 use crate::timing::{TimerCallBack, TimerRequest};
 use core::ffi::c_void;
 use core::ptr;
@@ -60,7 +61,7 @@ impl MOUSE {
 
     pub fn rxpoll(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             unsafe {
                 let mut ref_mut = cloned.0.borrow_mut();
                 let mut uart = ref_mut.uart.clone();

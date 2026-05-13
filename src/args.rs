@@ -4,10 +4,10 @@
 
 use crate::SpeedControl;
 use crate::cpu::types::CPU_t;
-use crate::machine_types::{
+use crate::machine::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
-    MACHINE_t,
+    Machine,
 };
 use crate::modules::disk::biosdisk::BootDrive;
 use crate::modules::video::vga::vga_lockFPS;
@@ -104,67 +104,65 @@ Specify [port] to listen on if using tcpmodem type."#
 }
 
 fn init_uart(
-    machine: &mut MACHINE_t,
+    machine: &mut Machine,
     idx: usize,
     base: u16,
     irq: u8,
     baudrate: u32,
     type_: &UartType,
 ) {
-    unsafe {
-        let cpu: *mut CPU_t = &mut machine.CPU;
-        let uart = machine.UART.get_unchecked_mut(idx);
-        let i8259 = machine.i8259.clone();
-        let mut mouse = machine.mouse.clone();
-        let mut timing = machine.timing.clone();
-        match type_ {
-            UartType::Mouse => {
-                uart.init(
-                    cpu,
-                    i8259.clone(),
-                    base,
-                    irq,
-                    None,
-                    null_mut(),
-                    Some(mouse.togglereset()),
-                    null_mut(),
-                );
-                mouse.init(uart.clone());
-                timing.addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
-            }
-            UartType::None => {
-                uart.init(cpu, i8259, base, irq, None, null_mut(), None, null_mut());
-            }
+    let cpu: *mut CPU_t = machine.cpu_ptr();
+    let mut uart = machine.uart_clone(idx);
+    let i8259 = machine.i8259_clone();
+    let mut mouse = machine.mouse_clone();
+    let mut timing = machine.timing_clone();
+    match type_ {
+        UartType::Mouse => {
+            uart.init(
+                cpu,
+                i8259.clone(),
+                base,
+                irq,
+                None,
+                null_mut(),
+                Some(mouse.togglereset()),
+                null_mut(),
+            );
+            mouse.init(uart.clone());
+            timing.addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
+        }
+        UartType::None => {
+            uart.init(cpu, i8259, base, irq, None, null_mut(), None, null_mut());
         }
     }
 }
 
 pub unsafe fn apply_args(
     args: &Args,
-    machine: &mut MACHINE_t,
+    machine: &mut Machine,
     mut spd_ctrl: SpeedControl,
 ) -> Result<()> {
     unsafe {
-        machine.speed = args.speed;
+        machine.set_speed(args.speed);
         let mut dsk_inserted = false;
         if let Some(dsk_path) = &args.fd0 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(0, fname)?;
+            machine.insert_disk(0, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.fd1 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(1, fname)?;
+            machine.insert_disk(1, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd0 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(2, fname)?;
+            machine.insert_disk(2, fname)?;
             dsk_inserted = true;
         }
         if let Some(dsk_path) = &args.hd1 {
             let fname = dsk_path.to_str().unwrap();
-            machine.bios_disk.insert(3, fname)?;
+            machine.insert_disk(3, fname)?;
             dsk_inserted = true;
         }
         if !dsk_inserted {
@@ -181,7 +179,7 @@ pub unsafe fn apply_args(
         } else {
             args.boot.clone().unwrap()
         };
-        machine.bios_disk.set_boot(bootdrive);
+        machine.set_bootdrive(bootdrive);
 
         if let Some(v) = args.fpslock {
             if (1.0..=144.0).contains(&v) {
@@ -189,25 +187,25 @@ pub unsafe fn apply_args(
             }
         }
         spd_ctrl.set_showMIPS(args.mips);
-        machine.baudrate = args.baud;
+        machine.set_baudrate(args.baud);
 
         if let Some(uart0) = &args.uart0 {
-            machine.hwflags |= MACHINE_HW_SKIP_UART0;
+            machine.set_hwflags_or(MACHINE_HW_SKIP_UART0);
             init_uart(machine, 0, 0x3f8, 4, args.baud, uart0);
         }
         if let Some(uart1) = &args.uart1 {
-            machine.hwflags |= MACHINE_HW_SKIP_UART1;
+            machine.set_hwflags_or(MACHINE_HW_SKIP_UART1);
             init_uart(machine, 1, 0x2F8, 3, args.baud, uart1);
         }
         if let Some(opts) = &args.hw {
             for opt in opts {
                 match opt {
-                    HardwareOption::Opl => machine.hwflags |= MACHINE_HW_OPL,
-                    HardwareOption::NoOpl => machine.hwflags |= MACHINE_HW_SKIP_OPL,
-                    HardwareOption::Blaster => machine.hwflags |= MACHINE_HW_BLASTER,
-                    HardwareOption::NoBlaster => machine.hwflags |= MACHINE_HW_SKIP_BLASTER,
-                    HardwareOption::Rtc => machine.hwflags |= MACHINE_HW_RTC,
-                    HardwareOption::NoRtc => machine.hwflags |= MACHINE_HW_SKIP_RTC,
+                    HardwareOption::Opl => machine.set_hwflags_or(MACHINE_HW_OPL),
+                    HardwareOption::NoOpl => machine.set_hwflags_or(MACHINE_HW_SKIP_OPL),
+                    HardwareOption::Blaster => machine.set_hwflags_or(MACHINE_HW_BLASTER),
+                    HardwareOption::NoBlaster => machine.set_hwflags_or(MACHINE_HW_SKIP_BLASTER),
+                    HardwareOption::Rtc => machine.set_hwflags_or(MACHINE_HW_RTC),
+                    HardwareOption::NoRtc => machine.set_hwflags_or(MACHINE_HW_SKIP_RTC),
                 }
             }
         }

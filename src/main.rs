@@ -7,7 +7,6 @@ mod args;
 mod chipset;
 mod cpu;
 mod machine;
-mod machine_types;
 mod memory_map;
 mod modules;
 mod rtc;
@@ -20,8 +19,7 @@ extern crate mish;
 use crate::args::apply_args;
 use crate::cpu::exec::cpu_exec;
 use crate::cpu::instruction_set::cpu_interruptCheck;
-use crate::machine::machine_init;
-use crate::machine_types::MACHINE_t;
+use crate::machine::Machine;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
@@ -33,8 +31,8 @@ use clap::Parser;
 
 fn main() -> Result<()> {
     unsafe {
-        let mut machine = MACHINE_t::new();
-        let running = machine.running.clone();
+        let mut machine = Machine::new();
+        let running = machine.running_clone();
         let machine = &mut machine;
         let mut spd_ctrl = SpeedControl::new();
         let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
@@ -42,14 +40,13 @@ fn main() -> Result<()> {
         println!("{} (c)2020 Mike Chambers\n", &title);
         println!("[A portable, open source 80186 PC emulator]\n\n");
 
-        machine.pcap_if = -1;
         let args = crate::args::Args::parse();
         apply_args(&args, machine, spd_ctrl.clone())?;
 
         let mut console = SdlConsole::build(title, machine);
-        machine_init(machine, console.clone());
+        machine.init(console.clone());
 
-        let mut timing = machine.timing.clone();
+        let mut timing = machine.timing_clone();
         timing.addTimer(spd_ctrl.optimer(), 10.0, true);
         let cpuLimitTimer = timing.addTimer(spd_ctrl.cputimer(), 10000.0, false);
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
@@ -62,21 +59,20 @@ fn main() -> Result<()> {
             }
             let goCPU = spd_ctrl.goCPU();
             if goCPU {
-                cpu_interruptCheck(&mut machine.CPU, machine.i8259.clone());
-                cpu_exec(&mut machine.CPU, spd_ctrl.instructionsperloop());
+                cpu_interruptCheck(machine.cpu_ptr(), machine.i8259_clone());
+                cpu_exec(machine.cpu_ptr(), spd_ctrl.instructionsperloop());
                 spd_ctrl.add_ops();
                 spd_ctrl.set_goCPU(false);
             }
-            timing.tick();
+            timing.tick(machine);
             machine.update_sample_timing();
             curloop += 1;
             if curloop == 100 {
                 let evt = console.poll_event();
                 match evt {
                     SDLCONSOLE_EVENT_KEY => {
-                        machine.KeyState.scancode = console.scancode();
-                        machine.KeyState.isNew = 1;
-                        machine.i8259.doirq(1);
+                        machine.set_scancode(console.scancode());
+                        machine.i8259_clone().doirq(1);
                     }
                     SDLCONSOLE_EVENT_QUIT => *running.lock().unwrap() = false,
                     SDLCONSOLE_EVENT_DEBUG_1 => {}

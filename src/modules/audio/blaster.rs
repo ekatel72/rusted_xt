@@ -4,6 +4,7 @@
 
 use crate::chipset::{i8237::I8237, i8259::I8259};
 use crate::cpu::types::CPU_t;
+use crate::machine::Machine;
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{ReadB, WriteB};
 
@@ -316,7 +317,7 @@ impl BLASTER_t {
 
     fn generateSample(blaster: *mut BLASTER_t) -> TimerCallBack {
         //for DMA mode
-        Box::new(move || -> Option<TimerRequest> {
+        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
             unsafe {
                 if (*blaster).silencedsp == 0 {
                     if (*blaster).dorecord == 0 {
