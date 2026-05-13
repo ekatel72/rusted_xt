@@ -72,7 +72,6 @@ struct MACHINE_t {
     pub blaster: BLASTER_t,
     pub pcspeaker: PCSPEAKER,
     pub KeyState: KEYSTATE_t,
-    pub sdl_audio: SdlAudio,
     pub bios_disk: BiosDisk,
     pub mouse: MOUSE,
     pub timing: Timing,
@@ -101,7 +100,6 @@ impl Machine {
             blaster: BLASTER_t::new(),
             pcspeaker: PCSPEAKER::new(),
             KeyState: KEYSTATE_t::new(),
-            sdl_audio: SdlAudio::new(),
             bios_disk: BiosDisk::new(),
             mouse: MOUSE::new(),
             timing: Timing::new(),
@@ -171,9 +169,8 @@ impl Machine {
         self.init_generic_xt(console);
     }
 
-    pub fn update_sample_timing(&mut self) {
-        let ptr = (&mut self.0.sdl_audio) as *mut SdlAudio;
-        SdlAudio::updateSampleTiming(ptr);
+    pub fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
+        SdlAudio::updateSampleTiming(sdl_audio);
     }
 
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {
@@ -280,7 +277,6 @@ impl Machine {
         let mut i8237 = self.0.i8237.clone();
         let mut pcspeaker = self.0.pcspeaker.clone();
         let cpu: *mut CPU_t = &mut self.0.CPU;
-        let sdl_audio = (&mut self.0.sdl_audio) as *mut SdlAudio;
         let blaster = (&mut self.0.blaster) as *mut BLASTER_t;
         let OPL3 = (&mut self.0.OPL3) as *mut OPL3;
         let mut uart0 = self.0.UART[0].clone();
@@ -293,7 +289,6 @@ impl Machine {
         i8237.init(cpu);
         i8255.init(cpu, timing.clone());
         pcspeaker.init(timing.clone());
-        SdlAudio::init(sdl_audio, self);
 
         //check machine HW flags and init devices accordingly
         if (self.0.hwflags & MACHINE_HW_BLASTER) != 0

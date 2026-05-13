@@ -17,7 +17,6 @@ pub const SDL_INIT_AUDIO: u32 = 16;
 
 unsafe extern "C" {
     pub fn SDL_Init(flags: u32) -> i32;
-    pub fn SDL_CreateMutex() -> *mut SDL_mutex;
     pub fn SDL_CreateCond() -> *mut SDL_cond;
     pub fn SDL_PauseAudio(pause_on: i32);
     pub fn SDL_CondSignal(cond: *mut SDL_cond) -> i32;
@@ -44,18 +43,11 @@ pub struct SDL_AudioSpec {
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct SDL_mutex {
-    _unused: [u8; 0],
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct SDL_cond {
     _unused: [u8; 0],
 }
 
 pub struct SdlAudio {
-    pub mutex: *mut SDL_mutex,
     pub canFill: *mut SDL_cond,
     pub canBuffer: *mut SDL_cond,
     pub rateFast: f64,
@@ -69,7 +61,6 @@ pub struct SdlAudio {
 impl SdlAudio {
     pub fn new() -> SdlAudio {
         SdlAudio {
-            mutex: null_mut(),
             canFill: null_mut(),
             canBuffer: null_mut(),
             rateFast: 0.0,
@@ -88,7 +79,7 @@ impl SdlAudio {
             }
             let mut timing = machine.timing_clone();
             let _ = (*inst).timing.set(timing.clone());
-            (*inst).mutex = SDL_CreateMutex();
+            // (*inst).mutex = SDL_CreateMutex();
             (*inst).canFill = SDL_CreateCond();
             (*inst).canBuffer = SDL_CreateCond();
 

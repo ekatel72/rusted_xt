@@ -20,6 +20,7 @@ use crate::args::apply_args;
 use crate::cpu::exec::cpu_exec;
 use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::Machine;
+use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
@@ -41,7 +42,9 @@ fn main() -> Result<()> {
         apply_args(&args, &mut machine)?;
 
         let mut console = SdlConsole::build(title, &mut machine);
+        let mut sdl_audio = SdlAudio::new();
         machine.init(console.clone());
+        SdlAudio::init(&mut sdl_audio, &mut machine);
 
         let mut timing = machine.timing_clone();
         let mut spd_ctrl = machine.spd_ctrl_clone();
@@ -64,7 +67,7 @@ fn main() -> Result<()> {
                 spd_ctrl.set_goCPU(false);
             }
             timing.tick(&mut machine);
-            machine.update_sample_timing();
+            machine.update_sample_timing(&mut sdl_audio);
             curloop += 1;
             if curloop == 100 {
                 let evt = console.poll_event();
