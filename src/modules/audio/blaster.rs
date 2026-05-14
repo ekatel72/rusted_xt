@@ -2,44 +2,45 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::cpu::types::CPU_t;
 use crate::machine::Machine;
-use crate::timing::{TimerCallBack, TimerRequest, Timing};
+use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::{ReadB, WriteB};
 
 use core::ffi::c_void;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::ptr;
 use std::rc::Rc;
-use std::{ptr, ptr::write_bytes};
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 const NUM_PORTS: usize = 16;
 
-pub struct BLASTER_t {
-    pub dspenable: u8,
-    pub sample: i16,
-    pub readbuf: [u8; 16usize],
-    pub readlen: u8,
-    pub timeconst: u8,
-    pub samplerate: f64,
-    pub timer: u32,
-    pub dmalen: u32,
-    pub dmachan: u8,
-    pub irq: u8,
-    pub lastcmd: u8,
-    pub writehilo: u8,
-    pub dmacount: u32,
-    pub autoinit: u8,
-    pub testreg: u8,
-    pub silencedsp: u8,
-    pub dorecord: u8,
-    pub activedma: u8,
+struct BLASTER_t {
+    dspenable: u8,
+    sample: i16,
+    readbuf: [u8; 16usize],
+    readlen: u8,
+    timeconst: u8,
+    samplerate: f64,
+    timer: u32,
+    dmalen: u32,
+    dmachan: u8,
+    irq: u8,
+    lastcmd: u8,
+    writehilo: u8,
+    dmacount: u32,
+    autoinit: u8,
+    testreg: u8,
+    silencedsp: u8,
+    dorecord: u8,
+    activedma: u8,
 }
 
-impl BLASTER_t {
-    pub fn new() -> BLASTER_t {
-        BLASTER_t {
+#[derive(Clone)]
+pub struct Blaster(Rc<RefCell<BLASTER_t>>);
+impl Blaster {
+    pub fn new() -> Blaster {
+        Blaster(Rc::new(RefCell::new(BLASTER_t {
             dspenable: 0,
             sample: 0,
             readbuf: [0; 16usize],
@@ -58,285 +59,310 @@ impl BLASTER_t {
             silencedsp: 0,
             dorecord: 0,
             activedma: 0,
-        }
+        })))
     }
 
-    pub fn init(
-        cpu: *mut CPU_t,
-        blaster: *mut BLASTER_t,
-        timing: Timing,
-        base: u16,
-        dma: u8,
-        irq: u8,
-    ) {
+    pub fn init(&mut self, machine: &mut Machine, base: u16, dma: u8, irq: u8) {
         unsafe {
-            write_bytes(blaster, 0, 1);
-            let mut timing_mut = timing.clone();
-            // let _ = (*blaster).timing.set(timing);
-            (*blaster).dmachan = dma;
-            (*blaster).irq = irq;
+            self.0.borrow_mut().dmachan = dma;
+            self.0.borrow_mut().irq = irq;
 
             let mut read_bs = VecDeque::new();
             let mut read_ws = VecDeque::new();
             let mut write_bs = VecDeque::new();
             let mut write_ws = VecDeque::new();
             for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(Self::read(blaster)));
+                read_bs.push_back(Some(self.read()));
                 read_ws.push_back(None);
-                write_bs.push_back(Some(Self::write(blaster)));
+                write_bs.push_back(Some(self.write()));
                 write_ws.push_back(None);
             }
+            let cpu = machine.cpu_ptr();
             (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
-            (*blaster).timer = timing_mut.addTimer(Self::generateSample(blaster), 22050.0, false);
+            let tmr_cb = self.generate_sample();
+            let mut timing = machine.timing_clone();
+            let timer_id = timing.addTimer(tmr_cb, 22050.0, false);
+            self.0.borrow_mut().timer = timer_id;
         }
     }
 
-    fn putreadbuf(blaster: *mut BLASTER_t, value: u8) {
-        unsafe {
-            if (*blaster).readlen >= 16 {
+    fn put_readbuf(&mut self, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        if ref_mut.readlen >= 16 {
+            return;
+        }
+
+        let idx = ref_mut.readlen as usize;
+        ref_mut.readlen += 1;
+        ref_mut.readbuf[idx] = value;
+    }
+
+    fn reset(&mut self) {
+        {
+            let mut ref_mut = self.0.borrow_mut();
+            ref_mut.dspenable = 0;
+            ref_mut.sample = 0;
+            ref_mut.readlen = 0;
+        }
+        self.put_readbuf(0xAA);
+    }
+
+    fn write_cmd(&mut self, machine: &mut Machine, value: u8) {
+        let lastcmd = self.0.borrow().lastcmd;
+        match lastcmd {
+            0x10 => {
+                //direct DAC, 8-bit
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.sample = value as i16;
+                ref_mut.sample -= 128;
+                ref_mut.sample *= 256;
+                ref_mut.lastcmd = 0;
                 return;
             }
+            0x14 | 0x24 => {
+                //DMA DAC, 8-bit
+                let mut ref_mut = self.0.borrow_mut();
+                if ref_mut.writehilo == 0 {
+                    ref_mut.dmalen = value as u32;
+                    ref_mut.writehilo = 1;
+                } else {
+                    ref_mut.dmalen |= (value as u32) << 8;
+                    ref_mut.dmalen += 1;
+                    ref_mut.lastcmd = 0;
+                    ref_mut.dmacount = 0;
+                    ref_mut.silencedsp = 0;
+                    ref_mut.autoinit = 0;
+                    ref_mut.dorecord = 1;
+                    ref_mut.activedma = 1;
+                    let timer_id = ref_mut.timer;
+                    machine.timing_clone().timerEnable(timer_id);
+                }
+                return;
+            }
+            0x40 => {
+                //set time constant
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.timeconst = value;
+                ref_mut.samplerate = 1000000.0 / (256.0 - value as f64);
 
-            let idx = (*blaster).readlen as usize;
-            (*blaster).readlen += 1;
-            (*blaster).readbuf[idx] = value;
+                let timer_id = ref_mut.timer;
+                let samplerate = ref_mut.samplerate;
+                machine
+                    .timing_clone()
+                    .updateIntervalFreq(timer_id, samplerate);
+                ref_mut.lastcmd = 0;
+                return;
+            }
+            0x48 => {
+                //set DMA block size
+                let mut ref_mut = self.0.borrow_mut();
+                if ref_mut.writehilo == 0 {
+                    ref_mut.dmalen = value as u32;
+                    ref_mut.writehilo = 1;
+                } else {
+                    ref_mut.dmalen |= (value as u32) << 8;
+                    ref_mut.dmalen += 1;
+                    ref_mut.lastcmd = 0;
+                }
+                return;
+            }
+            0x80 => {
+                //silence DAC
+                let mut ref_mut = self.0.borrow_mut();
+                if ref_mut.writehilo == 0 {
+                    ref_mut.dmalen = value as u32;
+                    ref_mut.writehilo = 1;
+                } else {
+                    ref_mut.dmalen |= (value as u32) << 8;
+                    ref_mut.dmalen += 1;
+                    ref_mut.lastcmd = 0;
+                    ref_mut.dmacount = 0;
+                    ref_mut.silencedsp = 1;
+                    ref_mut.autoinit = 0;
+                    let timer_id = ref_mut.timer;
+                    machine.timing_clone().timerEnable(timer_id);
+                }
+                return;
+            }
+            0xE0 => {
+                //DSP identification (returns bitwise NOT of data byte)
+                self.put_readbuf(!value);
+                self.0.borrow_mut().lastcmd = 0;
+                return;
+            }
+            0xE2 => {
+                //DMA identification write
+                let mut val: i16 = 0xAA;
+                for i in 0..8 {
+                    if (value >> i) & 0x01 != 0 {
+                        val += cmd_E2_table[i];
+                    }
+                }
+                val += cmd_E2_table[8];
+                let mut ref_mut = self.0.borrow_mut();
+                let dmachan = ref_mut.dmachan;
+                machine.i8237_clone().write(machine, dmachan, val as u8);
+                ref_mut.lastcmd = 0;
+                return;
+            }
+            0xE4 => {
+                //write test register
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.testreg = value;
+                ref_mut.lastcmd = 0;
+                return;
+            }
+            _ => {}
         }
+
+        match value {
+            0x10 => {}                                        //direct DAC, 8-bit
+            0x14 | 0x24 => self.0.borrow_mut().writehilo = 0, //DMA DAC, 8-bit
+            0x1C | 0x2C => {
+                //auto-initialize DMA DAC, 8-bit
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.dmacount = 0;
+                ref_mut.silencedsp = 0;
+                ref_mut.autoinit = 1;
+                ref_mut.dorecord = if value == 0x2C { 1 } else { 0 };
+                ref_mut.activedma = 1;
+                let timer_id = ref_mut.timer;
+                machine.timing_clone().timerEnable(timer_id);
+            }
+            0x20 => self.put_readbuf(128), //direct DAC, 8-bit record
+            0x40 => {}                     //set time constant
+            0x48 => {
+                //set DMA block size
+                self.0.borrow_mut().writehilo = 0;
+            }
+            0x80 => self.0.borrow_mut().writehilo = 0, //silence DAC
+            0xD0 => {
+                //halt DMA operation, 8-bit
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.activedma = 0;
+                let timer_id = ref_mut.timer;
+                machine.timing_clone().timerDisable(timer_id);
+            }
+            0xD1 => {
+                //speaker on
+                self.0.borrow_mut().dspenable = 1;
+            }
+            0xD3 => self.0.borrow_mut().dspenable = 0, //speaker off
+            0xD4 => {
+                //continue DMA operation, 8-bit
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.activedma = 1;
+                let timer_id = ref_mut.timer;
+                machine.timing_clone().timerEnable(timer_id);
+            }
+            0xDA => {
+                //exit auto-initialize DMA operation, 8-bit
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.activedma = 0;
+                ref_mut.autoinit = 0;
+            }
+            0xE0 => {} //DSP identification (returns bitwise NOT of data byte)
+            0xE1 => {
+                //DSP version (SB 2.0 is DSP 2.01)
+                self.put_readbuf(2);
+                self.put_readbuf(1);
+            }
+            0xE2 => {} //DMA identification write
+            0xE4 => {} //write test register
+            0xE8 => {
+                let testreg = self.0.borrow().testreg;
+                self.put_readbuf(testreg);
+            } //read test register
+            0xF2 => {
+                let irq = self.0.borrow().irq;
+                machine.i8259_clone().doirq(irq)
+            } //trigger 8-bit IRQ
+            0xF8 => self.put_readbuf(0), //Undocumented
+            _ => {}
+        }
+        self.0.borrow_mut().lastcmd = value;
     }
 
-    fn reset(blaster: *mut BLASTER_t) {
+    fn get_readbuf(&mut self) -> u8 {
         unsafe {
-            (*blaster).dspenable = 0;
-            (*blaster).sample = 0;
-            (*blaster).readlen = 0;
-            Self::putreadbuf(blaster, 0xAA);
-        }
-    }
-
-    fn writecmd(blaster: *mut BLASTER_t, machine: &mut Machine, value: u8) {
-        unsafe {
-            match (*blaster).lastcmd {
-                0x10 => {
-                    //direct DAC, 8-bit
-                    (*blaster).sample = value as i16;
-                    (*blaster).sample -= 128;
-                    (*blaster).sample *= 256;
-                    (*blaster).lastcmd = 0;
-                    return;
-                }
-                0x14 | 0x24 => {
-                    //DMA DAC, 8-bit
-                    if (*blaster).writehilo == 0 {
-                        (*blaster).dmalen = value as u32;
-                        (*blaster).writehilo = 1;
-                    } else {
-                        (*blaster).dmalen |= (value as u32) << 8;
-                        (*blaster).dmalen += 1;
-                        (*blaster).lastcmd = 0;
-                        (*blaster).dmacount = 0;
-                        (*blaster).silencedsp = 0;
-                        (*blaster).autoinit = 0;
-                        (*blaster).dorecord = if (*blaster).lastcmd == 0x24 { 1 } else { 0 };
-                        (*blaster).activedma = 1;
-                        machine.timing_clone().timerEnable((*blaster).timer);
-                    }
-                    return;
-                }
-                0x40 => {
-                    //set time constant
-                    (*blaster).timeconst = value;
-                    (*blaster).samplerate = 1000000.0 / (256.0 - value as f64);
-                    machine
-                        .timing_clone()
-                        .updateIntervalFreq((*blaster).timer, (*blaster).samplerate);
-                    (*blaster).lastcmd = 0;
-                    return;
-                }
-                0x48 => {
-                    //set DMA block size
-                    if (*blaster).writehilo == 0 {
-                        (*blaster).dmalen = value as u32;
-                        (*blaster).writehilo = 1;
-                    } else {
-                        (*blaster).dmalen |= (value as u32) << 8;
-                        (*blaster).dmalen += 1;
-                        (*blaster).lastcmd = 0;
-                    }
-                    return;
-                }
-                0x80 => {
-                    //silence DAC
-                    if (*blaster).writehilo == 0 {
-                        (*blaster).dmalen = value as u32;
-                        (*blaster).writehilo = 1;
-                    } else {
-                        (*blaster).dmalen |= (value as u32) << 8;
-                        (*blaster).dmalen += 1;
-                        (*blaster).lastcmd = 0;
-                        (*blaster).dmacount = 0;
-                        (*blaster).silencedsp = 1;
-                        (*blaster).autoinit = 0;
-                        machine.timing_clone().timerEnable((*blaster).timer);
-                    }
-                    return;
-                }
-                0xE0 => {
-                    //DSP identification (returns bitwise NOT of data byte)
-                    Self::putreadbuf(blaster, !value);
-                    (*blaster).lastcmd = 0;
-                    return;
-                }
-                0xE2 => {
-                    //DMA identification write
-                    let mut val: i16 = 0xAA;
-                    for i in 0..8 {
-                        if (value >> i) & 0x01 != 0 {
-                            val += cmd_E2_table[i];
-                        }
-                    }
-                    val += cmd_E2_table[8];
-                    machine
-                        .i8237_clone()
-                        .write(machine, (*blaster).dmachan, val as u8);
-                    (*blaster).lastcmd = 0;
-                    return;
-                }
-                0xE4 => {
-                    //write test register
-                    (*blaster).testreg = value;
-                    (*blaster).lastcmd = 0;
-                    return;
-                }
-                _ => {}
+            let mut ref_mut = self.0.borrow_mut();
+            let ret = ref_mut.readbuf[0];
+            if ref_mut.readlen > 0 {
+                ref_mut.readlen -= 1;
             }
-
-            match value {
-                0x10 => {}                               //direct DAC, 8-bit
-                0x14 | 0x24 => (*blaster).writehilo = 0, //DMA DAC, 8-bit
-                0x1C | 0x2C => {
-                    //auto-initialize DMA DAC, 8-bit
-                    (*blaster).dmacount = 0;
-                    (*blaster).silencedsp = 0;
-                    (*blaster).autoinit = 1;
-                    (*blaster).dorecord = if value == 0x2C { 1 } else { 0 };
-                    (*blaster).activedma = 1;
-                    machine.timing_clone().timerEnable((*blaster).timer);
-                }
-                0x20 => Self::putreadbuf(blaster, 128), //direct DAC, 8-bit record
-                0x40 => {}                              //set time constant
-                0x48 => {
-                    //set DMA block size
-                    (*blaster).writehilo = 0;
-                }
-                0x80 => (*blaster).writehilo = 0, //silence DAC
-                0xD0 => {
-                    //halt DMA operation, 8-bit
-                    (*blaster).activedma = 0;
-                    machine.timing_clone().timerDisable((*blaster).timer);
-                }
-                0xD1 => {
-                    //speaker on
-                    (*blaster).dspenable = 1;
-                }
-                0xD3 => (*blaster).dspenable = 0, //speaker off
-                0xD4 => {
-                    //continue DMA operation, 8-bit
-                    (*blaster).activedma = 1;
-                    machine.timing_clone().timerEnable((*blaster).timer);
-                }
-                0xDA => {
-                    //exit auto-initialize DMA operation, 8-bit
-                    (*blaster).activedma = 0;
-                    (*blaster).autoinit = 0;
-                }
-                0xE0 => {} //DSP identification (returns bitwise NOT of data byte)
-                0xE1 => {
-                    //DSP version (SB 2.0 is DSP 2.01)
-                    Self::putreadbuf(blaster, 2);
-                    Self::putreadbuf(blaster, 1);
-                }
-                0xE2 => {} //DMA identification write
-                0xE4 => {} //write test register
-                0xE8 => Self::putreadbuf(blaster, (*blaster).testreg), //read test register
-                0xF2 => machine.i8259_clone().doirq((*blaster).irq), //trigger 8-bit IRQ
-                0xF8 => Self::putreadbuf(blaster, 0), //Undocumented
-                _ => {}
-            }
-            (*blaster).lastcmd = value;
-        }
-    }
-
-    fn getreadbuf(blaster: *mut BLASTER_t) -> u8 {
-        unsafe {
-            let ret = (*blaster).readbuf[0];
-            if (*blaster).readlen > 0 {
-                (*blaster).readlen -= 1;
-            }
-            let dst = (*blaster).readbuf.as_mut_ptr() as *mut c_void;
-            let src = ((*blaster).readbuf.as_ptr() as *const c_void).add(1);
+            let dst = ref_mut.readbuf.as_mut_ptr() as *mut c_void;
+            let src = (ref_mut.readbuf.as_ptr() as *const c_void).add(1);
             ptr::copy(src, dst, 15);
 
             return ret;
         }
     }
 
-    fn generateSample(blaster: *mut BLASTER_t) -> TimerCallBack {
+    fn generate_sample(&mut self) -> TimerCallBack {
         //for DMA mode
+        let cloned = self.clone();
         Box::new(move |machine: &mut Machine| -> Option<TimerRequest> {
-            unsafe {
-                if (*blaster).silencedsp == 0 {
-                    if (*blaster).dorecord == 0 {
-                        (*blaster).sample =
-                            machine.i8237_clone().read(machine, (*blaster).dmachan) as i16;
-                        (*blaster).sample -= 128;
-                        (*blaster).sample *= 256;
-                    } else {
-                        machine
-                            .i8237_clone()
-                            .write(machine, (*blaster).dmachan, 128); //silence
-                    }
+            let mut ref_mut = cloned.0.borrow_mut();
+            let silencedsp = ref_mut.silencedsp;
+            let dorecord = ref_mut.dorecord;
+            let dmachan = ref_mut.dmachan;
+            if silencedsp == 0 {
+                if dorecord == 0 {
+                    ref_mut.sample = machine.i8237_clone().read(machine, dmachan) as i16;
+                    ref_mut.sample -= 128;
+                    ref_mut.sample *= 256;
                 } else {
-                    (*blaster).sample = 0;
+                    machine.i8237_clone().write(machine, dmachan, 128); //silence
                 }
-
-                (*blaster).dmacount += 1;
-                if (*blaster).dmacount == (*blaster).dmalen {
-                    (*blaster).dmacount = 0;
-                    machine.i8259_clone().doirq((*blaster).irq);
-                    if (*blaster).autoinit == 0 {
-                        (*blaster).activedma = 0;
-                        machine.timing_clone().timerDisable((*blaster).timer);
-                    }
-                }
-
-                if (*blaster).dspenable == 0 {
-                    (*blaster).sample = 0;
-                }
-                None
+            } else {
+                ref_mut.sample = 0;
             }
+
+            ref_mut.dmacount += 1;
+            let dmacount = ref_mut.dmacount;
+            let dmalen = ref_mut.dmalen;
+            if dmacount == dmalen {
+                ref_mut.dmacount = 0;
+                let irq = ref_mut.irq;
+                machine.i8259_clone().doirq(irq);
+                let autoinit = ref_mut.autoinit;
+                if autoinit == 0 {
+                    ref_mut.activedma = 0;
+                    let timer_id = ref_mut.timer;
+                    machine.timing_clone().timerDisable(timer_id);
+                }
+            }
+            let dspenable = ref_mut.dspenable;
+            if dspenable == 0 {
+                ref_mut.sample = 0;
+            }
+            None
         })
     }
 
-    fn write(blaster: *mut BLASTER_t) -> WriteB {
-        Rc::new(RefCell::new(
-            move |machine: &mut Machine, addr, value| match addr & 0x0F {
+    fn write(&mut self) -> WriteB {
+        let mut cloned = self.clone();
+        Rc::new(RefCell::new(move |machine: &mut Machine, addr, value| {
+            match addr & 0x0F {
                 0x06 => {
                     if value == 0 {
-                        Self::reset(blaster);
+                        cloned.reset();
                     }
                 }
-                0x0C => Self::writecmd(blaster, machine, value), //DSP write (command/data)
+                0x0C => cloned.write_cmd(machine, value), //DSP write (command/data)
                 _ => {}
-            },
-        ))
+            }
+        }))
     }
 
-    fn read(blaster: *mut BLASTER_t) -> ReadB {
-        Rc::new(RefCell::new(move |_: &mut Machine, addr| unsafe {
+    fn read(&mut self) -> ReadB {
+        let mut cloned = self.clone();
+        Rc::new(RefCell::new(move |_: &mut Machine, addr| {
             match addr & 0x0F {
-                0x0A => Self::getreadbuf(blaster),
+                0x0A => cloned.get_readbuf(),
                 0x0C => 0x00,
                 0x0E => {
-                    if (*blaster).readlen > 0 {
+                    if cloned.0.borrow().readlen > 0 {
                         0x80
                     } else {
                         0x00
@@ -347,7 +373,7 @@ impl BLASTER_t {
         }))
     }
 
-    pub fn getSample(blaster: *mut BLASTER_t) -> i16 {
-        unsafe { (*blaster).sample }
+    pub fn getSample(&self) -> i16 {
+        self.0.borrow().sample
     }
 }

@@ -11,7 +11,7 @@ use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::disk::biosdisk::{BiosDisk, BootDrive};
 use crate::modules::input::mouse::MOUSE;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::Opl3, video::vga::vga_init};
+use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga::vga_init};
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
@@ -69,7 +69,7 @@ struct MACHINE_t {
     pub i8255: I8255,
     pub UART: [UART; 2usize],
     pub OPL3: Opl3,
-    pub blaster: BLASTER_t,
+    pub blaster: Blaster,
     pub pcspeaker: PCSPEAKER,
     pub KeyState: KEYSTATE_t,
     pub bios_disk: BiosDisk,
@@ -97,7 +97,7 @@ impl Machine {
             i8255: I8255::new(),
             UART: [UART::new(), UART::new()],
             OPL3: Opl3::new(),
-            blaster: BLASTER_t::new(),
+            blaster: Blaster::new(),
             pcspeaker: PCSPEAKER::new(),
             KeyState: KEYSTATE_t::new(),
             bios_disk: BiosDisk::new(),
@@ -195,7 +195,7 @@ impl Machine {
     }
 
     pub fn blaster_sample(&mut self) -> i16 {
-        BLASTER_t::getSample(&mut self.0.blaster)
+        self.0.blaster.getSample()
     }
 
     pub fn mixOPL(&self) -> u8 {
@@ -277,7 +277,7 @@ impl Machine {
         let mut i8237 = self.0.i8237.clone();
         let mut pcspeaker = self.0.pcspeaker.clone();
         let cpu: *mut CPU_t = &mut self.0.CPU;
-        let blaster = (&mut self.0.blaster) as *mut BLASTER_t;
+        let mut blaster = self.0.blaster.clone();
         let mut opl3 = self.0.OPL3.clone();
         let mut uart0 = self.0.UART[0].clone();
         let mut uart1 = self.0.UART[1].clone();
@@ -294,7 +294,7 @@ impl Machine {
         if (self.0.hwflags & MACHINE_HW_BLASTER) != 0
             && (self.0.hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
-            BLASTER_t::init(cpu, blaster, timing.clone(), 0x220, 1, 5);
+            blaster.init(self, 0x220, 1, 5);
             opl3.init(cpu);
             self.0.mixBlaster = 1;
             self.0.mixOPL = 1;
