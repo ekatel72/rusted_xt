@@ -2,7 +2,6 @@
 #![allow(static_mut_refs)]
 
 use crate::machine::Machine;
-use crate::modules::audio::nukedopl::{Bit16s, Bit32u, OPL3};
 use crate::sdl_timing::SdlTiming;
 use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::SAMPLE_RATE;
@@ -201,10 +200,9 @@ impl SdlAudio {
             let mut val: i16 = machine.speaker_sample() / 3;
             if machine.mixOPL() != 0 {
                 let mut OPLsample: [i16; 2usize] = [0, 0];
-                OPL3::GenerateStream(
-                    machine.opl3_ptr(),
-                    &mut OPLsample as *mut Bit16s,
-                    OPLsample.len() as Bit32u,
+                machine.opl3_clone().generate_stream(
+                    &mut OPLsample as *mut i16,
+                    OPLsample.len() as u32,
                     1,
                 );
                 val += OPLsample[0] / 2;

@@ -11,7 +11,7 @@ use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::disk::biosdisk::{BiosDisk, BootDrive};
 use crate::modules::input::mouse::MOUSE;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::OPL3, video::vga::vga_init};
+use crate::modules::{audio::blaster::BLASTER_t, audio::nukedopl::Opl3, video::vga::vga_init};
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
@@ -68,7 +68,7 @@ struct MACHINE_t {
     pub i8237: I8237,
     pub i8255: I8255,
     pub UART: [UART; 2usize],
-    pub OPL3: OPL3,
+    pub OPL3: Opl3,
     pub blaster: BLASTER_t,
     pub pcspeaker: PCSPEAKER,
     pub KeyState: KEYSTATE_t,
@@ -96,7 +96,7 @@ impl Machine {
             i8237: I8237::new(),
             i8255: I8255::new(),
             UART: [UART::new(), UART::new()],
-            OPL3: OPL3::new(),
+            OPL3: Opl3::new(),
             blaster: BLASTER_t::new(),
             pcspeaker: PCSPEAKER::new(),
             KeyState: KEYSTATE_t::new(),
@@ -246,8 +246,8 @@ impl Machine {
         &mut self.0.CPU as *mut CPU_t
     }
 
-    pub fn opl3_ptr(&mut self) -> *mut OPL3 {
-        &mut self.0.OPL3 as *mut OPL3
+    pub fn opl3_clone(&mut self) -> Opl3 {
+        self.0.OPL3.clone()
     }
 
     pub fn set_hwflags_or(&mut self, v: u64) {
@@ -278,7 +278,7 @@ impl Machine {
         let mut pcspeaker = self.0.pcspeaker.clone();
         let cpu: *mut CPU_t = &mut self.0.CPU;
         let blaster = (&mut self.0.blaster) as *mut BLASTER_t;
-        let OPL3 = (&mut self.0.OPL3) as *mut OPL3;
+        let mut opl3 = self.0.OPL3.clone();
         let mut uart0 = self.0.UART[0].clone();
         let mut uart1 = self.0.UART[1].clone();
         let hwflags = self.0.hwflags;
@@ -295,12 +295,12 @@ impl Machine {
             && (self.0.hwflags & MACHINE_HW_SKIP_BLASTER) == 0
         {
             BLASTER_t::init(cpu, blaster, timing.clone(), 0x220, 1, 5);
-            OPL3::init(OPL3, cpu);
+            opl3.init(cpu);
             self.0.mixBlaster = 1;
             self.0.mixOPL = 1;
         } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            OPL3::init(OPL3, cpu);
+            opl3.init(cpu);
             self.0.mixOPL = 1;
         }
         if (hwflags & MACHINE_HW_RTC) != 0 && (hwflags & MACHINE_HW_SKIP_RTC) == 0 {

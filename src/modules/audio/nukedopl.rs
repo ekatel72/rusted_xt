@@ -1,28 +1,18 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use core::cmp::{max, min};
 use core::ptr::write_bytes;
 use core::slice::from_raw_parts_mut;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::ops::DerefMut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
 use crate::machine::Machine;
+use crate::modules::audio::envelope::Envelope;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
 const NUM_SLOTS: usize = 36;
-const NUM_CHANNELS: usize = 18;
-
-pub type Bit64u = u64;
-pub type Bit32u = u32;
-pub type Bit32s = i32;
-pub type Bit16u = u16;
-pub type Bit16s = i16;
-pub type Bit8u = u8;
-pub type Bit8s = i8;
+pub(crate) const NUM_CHANNELS: usize = 18;
 
 #[repr(u8)]
 #[derive(Copy, Default, Clone, Debug, PartialEq)]
@@ -51,196 +41,141 @@ enum Egk {
     Drum = 0x02,
 }
 
-const OPL_WRITEBUF_SIZE: Bit32u = 1024;
-const OPL_WRITEBUF_DELAY: Bit64u = 2;
-const RSM_FRAC: Bit32u = 10;
-const kslshift: [Bit8u; 4] = [8, 1, 2, 0];
+const OPL_WRITEBUF_SIZE: u32 = 1024;
+const OPL_WRITEBUF_DELAY: u64 = 2;
+const RSM_FRAC: u32 = 10;
+const KSLSHIFT: [u8; 4] = [8, 1, 2, 0];
 const NUM_PORTS: usize = 2;
-const kslrom: [Bit8u; 16] = [
+const KSLROM: [u8; 16] = [
     0, 32, 40, 45, 48, 51, 53, 55, 56, 58, 59, 60, 61, 62, 63, 64,
 ];
 
-const eg_incstep: [[Bit8u; 4]; 4] = [[0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 1, 0], [1, 1, 1, 0]];
+const EG_INCSTEP: [[u8; 4]; 4] = [[0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 1, 0], [1, 1, 1, 0]];
 
-const mt: [Bit8u; 16] = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30];
+const MT: [u8; 16] = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30];
 
-const ch_slot: [Bit8u; NUM_CHANNELS] = [
+const CH_SLOT: [u8; NUM_CHANNELS] = [
     0, 1, 2, 6, 7, 8, 12, 13, 14, 18, 19, 20, 24, 25, 26, 30, 31, 32,
 ];
 
-const ad_slot: [Bit8s; 0x20] = [
+const AD_SLOT: [i8; 0x20] = [
     0, 1, 2, 3, 4, 5, -1, -1, 6, 7, 8, 9, 10, 11, -1, -1, 12, 13, 14, 15, 16, 17, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1,
 ];
 
-const logsinrom: [Bit16u; 256] = [
-    0x859, 0x6c3, 0x607, 0x58b, 0x52e, 0x4e4, 0x4a6, 0x471, 0x443, 0x41a, 0x3f5, 0x3d3, 0x3b5,
-    0x398, 0x37e, 0x365, 0x34e, 0x339, 0x324, 0x311, 0x2ff, 0x2ed, 0x2dc, 0x2cd, 0x2bd, 0x2af,
-    0x2a0, 0x293, 0x286, 0x279, 0x26d, 0x261, 0x256, 0x24b, 0x240, 0x236, 0x22c, 0x222, 0x218,
-    0x20f, 0x206, 0x1fd, 0x1f5, 0x1ec, 0x1e4, 0x1dc, 0x1d4, 0x1cd, 0x1c5, 0x1be, 0x1b7, 0x1b0,
-    0x1a9, 0x1a2, 0x19b, 0x195, 0x18f, 0x188, 0x182, 0x17c, 0x177, 0x171, 0x16b, 0x166, 0x160,
-    0x15b, 0x155, 0x150, 0x14b, 0x146, 0x141, 0x13c, 0x137, 0x133, 0x12e, 0x129, 0x125, 0x121,
-    0x11c, 0x118, 0x114, 0x10f, 0x10b, 0x107, 0x103, 0x0ff, 0x0fb, 0x0f8, 0x0f4, 0x0f0, 0x0ec,
-    0x0e9, 0x0e5, 0x0e2, 0x0de, 0x0db, 0x0d7, 0x0d4, 0x0d1, 0x0cd, 0x0ca, 0x0c7, 0x0c4, 0x0c1,
-    0x0be, 0x0bb, 0x0b8, 0x0b5, 0x0b2, 0x0af, 0x0ac, 0x0a9, 0x0a7, 0x0a4, 0x0a1, 0x09f, 0x09c,
-    0x099, 0x097, 0x094, 0x092, 0x08f, 0x08d, 0x08a, 0x088, 0x086, 0x083, 0x081, 0x07f, 0x07d,
-    0x07a, 0x078, 0x076, 0x074, 0x072, 0x070, 0x06e, 0x06c, 0x06a, 0x068, 0x066, 0x064, 0x062,
-    0x060, 0x05e, 0x05c, 0x05b, 0x059, 0x057, 0x055, 0x053, 0x052, 0x050, 0x04e, 0x04d, 0x04b,
-    0x04a, 0x048, 0x046, 0x045, 0x043, 0x042, 0x040, 0x03f, 0x03e, 0x03c, 0x03b, 0x039, 0x038,
-    0x037, 0x035, 0x034, 0x033, 0x031, 0x030, 0x02f, 0x02e, 0x02d, 0x02b, 0x02a, 0x029, 0x028,
-    0x027, 0x026, 0x025, 0x024, 0x023, 0x022, 0x021, 0x020, 0x01f, 0x01e, 0x01d, 0x01c, 0x01b,
-    0x01a, 0x019, 0x018, 0x017, 0x017, 0x016, 0x015, 0x014, 0x014, 0x013, 0x012, 0x011, 0x011,
-    0x010, 0x00f, 0x00f, 0x00e, 0x00d, 0x00d, 0x00c, 0x00c, 0x00b, 0x00a, 0x00a, 0x009, 0x009,
-    0x008, 0x008, 0x007, 0x007, 0x007, 0x006, 0x006, 0x005, 0x005, 0x005, 0x004, 0x004, 0x004,
-    0x003, 0x003, 0x003, 0x002, 0x002, 0x002, 0x002, 0x001, 0x001, 0x001, 0x001, 0x001, 0x001,
-    0x001, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000,
-];
-
-const exprom: [Bit16u; 256] = [
-    0x7fa, 0x7f5, 0x7ef, 0x7ea, 0x7e4, 0x7df, 0x7da, 0x7d4, 0x7cf, 0x7c9, 0x7c4, 0x7bf, 0x7b9,
-    0x7b4, 0x7ae, 0x7a9, 0x7a4, 0x79f, 0x799, 0x794, 0x78f, 0x78a, 0x784, 0x77f, 0x77a, 0x775,
-    0x770, 0x76a, 0x765, 0x760, 0x75b, 0x756, 0x751, 0x74c, 0x747, 0x742, 0x73d, 0x738, 0x733,
-    0x72e, 0x729, 0x724, 0x71f, 0x71a, 0x715, 0x710, 0x70b, 0x706, 0x702, 0x6fd, 0x6f8, 0x6f3,
-    0x6ee, 0x6e9, 0x6e5, 0x6e0, 0x6db, 0x6d6, 0x6d2, 0x6cd, 0x6c8, 0x6c4, 0x6bf, 0x6ba, 0x6b5,
-    0x6b1, 0x6ac, 0x6a8, 0x6a3, 0x69e, 0x69a, 0x695, 0x691, 0x68c, 0x688, 0x683, 0x67f, 0x67a,
-    0x676, 0x671, 0x66d, 0x668, 0x664, 0x65f, 0x65b, 0x657, 0x652, 0x64e, 0x649, 0x645, 0x641,
-    0x63c, 0x638, 0x634, 0x630, 0x62b, 0x627, 0x623, 0x61e, 0x61a, 0x616, 0x612, 0x60e, 0x609,
-    0x605, 0x601, 0x5fd, 0x5f9, 0x5f5, 0x5f0, 0x5ec, 0x5e8, 0x5e4, 0x5e0, 0x5dc, 0x5d8, 0x5d4,
-    0x5d0, 0x5cc, 0x5c8, 0x5c4, 0x5c0, 0x5bc, 0x5b8, 0x5b4, 0x5b0, 0x5ac, 0x5a8, 0x5a4, 0x5a0,
-    0x59c, 0x599, 0x595, 0x591, 0x58d, 0x589, 0x585, 0x581, 0x57e, 0x57a, 0x576, 0x572, 0x56f,
-    0x56b, 0x567, 0x563, 0x560, 0x55c, 0x558, 0x554, 0x551, 0x54d, 0x549, 0x546, 0x542, 0x53e,
-    0x53b, 0x537, 0x534, 0x530, 0x52c, 0x529, 0x525, 0x522, 0x51e, 0x51b, 0x517, 0x514, 0x510,
-    0x50c, 0x509, 0x506, 0x502, 0x4ff, 0x4fb, 0x4f8, 0x4f4, 0x4f1, 0x4ed, 0x4ea, 0x4e7, 0x4e3,
-    0x4e0, 0x4dc, 0x4d9, 0x4d6, 0x4d2, 0x4cf, 0x4cc, 0x4c8, 0x4c5, 0x4c2, 0x4be, 0x4bb, 0x4b8,
-    0x4b5, 0x4b1, 0x4ae, 0x4ab, 0x4a8, 0x4a4, 0x4a1, 0x49e, 0x49b, 0x498, 0x494, 0x491, 0x48e,
-    0x48b, 0x488, 0x485, 0x482, 0x47e, 0x47b, 0x478, 0x475, 0x472, 0x46f, 0x46c, 0x469, 0x466,
-    0x463, 0x460, 0x45d, 0x45a, 0x457, 0x454, 0x451, 0x44e, 0x44b, 0x448, 0x445, 0x442, 0x43f,
-    0x43c, 0x439, 0x436, 0x433, 0x430, 0x42d, 0x42a, 0x428, 0x425, 0x422, 0x41f, 0x41c, 0x419,
-    0x416, 0x414, 0x411, 0x40e, 0x40b, 0x408, 0x406, 0x403, 0x400,
-];
-
-pub type envelope_sinfunc = fn(phase: Bit16u, envelope: Bit16u) -> Bit16s;
-const OPL3_EnvelopeCalcSin0_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin0;
-const OPL3_EnvelopeCalcSin1_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin1;
-const OPL3_EnvelopeCalcSin2_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin2;
-const OPL3_EnvelopeCalcSin3_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin3;
-const OPL3_EnvelopeCalcSin4_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin4;
-const OPL3_EnvelopeCalcSin5_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin5;
-const OPL3_EnvelopeCalcSin6_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin6;
-const OPL3_EnvelopeCalcSin7_Ptr: envelope_sinfunc = OPL3::EnvelopeCalcSin7;
-const envelope_sin: [envelope_sinfunc; 8] = [
-    OPL3_EnvelopeCalcSin0_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin1_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin2_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin3_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin4_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin5_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin6_Ptr as envelope_sinfunc,
-    OPL3_EnvelopeCalcSin7_Ptr as envelope_sinfunc,
+type SinFunc = fn(phase: u16, envelope: u16) -> i16;
+const ENVELOPE_SIN: [SinFunc; 8] = [
+    Envelope::CalcSin0,
+    Envelope::CalcSin1,
+    Envelope::CalcSin2,
+    Envelope::CalcSin3,
+    Envelope::CalcSin4,
+    Envelope::CalcSin5,
+    Envelope::CalcSin6,
+    Envelope::CalcSin7,
 ];
 
 #[derive(Debug, Default, Copy, Clone)]
-pub struct _opl3_writebuf {
-    pub time: Bit64u,
-    pub reg: Bit16u,
-    pub data: Bit8u,
-}
-pub type opl3_writebuf = _opl3_writebuf;
-
-pub struct OPL3 {
-    pub channel: [opl3_channel; 18usize],
-    pub slot: [opl3_slot; 36usize],
-    pub timer: Bit16u,
-    pub eg_timer: Bit64u,
-    pub eg_timerrem: Bit8u,
-    pub eg_state: Bit8u,
-    pub eg_add: Bit8u,
-    pub newm: Bit8u,
-    pub nts: Bit8u,
-    pub rhy: Bit8u,
-    pub vibpos: Bit8u,
-    pub vibshift: Bit8u,
-    pub tremolo: Bit8u,
-    pub tremolopos: Bit8u,
-    pub tremoloshift: Bit8u,
-    pub noise: Bit32u,
-    pub zeromod: Bit16s,
-    pub mixbuff: [Bit32s; 2usize],
-    pub rm_hh_bit2: Bit8u,
-    pub rm_hh_bit3: Bit8u,
-    pub rm_hh_bit7: Bit8u,
-    pub rm_hh_bit8: Bit8u,
-    pub rm_tc_bit3: Bit8u,
-    pub rm_tc_bit5: Bit8u,
-    pub rateratio: Bit32s,
-    pub samplecnt: Bit32s,
-    pub oldsamples: [Bit16s; 2usize],
-    pub samples: [Bit16s; 2usize],
-    pub writebuf_samplecnt: Bit64u,
-    pub writebuf_cur: Bit32u,
-    pub writebuf_last: Bit32u,
-    pub writebuf_lasttime: Bit64u,
-    pub writebuf: [opl3_writebuf; OPL_WRITEBUF_SIZE as usize],
-    pub data4: Bit8u,
-    pub port: u16,
+struct _Opl3_Writebuf {
+    time: u64,
+    reg: u16,
+    data: u8,
 }
 
 #[derive(Debug, Default, Copy, Clone)]
-pub struct _opl3_slot {
-    pub channel: *mut opl3_channel,
-    pub chip: *mut OPL3,
-    pub out: Bit16s,
-    pub fbmod: Bit16s,
-    pub mod_: *mut Bit16s,
-    pub prout: Bit16s,
-    pub eg_rout: Bit16s,
-    pub eg_out: Bit16s,
-    pub eg_gen: EnvelopeGenNum,
-    pub eg_ksl: Bit8u,
-    pub trem: *mut Bit8u,
-    pub reg_vib: Bit8u,
-    pub reg_type: Bit8u,
-    pub reg_ksr: Bit8u,
-    pub reg_mult: Bit8u,
-    pub reg_ksl: Bit8u,
-    pub reg_tl: Bit8u,
-    pub reg_ar: Bit8u,
-    pub reg_dr: Bit8u,
-    pub reg_sl: Bit8u,
-    pub reg_rr: Bit8u,
-    pub reg_wf: Bit8u,
-    pub key: Bit8u,
-    pub pg_reset: Bit32u,
-    pub pg_phase: Bit32u,
-    pub pg_phase_out: Bit16u,
-    pub slot_num: Bit8u,
+struct _Opl3Slot {
+    channel: *mut _Opl3Channel,
+    chip: *mut _OPL3,
+    out: i16,
+    fbmod: i16,
+    mod_: *mut i16,
+    prout: i16,
+    eg_rout: i16,
+    eg_out: i16,
+    eg_gen: EnvelopeGenNum,
+    eg_ksl: u8,
+    trem: *mut u8,
+    reg_vib: u8,
+    reg_type: u8,
+    reg_ksr: u8,
+    reg_mult: u8,
+    reg_ksl: u8,
+    reg_tl: u8,
+    reg_ar: u8,
+    reg_dr: u8,
+    reg_sl: u8,
+    reg_rr: u8,
+    reg_wf: u8,
+    key: u8,
+    pg_reset: u32,
+    pg_phase: u32,
+    pg_phase_out: u16,
+    slot_num: u8,
 }
-pub type opl3_slot = _opl3_slot;
 
 #[derive(Debug, Default, Copy, Clone)]
-pub struct _opl3_channel {
-    pub slots: [*mut opl3_slot; 2usize],
-    pub pair: *mut opl3_channel,
-    pub chip: *mut OPL3,
-    pub out: [*mut Bit16s; 4usize],
-    pub chtype: ChType,
-    pub f_num: Bit16u,
-    pub block: Bit8u,
-    pub fb: Bit8u,
-    pub con: Bit8u,
-    pub alg: Bit8u,
-    pub ksv: Bit8u,
-    pub cha: Bit16u,
-    pub chb: Bit16u,
-    pub ch_num: Bit8u,
+struct _Opl3Channel {
+    slots: [*mut _Opl3Slot; 2usize],
+    pair: *mut _Opl3Channel,
+    chip: *mut _OPL3,
+    out: [*mut i16; 4usize],
+    chtype: ChType,
+    f_num: u16,
+    block: u8,
+    fb: u8,
+    con: u8,
+    alg: u8,
+    ksv: u8,
+    cha: u16,
+    chb: u16,
+    ch_num: u8,
 }
-pub type opl3_channel = _opl3_channel;
 
-impl OPL3 {
-    pub fn new() -> OPL3 {
-        OPL3 {
-            channel: [opl3_channel::default(); 18usize],
-            slot: [opl3_slot::default(); 36usize],
+pub struct _OPL3 {
+    channel: [_Opl3Channel; 18usize],
+    slot: [_Opl3Slot; 36usize],
+    timer: u16,
+    eg_timer: u64,
+    eg_timerrem: u8,
+    eg_state: u8,
+    eg_add: u8,
+    newm: u8,
+    nts: u8,
+    rhy: u8,
+    vibpos: u8,
+    vibshift: u8,
+    tremolo: u8,
+    tremolopos: u8,
+    tremoloshift: u8,
+    noise: u32,
+    zeromod: i16,
+    mixbuff: [i32; 2usize],
+    rm_hh_bit2: u8,
+    rm_hh_bit3: u8,
+    rm_hh_bit7: u8,
+    rm_hh_bit8: u8,
+    rm_tc_bit3: u8,
+    rm_tc_bit5: u8,
+    rateratio: i32,
+    samplecnt: i32,
+    oldsamples: [i16; 2usize],
+    samples: [i16; 2usize],
+    writebuf_samplecnt: u64,
+    writebuf_cur: u32,
+    writebuf_last: u32,
+    writebuf_lasttime: u64,
+    writebuf: [_Opl3_Writebuf; OPL_WRITEBUF_SIZE as usize],
+    data4: u8,
+    port: u16,
+}
+
+#[derive(Clone)]
+pub struct Opl3(Rc<RefCell<_OPL3>>);
+impl Opl3 {
+    pub fn new() -> Opl3 {
+        Opl3(Rc::new(RefCell::new(_OPL3 {
+            channel: [_Opl3Channel::default(); 18usize],
+            slot: [_Opl3Slot::default(); 36usize],
             timer: 0,
             eg_timer: 0,
             eg_timerrem: 0,
@@ -271,41 +206,42 @@ impl OPL3 {
             writebuf_cur: 0,
             writebuf_last: 0,
             writebuf_lasttime: 0,
-            writebuf: [opl3_writebuf::default(); OPL_WRITEBUF_SIZE as usize],
+            writebuf: [_Opl3_Writebuf::default(); OPL_WRITEBUF_SIZE as usize],
             data4: 0,
             port: 0,
-        }
+        })))
     }
 
-    pub fn init(chip: *mut OPL3, cpu: *mut CPU_t) {
+    pub fn init(&mut self, cpu: *mut CPU_t) {
         unsafe {
-            Self::Reset(chip, SAMPLE_RATE as Bit32u);
+            self.reset(SAMPLE_RATE as u32);
 
             let mut read_bs = VecDeque::new();
             let mut read_ws = VecDeque::new();
             let mut write_bs = VecDeque::new();
             let mut write_ws = VecDeque::new();
             for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(Self::read(chip)));
+                read_bs.push_back(Some(self.read()));
                 read_ws.push_back(None);
-                write_bs.push_back(Some(Self::write(chip)));
+                write_bs.push_back(Some(self.write()));
                 write_ws.push_back(None);
             }
             (*cpu).register_ports_cbs(0x388, read_bs, read_ws, write_bs, write_ws);
         }
     }
 
-    pub fn WriteReg(chip: *mut OPL3, reg: Bit16u, v: Bit8u) {
+    fn write_reg(&mut self, reg: u16, v: u8) {
         unsafe {
-            let high = ((reg >> 8) & 0x01) as Bit8u;
-            let regm = (reg & 0xff) as Bit8u;
+            let chip = self.chip();
+            let high = ((reg >> 8) & 0x01) as u8;
+            let regm = (reg & 0xff) as u8;
             let low = regm & 0x0f;
             let lo_masked = regm & 0xf0;
             match lo_masked {
                 0x00 => {
                     if high != 0 {
                         match low {
-                            0x04 => Self::ChannelSet4Op(chip, v),
+                            0x04 => self.set_channel_4op(v),
                             0x05 => (*chip).newm = v & 0x01,
                             _ => {}
                         }
@@ -314,52 +250,46 @@ impl OPL3 {
                     }
                 }
                 0x20 | 0x30 | 0x40 | 0x50 | 0x60 | 0x70 | 0x80 | 0x90 | 0xe0 | 0xf0 => {
-                    if let Some(a) = ad_slot.get((regm & 0x1f) as usize) {
+                    if let Some(a) = AD_SLOT.get((regm & 0x1f) as usize) {
                         if *a >= 0 {
-                            let idx = (18 * high + (*a as Bit8u)) as usize;
-                            if let Some(ch) = (*chip).slot.get_mut(idx) {
-                                match lo_masked {
-                                    0x20 | 0x30 => Self::SlotWrite20(ch, v),
-                                    0x40 | 0x50 => Self::SlotWrite40(ch, v),
-                                    0x60 | 0x70 => Self::SlotWrite60(ch, v),
-                                    0x80 | 0x90 => Self::SlotWrite80(ch, v),
-                                    0xe0 | 0xf0 => Self::SlotWriteE0(ch, v),
-                                    _ => {}
-                                }
+                            let idx = (18 * high + (*a as u8)) as usize;
+                            match lo_masked {
+                                0x20 | 0x30 => self.write_slot20(idx, v),
+                                0x40 | 0x50 => self.write_slot40(idx, v),
+                                0x60 | 0x70 => self.write_slot60(idx, v),
+                                0x80 | 0x90 => self.write_slot80(idx, v),
+                                0xe0 | 0xf0 => self.write_slotE0(idx, v),
+                                _ => {}
                             }
                         }
                     }
                 }
                 0xa0 => {
                     if low < 9 {
-                        if let Some(ch) = (*chip).channel.get_mut((9 * high + low) as usize) {
-                            Self::ChannelWriteA0(ch, v);
-                        }
+                        self.write_channelA0((9 * high + low) as usize, v);
                     }
                 }
                 0xb0 => {
                     if regm == 0xbd && high == 0 {
                         (*chip).tremoloshift = (((v >> 7) ^ 1) << 1) + 2;
                         (*chip).vibshift = ((v >> 6) & 0x01) ^ 1;
-                        Self::ChannelUpdateRhythm(chip, v);
+                        self.update_channel_rhythm(v);
                     } else if low < 9 {
                         let idx = (9 * high + low) as usize;
                         if idx >= (*chip).channel.len() {
                             return;
                         }
-                        Self::ChannelWriteB0(&mut (*chip).channel[idx], v);
+                        self.write_channelB0(idx, v);
                         if (v & 0x20) != 0 {
-                            Self::ChannelKeyOn(&mut (*chip).channel[idx]);
+                            self.keyon_channel(idx);
                         } else {
-                            Self::ChannelKeyOff(&mut (*chip).channel[idx]);
+                            self.keyoff_channel(idx);
                         }
                     }
                 }
                 0xc0 => {
                     if low < 9 {
-                        if let Some(ch) = (*chip).channel.get_mut((9 * high + low) as usize) {
-                            Self::ChannelWriteC0(ch, v);
-                        }
+                        self.write_channelC0((9 * high + low) as usize, v);
                     }
                 }
                 _ => {}
@@ -367,33 +297,41 @@ impl OPL3 {
         }
     }
 
-    pub fn GenerateStream(chip: *mut OPL3, sndptr: *mut Bit16s, len: Bit32u, numsamples: Bit32u) {
+    pub fn generate_stream(&mut self, sndptr: *mut i16, len: u32, numsamples: u32) {
         unsafe {
             for _ in 0..numsamples {
-                Self::GenerateResampled(chip, sndptr, len);
+                self.generate_resampled(sndptr, len);
                 let _ = sndptr.add(2);
             }
         }
     }
 
-    fn EnvelopeUpdateKSL(slot: *mut opl3_slot) {
+    fn update_envelopeKSL(&mut self, slot_idx: usize) {
         unsafe {
-            let idx = ((*(*slot).channel).f_num >> 6) as usize;
-            if let Some(rom) = kslrom.get(idx) {
-                let mut ksl: Bit16s =
-                    ((*rom as Bit16s) << 2) - (((0x08 - (*(*slot).channel).block) as Bit16s) << 5);
+            let slot = &mut self.0.borrow_mut().slot[slot_idx];
+            let idx = ((*slot.channel).f_num >> 6) as usize;
+            if let Some(rom) = KSLROM.get(idx) {
+                let mut ksl: i16 =
+                    ((*rom as i16) << 2) - (((0x08 - (*slot.channel).block) as i16) << 5);
                 ksl = max(0, ksl);
-                (*slot).eg_ksl = ksl as Bit8u;
+                slot.eg_ksl = ksl as u8;
             }
         }
     }
 
-    fn ChannelSetupAlg(channel: *mut opl3_channel) {
+    fn set_channel_alg(&mut self, ch_idx: usize, is_pair: bool) {
         unsafe {
+            let chip = self.chip();
+            let channel = if is_pair {
+                self.0.borrow_mut().channel[ch_idx].pair
+            } else {
+                &mut self.0.borrow_mut().channel[ch_idx] as *mut _Opl3Channel
+            };
             if (*channel).chtype == ChType::Drum {
-                if (*channel).ch_num == 7 || (*channel).ch_num == 8 {
-                    (*(*channel).slots[0]).mod_ = &mut (*(*channel).chip).zeromod;
-                    (*(*channel).slots[1]).mod_ = &mut (*(*channel).chip).zeromod;
+                let ch_num = (*channel).ch_num;
+                if ch_num == 7 || ch_num == 8 {
+                    (*(*channel).slots[0]).mod_ = &mut (*chip).zeromod;
+                    (*(*channel).slots[1]).mod_ = &mut (*chip).zeromod;
                     return;
                 }
                 match (*channel).alg & 0x01 {
@@ -403,7 +341,7 @@ impl OPL3 {
                     }
                     0x01 => {
                         (*(*channel).slots[0]).mod_ = &mut (*(*channel).slots[0]).fbmod;
-                        (*(*channel).slots[1]).mod_ = &mut (*(*channel).chip).zeromod;
+                        (*(*channel).slots[1]).mod_ = &mut (*chip).zeromod;
                     }
                     _ => {}
                 }
@@ -413,10 +351,10 @@ impl OPL3 {
                 return;
             }
             if ((*channel).alg & 0x04) != 0 {
-                (*(*channel).pair).out[0] = &mut (*(*channel).chip).zeromod;
-                (*(*channel).pair).out[1] = &mut (*(*channel).chip).zeromod;
-                (*(*channel).pair).out[2] = &mut (*(*channel).chip).zeromod;
-                (*(*channel).pair).out[3] = &mut (*(*channel).chip).zeromod;
+                (*(*channel).pair).out[0] = &mut (*chip).zeromod;
+                (*(*channel).pair).out[1] = &mut (*chip).zeromod;
+                (*(*channel).pair).out[2] = &mut (*chip).zeromod;
+                (*(*channel).pair).out[3] = &mut (*chip).zeromod;
                 match (*channel).alg & 0x03 {
                     0x00 => {
                         (*(*(*channel).pair).slots[0]).mod_ =
@@ -426,43 +364,43 @@ impl OPL3 {
                         (*(*channel).slots[0]).mod_ = &mut (*(*(*channel).pair).slots[1]).out;
                         (*(*channel).slots[1]).mod_ = &mut (*(*channel).slots[0]).out;
                         (*channel).out[0] = &mut (*(*channel).slots[1]).out;
-                        (*channel).out[1] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[2] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[3] = &mut (*(*channel).chip).zeromod;
+                        (*channel).out[1] = &mut (*chip).zeromod;
+                        (*channel).out[2] = &mut (*chip).zeromod;
+                        (*channel).out[3] = &mut (*chip).zeromod;
                     }
                     0x01 => {
                         (*(*(*channel).pair).slots[0]).mod_ =
                             &mut (*(*(*channel).pair).slots[0]).fbmod;
                         (*(*(*channel).pair).slots[1]).mod_ =
                             &mut (*(*(*channel).pair).slots[0]).out;
-                        (*(*channel).slots[0]).mod_ = &mut (*(*channel).chip).zeromod;
+                        (*(*channel).slots[0]).mod_ = &mut (*chip).zeromod;
                         (*(*channel).slots[1]).mod_ = &mut (*(*channel).slots[0]).out;
                         (*channel).out[0] = &mut (*(*(*channel).pair).slots[1]).out;
                         (*channel).out[1] = &mut (*(*channel).slots[1]).out;
-                        (*channel).out[2] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[3] = &mut (*(*channel).chip).zeromod;
+                        (*channel).out[2] = &mut (*chip).zeromod;
+                        (*channel).out[3] = &mut (*chip).zeromod;
                     }
                     0x02 => {
                         (*(*(*channel).pair).slots[0]).mod_ =
                             &mut (*(*(*channel).pair).slots[0]).fbmod;
-                        (*(*(*channel).pair).slots[1]).mod_ = &mut (*(*channel).chip).zeromod;
+                        (*(*(*channel).pair).slots[1]).mod_ = &mut (*chip).zeromod;
                         (*(*channel).slots[0]).mod_ = &mut (*(*(*channel).pair).slots[1]).out;
                         (*(*channel).slots[1]).mod_ = &mut (*(*channel).slots[0]).out;
                         (*channel).out[0] = &mut (*(*(*channel).pair).slots[0]).out;
                         (*channel).out[1] = &mut (*(*channel).slots[1]).out;
-                        (*channel).out[2] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[3] = &mut (*(*channel).chip).zeromod;
+                        (*channel).out[2] = &mut (*chip).zeromod;
+                        (*channel).out[3] = &mut (*chip).zeromod;
                     }
                     0x03 => {
                         (*(*(*channel).pair).slots[0]).mod_ =
                             &mut (*(*(*channel).pair).slots[0]).fbmod;
-                        (*(*(*channel).pair).slots[1]).mod_ = &mut (*(*channel).chip).zeromod;
+                        (*(*(*channel).pair).slots[1]).mod_ = &mut (*chip).zeromod;
                         (*(*channel).slots[0]).mod_ = &mut (*(*(*channel).pair).slots[1]).out;
-                        (*(*channel).slots[1]).mod_ = &mut (*(*channel).chip).zeromod;
+                        (*(*channel).slots[1]).mod_ = &mut (*chip).zeromod;
                         (*channel).out[0] = &mut (*(*(*channel).pair).slots[0]).out;
                         (*channel).out[1] = &mut (*(*channel).slots[0]).out;
                         (*channel).out[2] = &mut (*(*channel).slots[1]).out;
-                        (*channel).out[3] = &mut (*(*channel).chip).zeromod;
+                        (*channel).out[3] = &mut (*chip).zeromod;
                     }
                     _ => {}
                 }
@@ -472,17 +410,17 @@ impl OPL3 {
                         (*(*channel).slots[0]).mod_ = &mut (*(*channel).slots[0]).fbmod;
                         (*(*channel).slots[1]).mod_ = &mut (*(*channel).slots[0]).out;
                         (*channel).out[0] = &mut (*(*channel).slots[1]).out;
-                        (*channel).out[1] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[2] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[3] = &mut (*(*channel).chip).zeromod;
+                        (*channel).out[1] = &mut (*chip).zeromod;
+                        (*channel).out[2] = &mut (*chip).zeromod;
+                        (*channel).out[3] = &mut (*chip).zeromod;
                     }
                     0x01 => {
                         (*(*channel).slots[0]).mod_ = &mut (*(*channel).slots[0]).fbmod;
-                        (*(*channel).slots[1]).mod_ = &mut (*(*channel).chip).zeromod;
+                        (*(*channel).slots[1]).mod_ = &mut (*chip).zeromod;
                         (*channel).out[0] = &mut (*(*channel).slots[0]).out;
                         (*channel).out[1] = &mut (*(*channel).slots[1]).out;
-                        (*channel).out[2] = &mut (*(*channel).chip).zeromod;
-                        (*channel).out[3] = &mut (*(*channel).chip).zeromod;
+                        (*channel).out[2] = &mut (*chip).zeromod;
+                        (*channel).out[3] = &mut (*chip).zeromod;
                     }
                     _ => {}
                 }
@@ -490,8 +428,9 @@ impl OPL3 {
         }
     }
 
-    fn ChannelSet4Op(chip: *mut OPL3, data: Bit8u) {
+    fn set_channel_4op(&mut self, data: u8) {
         unsafe {
+            let chip = self.chip();
             for bit in 0u8..6 {
                 let mut chnum = bit;
                 if bit >= 3 {
@@ -510,90 +449,114 @@ impl OPL3 {
         }
     }
 
-    fn SlotWrite20(slot: *mut opl3_slot, data: Bit8u) {
+    fn write_slot20(&mut self, slot_idx: usize, data: u8) {
         unsafe {
+            let chip = self.chip();
+            let slot = &mut self.0.borrow_mut().slot[slot_idx];
             if ((data >> 7) & 0x01) != 0 {
-                (*slot).trem = &mut (*(*slot).chip).tremolo;
+                slot.trem = &mut (*chip).tremolo;
             } else {
-                (*slot).trem = &mut ((*(*slot).chip).zeromod as Bit8u);
+                slot.trem = &mut ((*chip).zeromod as u8);
             }
-            (*slot).reg_vib = (data >> 6) & 0x01;
-            (*slot).reg_type = (data >> 5) & 0x01;
-            (*slot).reg_ksr = (data >> 4) & 0x01;
-            (*slot).reg_mult = data & 0x0f;
+            slot.reg_vib = (data >> 6) & 0x01;
+            slot.reg_type = (data >> 5) & 0x01;
+            slot.reg_ksr = (data >> 4) & 0x01;
+            slot.reg_mult = data & 0x0f;
         }
     }
 
-    fn SlotWrite40(slot: *mut opl3_slot, data: Bit8u) {
-        unsafe {
-            (*slot).reg_ksl = (data >> 6) & 0x03;
-            (*slot).reg_tl = data & 0x3f;
-            Self::EnvelopeUpdateKSL(slot);
+    fn write_slot40(&mut self, slot_idx: usize, data: u8) {
+        {
+            let slot = &mut self.0.borrow_mut().slot[slot_idx];
+            slot.reg_ksl = (data >> 6) & 0x03;
+            slot.reg_tl = data & 0x3f;
+        }
+        self.update_envelopeKSL(slot_idx);
+    }
+
+    fn write_slot60(&mut self, slot_idx: usize, data: u8) {
+        let slot = &mut self.0.borrow_mut().slot[slot_idx];
+        slot.reg_ar = (data >> 4) & 0x0f;
+        slot.reg_dr = data & 0x0f;
+    }
+
+    fn write_slot80(&mut self, slot_idx: usize, data: u8) {
+        let slot = &mut self.0.borrow_mut().slot[slot_idx];
+        slot.reg_sl = (data >> 4) & 0x0f;
+        if slot.reg_sl == 0x0f {
+            slot.reg_sl = 0x1f;
+        }
+        slot.reg_rr = data & 0x0f;
+    }
+
+    fn write_slotE0(&mut self, slot_idx: usize, data: u8) {
+        let newm = self.0.borrow_mut().newm;
+        let slot = &mut self.0.borrow_mut().slot[slot_idx];
+        slot.reg_wf = data & 0x07;
+        if newm == 0x00 {
+            slot.reg_wf &= 0x03;
         }
     }
 
-    fn SlotWrite60(slot: *mut opl3_slot, data: Bit8u) {
+    fn write_channelA0(&mut self, ch_idx: usize, data: u8) {
         unsafe {
-            (*slot).reg_ar = (data >> 4) & 0x0f;
-            (*slot).reg_dr = data & 0x0f;
-        }
-    }
-
-    fn SlotWrite80(slot: *mut opl3_slot, data: Bit8u) {
-        unsafe {
-            (*slot).reg_sl = (data >> 4) & 0x0f;
-            if (*slot).reg_sl == 0x0f {
-                (*slot).reg_sl = 0x1f;
+            let newm = self.0.borrow_mut().newm;
+            let nts = self.0.borrow_mut().nts;
+            let chtype = {
+                let channel = &mut self.0.borrow_mut().channel[ch_idx];
+                let chtype = channel.chtype;
+                if newm != 0 && chtype == ChType::Op4_2 {
+                    return;
+                }
+                channel.f_num = (channel.f_num & 0x300) | data as u16;
+                channel.ksv = (channel.block << 1) | ((channel.f_num >> (0x09 - nts)) & 0x01) as u8;
+                chtype
+            };
+            self.update_envelopeKSL(0);
+            self.update_envelopeKSL(1);
+            if newm != 0 && chtype == ChType::Op4 {
+                {
+                    let channel = &mut self.0.borrow_mut().channel[ch_idx];
+                    let pair = channel.pair;
+                    (*pair).f_num = channel.f_num;
+                    (*pair).ksv = channel.ksv;
+                }
+                self.update_envelopeKSL(0);
+                self.update_envelopeKSL(1);
             }
-            (*slot).reg_rr = data & 0x0f;
         }
     }
 
-    fn SlotWriteE0(slot: *mut opl3_slot, data: Bit8u) {
+    fn keyon_envelope(&mut self, ch_idx: usize, slot_idx: usize, is_pair: bool, type_: Egk) {
         unsafe {
-            (*slot).reg_wf = data & 0x07;
-            if (*(*slot).chip).newm == 0x00 {
-                (*slot).reg_wf &= 0x03;
-            }
+            let channel = if is_pair {
+                &mut self.0.borrow_mut().channel[ch_idx] as *mut _Opl3Channel
+            } else {
+                self.0.borrow_mut().channel[ch_idx].pair
+            };
+            let slot = (*channel).slots[slot_idx];
+            (*slot).key |= type_ as u8;
         }
     }
 
-    fn ChannelWriteA0(channel: *mut opl3_channel, data: Bit8u) {
+    fn keyoff_envelope(&mut self, ch_idx: usize, slot_idx: usize, is_pair: bool, type_: Egk) {
         unsafe {
-            if (*(*channel).chip).newm != 0 && (*channel).chtype == ChType::Op4_2 {
-                return;
-            }
-            (*channel).f_num = ((*channel).f_num & 0x300) | data as Bit16u;
-            (*channel).ksv = ((*channel).block << 1)
-                | (((*channel).f_num >> (0x09 - (*(*channel).chip).nts)) & 0x01) as Bit8u;
-            Self::EnvelopeUpdateKSL((*channel).slots[0]);
-            Self::EnvelopeUpdateKSL((*channel).slots[1]);
-            if (*(*channel).chip).newm != 0 && (*channel).chtype == ChType::Op4 {
-                (*(*channel).pair).f_num = (*channel).f_num;
-                (*(*channel).pair).ksv = (*channel).ksv;
-                Self::EnvelopeUpdateKSL((*(*channel).pair).slots[0]);
-                Self::EnvelopeUpdateKSL((*(*channel).pair).slots[1]);
-            }
+            let channel = if is_pair {
+                self.0.borrow_mut().channel[ch_idx].pair
+            } else {
+                &mut self.0.borrow_mut().channel[ch_idx]
+            };
+            let slot = (*channel).slots[slot_idx];
+            (*slot).key &= !(type_ as u8);
         }
     }
-
-    fn EnvelopeKeyOn(slot: *mut opl3_slot, type_: Egk) {
+    fn update_channel_rhythm(&mut self, data: u8) {
         unsafe {
-            (*slot).key |= type_ as Bit8u;
-        }
-    }
-
-    fn EnvelopeKeyOff(slot: *mut opl3_slot, type_: Egk) {
-        unsafe {
-            (*slot).key &= !(type_ as Bit8u);
-        }
-    }
-    fn ChannelUpdateRhythm(chip: *mut OPL3, data: Bit8u) {
-        unsafe {
-            let channel6: *mut opl3_channel;
-            let channel7: *mut opl3_channel;
-            let channel8: *mut opl3_channel;
-            // Bit8u chnum;
+            let chip = self.chip();
+            let channel6: *mut _Opl3Channel;
+            let channel7: *mut _Opl3Channel;
+            let channel8: *mut _Opl3Channel;
+            // u8 chnum;
 
             (*chip).rhy = data & 0x3f;
             if (*chip).rhy & 0x20 != 0 {
@@ -615,113 +578,135 @@ impl OPL3 {
                 for chnum in 6..9 {
                     (*chip).channel[chnum].chtype = ChType::Drum;
                 }
-                Self::ChannelSetupAlg(channel6);
-                Self::ChannelSetupAlg(channel7);
-                Self::ChannelSetupAlg(channel8);
+                self.set_channel_alg(6, false);
+                self.set_channel_alg(7, false);
+                self.set_channel_alg(8, false);
                 //hh
                 if ((*chip).rhy & 0x01) != 0 {
-                    Self::EnvelopeKeyOn((*channel7).slots[0], Egk::Drum);
+                    self.keyon_envelope(7, 0, false, Egk::Drum);
                 } else {
-                    Self::EnvelopeKeyOff((*channel7).slots[0], Egk::Drum);
+                    self.keyoff_envelope(7, 0, false, Egk::Drum);
                 }
                 //tc
                 if ((*chip).rhy & 0x02) != 0 {
-                    Self::EnvelopeKeyOn((*channel8).slots[1], Egk::Drum);
+                    self.keyon_envelope(8, 1, false, Egk::Drum);
                 } else {
-                    Self::EnvelopeKeyOff((*channel8).slots[1], Egk::Drum);
+                    self.keyoff_envelope(8, 1, false, Egk::Drum);
                 }
                 //tom
                 if ((*chip).rhy & 0x04) != 0 {
-                    Self::EnvelopeKeyOn((*channel8).slots[0], Egk::Drum);
+                    self.keyon_envelope(8, 0, false, Egk::Drum);
                 } else {
-                    Self::EnvelopeKeyOff((*channel8).slots[0], Egk::Drum);
+                    self.keyoff_envelope(8, 0, false, Egk::Drum);
                 }
                 //sd
                 if ((*chip).rhy & 0x08) != 0 {
-                    Self::EnvelopeKeyOn((*channel7).slots[1], Egk::Drum);
+                    self.keyon_envelope(7, 1, false, Egk::Drum);
                 } else {
-                    Self::EnvelopeKeyOff((*channel7).slots[1], Egk::Drum);
+                    self.keyoff_envelope(7, 1, false, Egk::Drum);
                 }
                 //bd
                 if ((*chip).rhy & 0x10) != 0 {
-                    Self::EnvelopeKeyOn((*channel6).slots[0], Egk::Drum);
-                    Self::EnvelopeKeyOn((*channel6).slots[1], Egk::Drum);
+                    self.keyon_envelope(6, 0, false, Egk::Drum);
+                    self.keyon_envelope(6, 1, false, Egk::Drum);
                 } else {
-                    Self::EnvelopeKeyOff((*channel6).slots[0], Egk::Drum);
-                    Self::EnvelopeKeyOff((*channel6).slots[1], Egk::Drum);
+                    self.keyoff_envelope(6, 0, false, Egk::Drum);
+                    self.keyoff_envelope(6, 1, false, Egk::Drum);
                 }
             } else {
                 for chnum in 6..9 {
                     (*chip).channel[chnum].chtype = ChType::Op2;
-                    Self::ChannelSetupAlg(&mut (*chip).channel[chnum]);
-                    Self::EnvelopeKeyOff((*chip).channel[chnum].slots[0], Egk::Drum);
-                    Self::EnvelopeKeyOff((*chip).channel[chnum].slots[1], Egk::Drum);
+                    self.set_channel_alg(chnum, false);
+                    self.keyoff_envelope(chnum, 0, true, Egk::Drum);
+                    self.keyoff_envelope(chnum, 1, true, Egk::Drum);
                 }
             }
         }
     }
 
-    fn ChannelWriteB0(channel: *mut opl3_channel, data: Bit8u) {
+    fn write_channelB0(&mut self, ch_idx: usize, data: u8) {
         unsafe {
-            if (*(*channel).chip).newm != 0 && (*channel).chtype == ChType::Op4_2 {
-                return;
-            }
-            (*channel).f_num = ((*channel).f_num & 0xff) | (((data & 0x03) as Bit16u) << 8);
-            (*channel).block = (data >> 2) & 0x07;
-            (*channel).ksv = ((*channel).block << 1)
-                | (((*channel).f_num >> (0x09 - (*(*channel).chip).nts)) & 0x01) as Bit8u;
-            Self::EnvelopeUpdateKSL((*channel).slots[0]);
-            Self::EnvelopeUpdateKSL((*channel).slots[1]);
-            if (*(*channel).chip).newm != 0 && (*channel).chtype == ChType::Op4 {
-                (*(*channel).pair).f_num = (*channel).f_num;
-                (*(*channel).pair).block = (*channel).block;
-                (*(*channel).pair).ksv = (*channel).ksv;
-                Self::EnvelopeUpdateKSL((*(*channel).pair).slots[0]);
-                Self::EnvelopeUpdateKSL((*(*channel).pair).slots[1]);
+            let newm = self.0.borrow_mut().newm;
+            let nts = self.0.borrow_mut().nts;
+            let chtype = {
+                let channel = &mut self.0.borrow_mut().channel[ch_idx];
+                let chtype = channel.chtype;
+                if newm != 0 && chtype == ChType::Op4_2 {
+                    return;
+                }
+                channel.f_num = (channel.f_num & 0xff) | (((data & 0x03) as u16) << 8);
+                channel.block = (data >> 2) & 0x07;
+                channel.ksv = (channel.block << 1) | ((channel.f_num >> (0x09 - nts)) & 0x01) as u8;
+                chtype
+            };
+            self.update_envelopeKSL(0);
+            self.update_envelopeKSL(1);
+            if newm != 0 && chtype == ChType::Op4 {
+                {
+                    let channel = &mut self.0.borrow_mut().channel[ch_idx];
+                    let pair = channel.pair;
+                    (*pair).f_num = channel.f_num;
+                    (*pair).block = channel.block;
+                    (*pair).ksv = channel.ksv;
+                }
+                self.update_envelopeKSL(0);
+                self.update_envelopeKSL(1);
             }
         }
     }
 
-    fn ChannelKeyOn(channel: *mut opl3_channel) {
+    fn keyon_channel(&mut self, ch_idx: usize) {
         unsafe {
+            let channel = {
+                let x: *mut _Opl3Channel = &mut self.0.borrow_mut().channel[ch_idx];
+                x
+            };
             if (*(*channel).chip).newm != 0 {
                 if (*channel).chtype == ChType::Op4 {
-                    Self::EnvelopeKeyOn((*channel).slots[0], Egk::Norm);
-                    Self::EnvelopeKeyOn((*channel).slots[1], Egk::Norm);
-                    Self::EnvelopeKeyOn((*(*channel).pair).slots[0], Egk::Norm);
-                    Self::EnvelopeKeyOn((*(*channel).pair).slots[1], Egk::Norm);
+                    self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
+                    self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
+                    self.keyon_envelope(ch_idx, 0, true, Egk::Norm);
+                    self.keyon_envelope(ch_idx, 1, true, Egk::Norm);
                 } else if (*channel).chtype == ChType::Op2 || (*channel).chtype == ChType::Drum {
-                    Self::EnvelopeKeyOn((*channel).slots[0], Egk::Norm);
-                    Self::EnvelopeKeyOn((*channel).slots[1], Egk::Norm);
+                    self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
+                    self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
                 }
             } else {
-                Self::EnvelopeKeyOn((*channel).slots[0], Egk::Norm);
-                Self::EnvelopeKeyOn((*channel).slots[1], Egk::Norm);
+                self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
+                self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
             }
         }
     }
 
-    fn ChannelKeyOff(channel: *mut opl3_channel) {
+    fn keyoff_channel(&mut self, ch_idx: usize) {
         unsafe {
+            let channel = {
+                let x: *mut _Opl3Channel = &mut self.0.borrow_mut().channel[ch_idx];
+                x
+            };
             if (*(*channel).chip).newm != 0 {
                 if (*channel).chtype == ChType::Op4 {
-                    Self::EnvelopeKeyOff((*channel).slots[0], Egk::Norm);
-                    Self::EnvelopeKeyOff((*channel).slots[1], Egk::Norm);
-                    Self::EnvelopeKeyOff((*(*channel).pair).slots[0], Egk::Norm);
-                    Self::EnvelopeKeyOff((*(*channel).pair).slots[1], Egk::Norm);
+                    self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
+                    self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
+                    self.keyoff_envelope(ch_idx, 0, true, Egk::Norm);
+                    self.keyoff_envelope(ch_idx, 1, true, Egk::Norm);
                 } else if (*channel).chtype == ChType::Op2 || (*channel).chtype == ChType::Drum {
-                    Self::EnvelopeKeyOff((*channel).slots[0], Egk::Norm);
-                    Self::EnvelopeKeyOff((*channel).slots[1], Egk::Norm);
+                    self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
+                    self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
                 }
             } else {
-                Self::EnvelopeKeyOff((*channel).slots[0], Egk::Norm);
-                Self::EnvelopeKeyOff((*channel).slots[1], Egk::Norm);
+                self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
+                self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
             }
         }
     }
 
-    fn ChannelWriteC0(channel: *mut opl3_channel, data: Bit8u) {
+    fn write_channelC0(&mut self, ch_idx: usize, data: u8) {
         unsafe {
+            let channel = {
+                let x = &mut self.0.borrow_mut().channel[ch_idx] as *mut _Opl3Channel;
+                x
+            };
             (*channel).fb = (data & 0x0e) >> 1;
             (*channel).con = data & 0x01;
             (*channel).alg = (*channel).con;
@@ -729,169 +714,74 @@ impl OPL3 {
                 if (*channel).chtype == ChType::Op4 {
                     (*(*channel).pair).alg = 0x04 | ((*channel).con << 1) | (*(*channel).pair).con;
                     (*channel).alg = 0x08;
-                    Self::ChannelSetupAlg((*channel).pair);
+                    self.set_channel_alg(ch_idx, true);
                 } else if (*channel).chtype == ChType::Op4_2 {
                     (*channel).alg = 0x04 | ((*(*channel).pair).con << 1) | ((*channel).con);
                     (*(*channel).pair).alg = 0x08;
-                    Self::ChannelSetupAlg(channel);
+                    self.set_channel_alg(ch_idx, false);
                 } else {
-                    Self::ChannelSetupAlg(channel);
+                    self.set_channel_alg(ch_idx, false);
                 }
             } else {
-                Self::ChannelSetupAlg(channel);
+                self.set_channel_alg(ch_idx, false);
             }
             if (*(*channel).chip).newm != 0 {
                 (*channel).cha = if (data >> 4) & 0x01 != 0 { !0 } else { 0 };
                 (*channel).chb = if (data >> 5) & 0x01 != 0 { !0 } else { 0 };
             } else {
-                let v = !0 as Bit16u;
+                let v = !0 as u16;
                 (*channel).cha = v;
                 (*channel).chb = v;
             }
         }
     }
 
-    fn EnvelopeCalcExp(level: u32) -> i16 {
-        let shift = ((min(level, 0x1fff)) >> 8) as u8;
-        let idx = (level & 0xff) as usize;
-        let l_trimed = (exprom[idx] << 1) as u32;
-        (l_trimed >> shift) as i16
+    fn clip_sample(&mut self, idx: usize) -> i16 {
+        let sample = self.0.borrow_mut().mixbuff[idx];
+        max(-32768, min(sample as i16, 32767))
     }
 
-    fn EnvelopeCalcSin0(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
-        let out = if (phase & 0x100) != 0 {
-            logsinrom[((phase & 0xff) ^ 0xff) as usize]
-        } else {
-            logsinrom[(phase & 0xff) as usize]
-        };
-        let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-        (ret as Bit16u ^ neg) as Bit16s
-    }
-
-    fn EnvelopeCalcSin1(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let out = if (phase & 0x200) != 0 {
-            0x1000
-        } else if phase & 0x100 != 0 {
-            logsinrom[((phase & 0xff) ^ 0xff) as usize]
-        } else {
-            logsinrom[(phase & 0xff) as usize]
-        };
-        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-    }
-
-    fn EnvelopeCalcSin2(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let out = if (phase & 0x100) != 0 {
-            logsinrom[((phase & 0xff) ^ 0xff) as usize]
-        } else {
-            logsinrom[(phase & 0xff) as usize]
-        };
-        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-    }
-
-    fn EnvelopeCalcSin3(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let out = if (phase & 0x100) != 0 {
-            0x1000
-        } else {
-            logsinrom[(phase & 0xff) as usize]
-        };
-        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-    }
-
-    fn EnvelopeCalcSin4(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let neg: Bit16u = if (phase & 0x300) == 0x100 { 0xffff } else { 0 };
-        let out = if (phase & 0x200) != 0 {
-            0x1000
-        } else if (phase & 0x80) != 0 {
-            logsinrom[(((phase ^ 0xff) << 1) & 0xff) as usize]
-        } else {
-            logsinrom[((phase << 1) & 0xff) as usize]
-        };
-        let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-        (ret as Bit16u ^ neg) as Bit16s
-    }
-
-    fn EnvelopeCalcSin5(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let out = if (phase & 0x200) != 0 {
-            0x1000
-        } else if (phase & 0x80) != 0 {
-            logsinrom[(((phase ^ 0xff) << 1) & 0xff) as usize]
-        } else {
-            logsinrom[((phase << 1) & 0xff) as usize]
-        };
-        Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u)
-    }
-
-    fn EnvelopeCalcSin6(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let phase = phase & 0x3ff;
-        let neg: Bit16u = if (phase & 0x200) != 0 { 0xffff } else { 0 };
-        let ret = Self::EnvelopeCalcExp((envelope << 3) as Bit32u);
-        (ret as Bit16u ^ neg) as Bit16s
-    }
-
-    fn EnvelopeCalcSin7(phase: Bit16u, envelope: Bit16u) -> Bit16s {
-        let mut phase = phase & 0x3ff;
-        let neg: Bit16u = if (phase & 0x200) != 0 {
-            phase = (phase & 0x1ff) ^ 0x1ff;
-            0xffff
-        } else {
-            0
-        };
-
-        let out = phase << 3;
-        let ret = Self::EnvelopeCalcExp((out + (envelope << 3)) as Bit32u);
-        (ret as Bit16u ^ neg) as Bit16s
-    }
-
-    fn ClipSample(sample: Bit32s) -> Bit16s {
-        max(-32768, min(sample as Bit16s, 32767))
-    }
-
-    fn SlotCalcFB(slot: *mut opl3_slot) {
+    fn calc_slotFB(&mut self, slot_idx: usize) {
         unsafe {
-            if (*(*slot).channel).fb != 0x00 {
-                (*slot).fbmod = ((*slot).prout + (*slot).out) >> (0x09 - (*(*slot).channel).fb);
+            let slot = &mut self.0.borrow_mut().slot[slot_idx];
+            if (*slot.channel).fb != 0x00 {
+                slot.fbmod = (slot.prout + slot.out) >> (0x09 - (*slot.channel).fb);
             } else {
-                (*slot).fbmod = 0;
+                slot.fbmod = 0;
             }
-            (*slot).prout = (*slot).out;
+            slot.prout = slot.out;
         }
     }
 
-    fn EnvelopeCalc(slot: *mut opl3_slot) {
+    fn calc_envelope(&mut self, slot_idx: usize) {
         unsafe {
-            let mut reset: Bit8u = 0;
-            let sft = kslshift.get((*slot).reg_ksl as usize).unwrap_or(&0);
-            (*slot).eg_out = (*slot).eg_rout
-                + (((*slot).reg_tl as Bit16s) << 2)
-                + (((*slot).eg_ksl as Bit16s) >> *sft)
-                + (*(*slot).trem) as Bit16s;
+            let slot = &mut self.0.borrow_mut().slot[slot_idx];
+            let mut reset: u8 = 0;
+            let sft = KSLSHIFT.get(slot.reg_ksl as usize).unwrap_or(&0);
+            slot.eg_out = slot.eg_rout
+                + ((slot.reg_tl as i16) << 2)
+                + ((slot.eg_ksl as i16) >> *sft)
+                + (*slot.trem) as i16;
 
-            let reg_rate: Bit8u = if (*slot).key != 0 && (*slot).eg_gen == EnvelopeGenNum::Release {
+            let reg_rate: u8 = if slot.key != 0 && slot.eg_gen == EnvelopeGenNum::Release {
                 reset = 1;
-                (*slot).reg_ar
+                slot.reg_ar
             } else {
-                match (*slot).eg_gen {
-                    EnvelopeGenNum::Attack => (*slot).reg_ar,
-                    EnvelopeGenNum::Decay => (*slot).reg_dr,
+                match slot.eg_gen {
+                    EnvelopeGenNum::Attack => slot.reg_ar,
+                    EnvelopeGenNum::Decay => slot.reg_dr,
                     EnvelopeGenNum::Sustain => {
-                        if (*slot).reg_type == 0 {
-                            (*slot).reg_rr
+                        if slot.reg_type == 0 {
+                            slot.reg_rr
                         } else {
                             0
                         }
                     }
-                    EnvelopeGenNum::Release => (*slot).reg_rr,
+                    EnvelopeGenNum::Release => slot.reg_rr,
                 }
             };
-            (*slot).pg_reset = reset as Bit32u;
-            let ks = (*(*slot).channel).ksv >> (((*slot).reg_ksr ^ 1) << 1);
+            slot.pg_reset = reset as u32;
+            let ks = (*slot.channel).ksv >> ((slot.reg_ksr ^ 1) << 1);
             let nonzero = reg_rate != 0;
             let rate = ks + (reg_rate << 2);
             let rate_lo = rate & 0x03;
@@ -899,11 +789,11 @@ impl OPL3 {
             if rate_hi & 0x10 != 0 {
                 rate_hi = 0x0f;
             }
-            let eg_shift = rate_hi + (*(*slot).chip).eg_add;
+            let eg_shift = rate_hi + (*slot.chip).eg_add;
             let mut shift = 0;
             if nonzero {
                 if rate_hi < 12 {
-                    if (*(*slot).chip).eg_state != 0 {
+                    if (*slot.chip).eg_state != 0 {
                         match eg_shift {
                             12 => shift = 1,
                             13 => shift = (rate_lo >> 1) & 0x01,
@@ -912,16 +802,16 @@ impl OPL3 {
                         }
                     } else {
                         shift = (rate_hi & 0x03)
-                            + eg_incstep[rate_lo as usize][((*(*slot).chip).timer & 0x03) as usize];
+                            + EG_INCSTEP[rate_lo as usize][((*slot.chip).timer & 0x03) as usize];
                         if shift & 0x04 != 0 {
                             shift = 0x03;
                         }
                         if shift == 0 {
-                            shift = (*(*slot).chip).eg_state;
+                            shift = (*slot.chip).eg_state;
                         }
                     }
                 }
-                let mut eg_rout = (*slot).eg_rout;
+                let mut eg_rout = slot.eg_rout;
                 let mut eg_inc = 0;
                 let mut eg_off = 0;
                 // Instant attack
@@ -929,23 +819,23 @@ impl OPL3 {
                     eg_rout = 0x00;
                 }
                 // Envelope off
-                if ((*slot).eg_rout & 0x1f8) == 0x1f8 {
+                if (slot.eg_rout & 0x1f8) == 0x1f8 {
                     eg_off = 1;
                 }
-                if (*slot).eg_gen != EnvelopeGenNum::Attack && reset == 0 && eg_off != 0 {
+                if slot.eg_gen != EnvelopeGenNum::Attack && reset == 0 && eg_off != 0 {
                     eg_rout = 0x1ff;
                 }
-                match (*slot).eg_gen {
+                match slot.eg_gen {
                     EnvelopeGenNum::Attack => {
-                        if (*slot).eg_rout == 0 {
-                            (*slot).eg_gen = EnvelopeGenNum::Decay;
-                        } else if (*slot).key != 0 && shift > 0 && rate_hi != 0x0f {
-                            eg_inc = ((!(*slot).eg_rout) << shift) >> 4;
+                        if slot.eg_rout == 0 {
+                            slot.eg_gen = EnvelopeGenNum::Decay;
+                        } else if slot.key != 0 && shift > 0 && rate_hi != 0x0f {
+                            eg_inc = ((!slot.eg_rout) << shift) >> 4;
                         }
                     }
                     EnvelopeGenNum::Decay => {
-                        if ((*slot).eg_rout >> 4) == (*slot).reg_sl as Bit16s {
-                            (*slot).eg_gen = EnvelopeGenNum::Sustain;
+                        if (slot.eg_rout >> 4) == slot.reg_sl as i16 {
+                            slot.eg_gen = EnvelopeGenNum::Sustain;
                         } else if eg_off == 0 && reset == 0 && shift > 0 {
                             eg_inc = 1 << (shift - 1);
                         }
@@ -956,19 +846,20 @@ impl OPL3 {
                         }
                     }
                 }
-                (*slot).eg_rout = (eg_rout + eg_inc) & 0x1ff;
+                slot.eg_rout = (eg_rout + eg_inc) & 0x1ff;
                 // Key off
                 if reset != 0 {
-                    (*slot).eg_gen = EnvelopeGenNum::Attack;
+                    slot.eg_gen = EnvelopeGenNum::Attack;
                 }
-                if (*slot).key == 0 {
-                    (*slot).eg_gen = EnvelopeGenNum::Release;
+                if slot.key == 0 {
+                    slot.eg_gen = EnvelopeGenNum::Release;
                 }
             }
         }
     }
 
-    fn read(chip: *mut OPL3) -> ReadB {
+    fn read(&mut self) -> ReadB {
+        let chip = self.chip();
         Rc::new(RefCell::new(move |_: &mut Machine, portnum| unsafe {
             if (portnum & 1) != 0 {
                 return 0xFF;
@@ -989,13 +880,14 @@ impl OPL3 {
         }))
     }
 
-    fn PhaseGenerate(slot: *mut opl3_slot) {
+    fn generate_phase(&mut self, slot_idx: usize) {
         unsafe {
-            let chip = (*slot).chip;
+            let chip = self.chip();
+            let slot = &mut (*chip).slot[slot_idx] as *mut _Opl3Slot;
             let mut f_num = (*(*slot).channel).f_num;
 
             if (*slot).reg_vib != 0 {
-                let mut range = (f_num >> 7) as Bit16s & 7;
+                let mut range = (f_num >> 7) as i16 & 7;
                 let vibpos = (*(*slot).chip).vibpos;
 
                 if (vibpos & 3) == 0 {
@@ -1009,36 +901,36 @@ impl OPL3 {
                     range = -range;
                 }
                 if range < 0 {
-                    f_num -= range as Bit16u
+                    f_num -= range as u16
                 } else {
-                    f_num += range as Bit16u
+                    f_num += range as u16
                 }
             }
             let basefreq = (f_num << (*(*slot).channel).block) >> 1;
-            let phase = ((*slot).pg_phase >> 9) as Bit16u;
+            let phase = ((*slot).pg_phase >> 9) as u16;
             if (*slot).pg_reset != 0 {
                 (*slot).pg_phase = 0;
             }
             let idx = (*slot).reg_mult as usize;
-            if idx >= mt.len() {
+            if idx >= MT.len() {
                 return;
             }
-            (*slot).pg_phase += ((basefreq * mt[idx] as Bit16u) >> 1) as Bit32u;
+            (*slot).pg_phase += ((basefreq * MT[idx] as u16) >> 1) as u32;
             // Rhythm mode
             let noise = (*chip).noise;
             (*slot).pg_phase_out = phase;
 
             if (*slot).slot_num == 13 {
                 // hh
-                (*chip).rm_hh_bit2 = ((phase >> 2) & 1) as Bit8u;
-                (*chip).rm_hh_bit3 = ((phase >> 3) & 1) as Bit8u;
-                (*chip).rm_hh_bit7 = ((phase >> 7) & 1) as Bit8u;
-                (*chip).rm_hh_bit8 = ((phase >> 8) & 1) as Bit8u;
+                (*chip).rm_hh_bit2 = ((phase >> 2) & 1) as u8;
+                (*chip).rm_hh_bit3 = ((phase >> 3) & 1) as u8;
+                (*chip).rm_hh_bit7 = ((phase >> 7) & 1) as u8;
+                (*chip).rm_hh_bit8 = ((phase >> 8) & 1) as u8;
             }
             if (*slot).slot_num == 17 && ((*chip).rhy & 0x20) != 0 {
                 // tc
-                (*chip).rm_tc_bit3 = ((phase >> 3) & 1) as Bit8u;
-                (*chip).rm_tc_bit5 = ((phase >> 5) & 1) as Bit8u;
+                (*chip).rm_tc_bit3 = ((phase >> 3) & 1) as u8;
+                (*chip).rm_tc_bit5 = ((phase >> 5) & 1) as u8;
             }
             if (*chip).rhy & 0x20 != 0 {
                 let rm_xor = ((*chip).rm_hh_bit2 ^ (*chip).rm_hh_bit7)
@@ -1048,8 +940,8 @@ impl OPL3 {
                 match (*slot).slot_num {
                     13 => {
                         // hh
-                        (*slot).pg_phase_out = (rm_xor as Bit16u) << 9;
-                        if rm_xor ^ (noise & 1) as Bit8u != 0 {
+                        (*slot).pg_phase_out = (rm_xor as u16) << 9;
+                        if rm_xor ^ (noise & 1) as u8 != 0 {
                             (*slot).pg_phase_out |= 0xd0;
                         } else {
                             (*slot).pg_phase_out |= 0x34;
@@ -1057,12 +949,12 @@ impl OPL3 {
                     }
                     16 => {
                         // sd
-                        (*slot).pg_phase_out = ((*chip).rm_hh_bit8 as Bit16u) << 9
-                            | (((*chip).rm_hh_bit8 as Bit16u ^ (noise & 1) as Bit16u) << 8);
+                        (*slot).pg_phase_out = ((*chip).rm_hh_bit8 as u16) << 9
+                            | (((*chip).rm_hh_bit8 as u16 ^ (noise & 1) as u16) << 8);
                     }
                     17 => {
                         // tc
-                        (*slot).pg_phase_out = (rm_xor as Bit16u) << 9 | 0x80;
+                        (*slot).pg_phase_out = (rm_xor as u16) << 9 | 0x80;
                     }
                     _ => {}
                 }
@@ -1072,69 +964,72 @@ impl OPL3 {
         }
     }
 
-    fn SlotGenerate(slot: *mut opl3_slot) {
-        unsafe {
-            if let Some(func) = envelope_sin.get((*slot).reg_wf as usize) {
-                (*slot).out = func(
-                    (*slot).pg_phase_out + (*slot).mod_ as Bit16u,
-                    (*slot).eg_out as Bit16u,
-                );
-            }
+    fn generate_slot(&mut self, slot_idx: usize) {
+        let slot = &mut self.0.borrow_mut().slot[slot_idx];
+        if let Some(func) = ENVELOPE_SIN.get(slot.reg_wf as usize) {
+            slot.out = func(slot.pg_phase_out + slot.mod_ as u16, slot.eg_out as u16);
         }
     }
 
-    fn Generate(chip: *mut OPL3, buf: *mut Bit16s) {
+    fn chip(&mut self) -> *mut _OPL3 {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.deref_mut() as *mut _OPL3
+    }
+
+    fn generate(&mut self) {
         unsafe {
+            let chip = self.chip();
+            let buf = &mut (*chip).samples as *mut i16;
             let buf_slice = from_raw_parts_mut(buf, 2);
-            let buf: &mut [Bit16s; 2] = buf_slice.try_into().unwrap();
-            buf[1] = Self::ClipSample((*chip).mixbuff[1]);
+            let buf: &mut [i16; 2] = buf_slice.try_into().unwrap();
+            buf[1] = self.clip_sample(1);
 
             for i in 0usize..15 {
-                Self::SlotCalcFB(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::EnvelopeCalc(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::PhaseGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::SlotGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
+                self.calc_slotFB(i);
+                self.calc_envelope(i);
+                self.generate_phase(i);
+                self.generate_slot(i);
             }
 
             (*chip).mixbuff[0] = 0;
             for i in 0..NUM_CHANNELS {
-                let mut accm: Bit16s = 0;
+                let mut accm: i16 = 0;
                 for k in 0..4 {
                     accm += *(*chip).channel[i].out[k];
                 }
-                (*chip).mixbuff[0] += (accm & (*chip).channel[i].cha as Bit16s) as Bit32s;
+                (*chip).mixbuff[0] += (accm & (*chip).channel[i].cha as i16) as i32;
             }
 
             for i in 15..18 {
-                Self::SlotCalcFB(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::EnvelopeCalc(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::PhaseGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::SlotGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
+                self.calc_slotFB(i);
+                self.calc_envelope(i);
+                self.generate_phase(i);
+                self.generate_slot(i);
             }
 
-            buf[0] = Self::ClipSample((*chip).mixbuff[0]);
+            buf[0] = self.clip_sample(0);
 
             for i in 18..33 {
-                Self::SlotCalcFB(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::EnvelopeCalc(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::PhaseGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::SlotGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
+                self.calc_slotFB(i);
+                self.calc_envelope(i);
+                self.generate_phase(i);
+                self.generate_slot(i);
             }
 
             (*chip).mixbuff[1] = 0;
             for i in 0..NUM_CHANNELS {
-                let mut accm: Bit16s = 0;
+                let mut accm: i16 = 0;
                 for k in 0..4 {
                     accm += *(*chip).channel[i].out[k];
                 }
-                (*chip).mixbuff[1] += (accm & (*chip).channel[i].chb as Bit16s) as Bit32s;
+                (*chip).mixbuff[1] += (accm & (*chip).channel[i].chb as i16) as i32;
             }
 
             for i in 33..NUM_SLOTS {
-                Self::SlotCalcFB(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::EnvelopeCalc(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::PhaseGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
-                Self::SlotGenerate(&mut (*chip).slot[i] as *mut opl3_slot);
+                self.calc_slotFB(i);
+                self.calc_envelope(i);
+                self.generate_phase(i);
+                self.generate_slot(i);
             }
 
             if ((*chip).timer & 0x3f) == 0x3f {
@@ -1154,7 +1049,7 @@ impl OPL3 {
 
             (*chip).eg_add = 0;
             if (*chip).eg_timer != 0 {
-                let mut shift: Bit8u = 0;
+                let mut shift: u8 = 0;
                 while shift < NUM_SLOTS as u8 && (((*chip).eg_timer >> shift) & 1) == 0 {
                     shift += 1;
                 }
@@ -1186,45 +1081,49 @@ impl OPL3 {
                     break;
                 }
                 (*chip).writebuf[idx].reg &= 0x1ff;
-                Self::WriteReg(chip, (*chip).writebuf[idx].reg, (*chip).writebuf[idx].data);
-                let idx = min(idx as Bit32u + 1, OPL_WRITEBUF_SIZE - 1);
+                self.write_reg((*chip).writebuf[idx].reg, (*chip).writebuf[idx].data);
+                let idx = min(idx as u32 + 1, OPL_WRITEBUF_SIZE - 1);
                 (*chip).writebuf_cur = idx % OPL_WRITEBUF_SIZE;
             }
             (*chip).writebuf_samplecnt += 1;
         }
     }
 
-    fn GenerateResampled(chip: *mut OPL3, buf: *mut Bit16s, len: Bit32u) {
+    fn generate_resampled(&mut self, buf: *mut i16, len: u32) {
         unsafe {
             if len != 2 {
                 return;
             }
-
-            while (*chip).samplecnt >= (*chip).rateratio {
-                (*chip).oldsamples[0] = (*chip).samples[0];
-                (*chip).oldsamples[1] = (*chip).samples[1];
-                Self::Generate(chip, &mut (*chip).samples as *mut Bit16s);
-                (*chip).samplecnt -= (*chip).rateratio;
+            let mut samplecnt = self.0.borrow_mut().samplecnt;
+            let rateratio = self.0.borrow_mut().rateratio;
+            while samplecnt >= rateratio {
+                {
+                    let mut ref_mut = self.0.borrow_mut();
+                    ref_mut.oldsamples[0] = ref_mut.samples[0];
+                    ref_mut.oldsamples[1] = ref_mut.samples[1];
+                }
+                self.generate();
+                samplecnt -= rateratio;
             }
             let buf_slice = from_raw_parts_mut(buf, 2);
-            let buf: &mut [Bit16s; 2] = buf_slice.try_into().unwrap();
-            let ratio = (*chip).rateratio as Bit16s;
-            if ratio > 0 {
-                buf[0] = (((*chip).oldsamples[0] as i32
-                    * ((*chip).rateratio - (*chip).samplecnt) as i32
-                    + (*chip).samples[0] as i32 * (*chip).samplecnt as i32)
-                    / ratio as i32) as Bit16s;
-                buf[1] = (((*chip).oldsamples[1] as i32
-                    * ((*chip).rateratio - (*chip).samplecnt) as i32
-                    + (*chip).samples[1] as i32 * (*chip).samplecnt as i32)
-                    / ratio as i32) as Bit16s;
+            let buf: &mut [i16; 2] = buf_slice.try_into().unwrap();
+            let mut ref_mut = self.0.borrow_mut();
+            if rateratio > 0 {
+                buf[0] = ((ref_mut.oldsamples[0] as i32 * (rateratio - samplecnt)
+                    + ref_mut.samples[0] as i32 * samplecnt)
+                    / rateratio) as i16;
+                buf[1] = ((ref_mut.oldsamples[1] as i32 * (rateratio - samplecnt)
+                    + ref_mut.samples[1] as i32 * samplecnt)
+                    / rateratio) as i16;
             }
-            (*chip).samplecnt += 1 << RSM_FRAC;
+            samplecnt += 1 << RSM_FRAC;
+            ref_mut.samplecnt = samplecnt;
         }
     }
 
-    fn Reset(chip: *mut OPL3, samplerate: Bit32u) {
+    fn reset(&mut self, samplerate: u32) {
         unsafe {
+            let chip = self.chip();
             write_bytes(chip, 0, 1);
             for slotnum in 0..NUM_SLOTS {
                 (*chip).slot[slotnum].chip = chip;
@@ -1232,11 +1131,11 @@ impl OPL3 {
                 (*chip).slot[slotnum].eg_rout = 0x1ff;
                 (*chip).slot[slotnum].eg_out = 0x1ff;
                 (*chip).slot[slotnum].eg_gen = EnvelopeGenNum::Release;
-                (*chip).slot[slotnum].trem = &mut ((*chip).zeromod as Bit8u);
-                (*chip).slot[slotnum].slot_num = slotnum as Bit8u;
+                (*chip).slot[slotnum].trem = &mut ((*chip).zeromod as u8);
+                (*chip).slot[slotnum].slot_num = slotnum as u8;
             }
             for channum in 0..NUM_CHANNELS {
-                let idx = ch_slot[channum] as usize;
+                let idx = CH_SLOT[channum] as usize;
                 (*chip).channel[channum].slots[0] = &mut (*chip).slot[idx];
                 (*chip).channel[channum].slots[1] = &mut (*chip).slot[idx + 3];
                 (*chip).slot[idx].channel = &mut (*chip).channel[channum];
@@ -1257,19 +1156,20 @@ impl OPL3 {
                 (*chip).channel[channum].chtype = ChType::Op2;
                 (*chip).channel[channum].cha = 0xffff;
                 (*chip).channel[channum].chb = 0xffff;
-                (*chip).channel[channum].ch_num = channum as Bit8u;
-                Self::ChannelSetupAlg(&mut (*chip).channel[channum]);
+                (*chip).channel[channum].ch_num = channum as u8;
+                self.set_channel_alg(channum, false);
             }
             (*chip).noise = 1;
-            (*chip).rateratio = ((samplerate << RSM_FRAC) / 49716) as Bit32s;
+            (*chip).rateratio = ((samplerate << RSM_FRAC) / 49716) as i32;
             (*chip).tremoloshift = 4;
             (*chip).vibshift = 1;
             (*chip).port = 0;
         }
     }
 
-    fn WriteRegBuffered(chip: *mut OPL3, v: Bit8u) {
+    fn write_reg_buffered(&mut self, v: u8) {
         unsafe {
+            let chip = self.chip();
             let reg = (*chip).port;
             let buf_last = (*chip).writebuf_last as usize;
             if buf_last >= (*chip).writebuf.len() {
@@ -1277,13 +1177,12 @@ impl OPL3 {
             }
 
             if ((*chip).writebuf[buf_last].reg & 0x200) != 0 {
-                Self::WriteReg(
-                    chip,
+                self.write_reg(
                     (*chip).writebuf[buf_last].reg & 0x1ff,
                     (*chip).writebuf[buf_last].data,
                 );
 
-                (*chip).writebuf_cur = (buf_last as Bit32u + 1) % OPL_WRITEBUF_SIZE;
+                (*chip).writebuf_cur = (buf_last as u32 + 1) % OPL_WRITEBUF_SIZE;
                 (*chip).writebuf_samplecnt = (*chip).writebuf[buf_last].time;
             }
 
@@ -1300,25 +1199,18 @@ impl OPL3 {
         }
     }
 
-    // fn getSample(chip: *mut OPL3) -> i16 {
-    //         let mut ret: [i16; 2] = [0, 0];
-    //         Self::Generate(chip, &mut ret as *mut i16);
-    //         ret[0]
-    // }
-
-    fn write(chip: *mut OPL3) -> WriteB {
+    fn write(&mut self) -> WriteB {
+        let mut cloned = self.clone();
         Rc::new(RefCell::new(
-            move |_: &mut Machine, portnum, value| unsafe {
-                match portnum {
-                    0x388 => (*chip).port = value as u16,
-                    0x389 => {
-                        if (*chip).port == 0x04 {
-                            (*chip).data4 = value;
-                        }
-                        Self::WriteRegBuffered(chip, value);
+            move |_: &mut Machine, portnum, value| match portnum {
+                0x388 => cloned.0.borrow_mut().port = value as u16,
+                0x389 => {
+                    if cloned.0.borrow().port == 0x04 {
+                        cloned.0.borrow_mut().data4 = value;
                     }
-                    _ => {}
+                    cloned.write_reg_buffered(value);
                 }
+                _ => {}
             },
         ))
     }
