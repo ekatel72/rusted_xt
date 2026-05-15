@@ -6,7 +6,7 @@
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 use crate::cpu::ports::Ports;
-use crate::machine::Machine;
+use crate::machine::{MACHINE_t, Machine};
 use crate::memory_map::MemoryMap;
 use crate::types::{ReadB, ReadW, WriteB, WriteW};
 
@@ -90,7 +90,7 @@ pub struct CPU_t {
     pub trap_toggle: u16,
     pub totalexec: u64,
     pub firstip: u16,
-    pub int_callback: [Option<Rc<RefCell<dyn FnMut(&mut Machine, u8)>>>; 256usize],
+    pub int_callback: [Option<Rc<RefCell<dyn FnMut(&mut MACHINE_t, u8)>>>; 256usize],
     pub ports: Ports,
     pub memmap: MemoryMap,
 }

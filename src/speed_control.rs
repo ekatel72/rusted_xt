@@ -1,4 +1,4 @@
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::timing::{TimerCallBack, TimerRequest};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,6 +14,7 @@ pub struct _SpeedControl {
 
 #[derive(Clone)]
 pub struct SpeedControl(Rc<RefCell<_SpeedControl>>);
+unsafe impl Send for SpeedControl {}
 impl SpeedControl {
     pub fn new() -> SpeedControl {
         SpeedControl(Rc::new(RefCell::new(_SpeedControl {
@@ -27,7 +28,7 @@ impl SpeedControl {
 
     pub fn optimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             ref_mut.ops /= 10000;
             let ops = ref_mut.ops;
@@ -41,13 +42,13 @@ impl SpeedControl {
 
     pub fn cputimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
             cloned.0.borrow_mut().goCPU = true;
             None
         })
     }
 
-    pub fn set_speed(&mut self, machine: &mut Machine) -> bool {
+    pub fn set_speed(&mut self, machine: &mut MACHINE_t) -> bool {
         let mut ref_mut = self.0.borrow_mut();
         let spd = machine.speed();
         if spd > 0.0 {
@@ -57,7 +58,7 @@ impl SpeedControl {
                 spd,
                 ref_mut.instructionsperloop * 10000
             );
-            machine.timing_clone().timerEnable(ref_mut.cpuLimitTimer);
+            machine.timing.timerEnable(ref_mut.cpuLimitTimer);
             return true;
         }
         false

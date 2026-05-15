@@ -110,7 +110,7 @@ fn init_uart(
     baudrate: u32,
     type_: &UartType,
 ) {
-    let cpu: *mut CPU_t = machine.cpu_ptr();
+    let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
     let mut uart = machine.uart_clone(idx);
     let mut mouse = machine.mouse_clone();
     let mut timing = machine.timing_clone();
@@ -171,33 +171,42 @@ pub unsafe fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
         } else {
             args.boot.clone().unwrap()
         };
-        machine.set_bootdrive(bootdrive);
+        machine.0.lock().unwrap().set_bootdrive(bootdrive);
 
         if let Some(v) = args.fpslock {
             if (1.0..=144.0).contains(&v) {
                 vga_lockFPS = v;
             }
         }
-        machine.set_showMIPS(args.mips);
-        machine.set_baudrate(args.baud);
+        machine.0.lock().unwrap().set_showMIPS(args.mips);
+        machine.0.lock().unwrap().set_baudrate(args.baud);
 
         if let Some(uart0) = &args.uart0 {
-            machine.set_hwflags_or(MACHINE_HW_SKIP_UART0);
+            machine
+                .0
+                .lock()
+                .unwrap()
+                .set_hwflags_or(MACHINE_HW_SKIP_UART0);
             init_uart(machine, 0, 0x3f8, 4, args.baud, uart0);
         }
         if let Some(uart1) = &args.uart1 {
-            machine.set_hwflags_or(MACHINE_HW_SKIP_UART1);
+            machine
+                .0
+                .lock()
+                .unwrap()
+                .set_hwflags_or(MACHINE_HW_SKIP_UART1);
             init_uart(machine, 1, 0x2F8, 3, args.baud, uart1);
         }
         if let Some(opts) = &args.hw {
+            let mut ref_mut = machine.0.lock().unwrap();
             for opt in opts {
                 match opt {
-                    HardwareOption::Opl => machine.set_hwflags_or(MACHINE_HW_OPL),
-                    HardwareOption::NoOpl => machine.set_hwflags_or(MACHINE_HW_SKIP_OPL),
-                    HardwareOption::Blaster => machine.set_hwflags_or(MACHINE_HW_BLASTER),
-                    HardwareOption::NoBlaster => machine.set_hwflags_or(MACHINE_HW_SKIP_BLASTER),
-                    HardwareOption::Rtc => machine.set_hwflags_or(MACHINE_HW_RTC),
-                    HardwareOption::NoRtc => machine.set_hwflags_or(MACHINE_HW_SKIP_RTC),
+                    HardwareOption::Opl => ref_mut.set_hwflags_or(MACHINE_HW_OPL),
+                    HardwareOption::NoOpl => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_OPL),
+                    HardwareOption::Blaster => ref_mut.set_hwflags_or(MACHINE_HW_BLASTER),
+                    HardwareOption::NoBlaster => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_BLASTER),
+                    HardwareOption::Rtc => ref_mut.set_hwflags_or(MACHINE_HW_RTC),
+                    HardwareOption::NoRtc => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_RTC),
                 }
             }
         }

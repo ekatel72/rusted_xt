@@ -7,7 +7,7 @@ use std::ops::DerefMut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::modules::audio::envelope::Envelope;
 use crate::types::{ReadB, SAMPLE_RATE, WriteB};
 
@@ -860,7 +860,7 @@ impl Opl3 {
 
     fn read(&mut self) -> ReadB {
         let chip = self.chip();
-        Rc::new(RefCell::new(move |_: &mut Machine, portnum| unsafe {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum| unsafe {
             if (portnum & 1) != 0 {
                 return 0xFF;
             }
@@ -1202,7 +1202,7 @@ impl Opl3 {
     fn write(&mut self) -> WriteB {
         let mut cloned = self.clone();
         Rc::new(RefCell::new(
-            move |_: &mut Machine, portnum, value| match portnum {
+            move |_: &mut MACHINE_t, portnum, value| match portnum {
                 0x388 => cloned.0.borrow_mut().port = value as u16,
                 0x389 => {
                     if cloned.0.borrow().port == 0x04 {

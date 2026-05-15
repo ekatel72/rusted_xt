@@ -2,7 +2,7 @@
 
 use crate::chipset::i8259::I8259;
 use crate::cpu::types::CPU_t;
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::types::{ReadB, WriteB};
 use core::ffi::c_void;
 use core::option::Option;
@@ -122,9 +122,9 @@ impl UART {
     fn writeport(&mut self) -> WriteB {
         let cloned = self.clone();
         let mut cloned2 = self.clone();
-        Rc::new(RefCell::new(move |machine: &mut Machine, addr, value| {
+        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, addr, value| {
             let mut ref_mut = cloned.0.borrow_mut();
-            let mut i8259 = machine.i8259_clone();
+            let mut i8259 = machine.i8259.clone();
             match addr & 0x07 {
                 0x00 => {
                     if ref_mut.dlab == 0 {
@@ -182,10 +182,10 @@ impl UART {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |machine: &mut Machine, addr| {
+        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, addr| {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0; // xFF;
-            let mut i8259 = machine.i8259_clone();
+            let mut i8259 = machine.i8259.clone();
 
             match addr & 0x07 {
                 0x00 => {

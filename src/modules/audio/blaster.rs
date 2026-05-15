@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::machine::Machine;
+use crate::machine::{MACHINE_t, Machine};
 use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::{ReadB, WriteB};
 
@@ -77,7 +77,7 @@ impl Blaster {
                 write_bs.push_back(Some(self.write()));
                 write_ws.push_back(None);
             }
-            let cpu = machine.cpu_ptr();
+            let cpu = machine.0.lock().unwrap().cpu_ptr();
             (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
             let tmr_cb = self.generate_sample();
             let mut timing = machine.timing_clone();
@@ -107,7 +107,7 @@ impl Blaster {
         self.put_readbuf(0xAA);
     }
 
-    fn write_cmd(&mut self, machine: &mut Machine, value: u8) {
+    fn write_cmd(&mut self, machine: &mut MACHINE_t, value: u8) {
         let lastcmd = self.0.borrow().lastcmd;
         match lastcmd {
             0x10 => {
@@ -135,7 +135,7 @@ impl Blaster {
                     ref_mut.dorecord = 1;
                     ref_mut.activedma = 1;
                     let timer_id = ref_mut.timer;
-                    machine.timing_clone().timerEnable(timer_id);
+                    machine.timing.timerEnable(timer_id);
                 }
                 return;
             }
@@ -147,9 +147,7 @@ impl Blaster {
 
                 let timer_id = ref_mut.timer;
                 let samplerate = ref_mut.samplerate;
-                machine
-                    .timing_clone()
-                    .updateIntervalFreq(timer_id, samplerate);
+                machine.timing.updateIntervalFreq(timer_id, samplerate);
                 ref_mut.lastcmd = 0;
                 return;
             }
@@ -180,7 +178,7 @@ impl Blaster {
                     ref_mut.silencedsp = 1;
                     ref_mut.autoinit = 0;
                     let timer_id = ref_mut.timer;
-                    machine.timing_clone().timerEnable(timer_id);
+                    machine.timing.timerEnable(timer_id);
                 }
                 return;
             }
@@ -201,7 +199,8 @@ impl Blaster {
                 val += cmd_E2_table[8];
                 let mut ref_mut = self.0.borrow_mut();
                 let dmachan = ref_mut.dmachan;
-                machine.i8237_clone().write(machine, dmachan, val as u8);
+                let mut i8237 = machine.i8237.clone();
+                i8237.write(machine, dmachan, val as u8);
                 ref_mut.lastcmd = 0;
                 return;
             }
@@ -227,7 +226,7 @@ impl Blaster {
                 ref_mut.dorecord = if value == 0x2C { 1 } else { 0 };
                 ref_mut.activedma = 1;
                 let timer_id = ref_mut.timer;
-                machine.timing_clone().timerEnable(timer_id);
+                machine.timing.timerEnable(timer_id);
             }
             0x20 => self.put_readbuf(128), //direct DAC, 8-bit record
             0x40 => {}                     //set time constant
@@ -241,7 +240,7 @@ impl Blaster {
                 let mut ref_mut = self.0.borrow_mut();
                 ref_mut.activedma = 0;
                 let timer_id = ref_mut.timer;
-                machine.timing_clone().timerDisable(timer_id);
+                machine.timing.timerDisable(timer_id);
             }
             0xD1 => {
                 //speaker on
@@ -253,7 +252,7 @@ impl Blaster {
                 let mut ref_mut = self.0.borrow_mut();
                 ref_mut.activedma = 1;
                 let timer_id = ref_mut.timer;
-                machine.timing_clone().timerEnable(timer_id);
+                machine.timing.timerEnable(timer_id);
             }
             0xDA => {
                 //exit auto-initialize DMA operation, 8-bit
@@ -275,7 +274,7 @@ impl Blaster {
             } //read test register
             0xF2 => {
                 let irq = self.0.borrow().irq;
-                machine.i8259_clone().doirq(irq)
+                machine.i8259.doirq(irq)
             } //trigger 8-bit IRQ
             0xF8 => self.put_readbuf(0), //Undocumented
             _ => {}
@@ -301,18 +300,19 @@ impl Blaster {
     fn generate_sample(&mut self) -> TimerCallBack {
         //for DMA mode
         let cloned = self.clone();
-        Box::new(move |machine: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
             let silencedsp = ref_mut.silencedsp;
             let dorecord = ref_mut.dorecord;
             let dmachan = ref_mut.dmachan;
             if silencedsp == 0 {
+                let mut i8237 = machine.i8237.clone();
                 if dorecord == 0 {
-                    ref_mut.sample = machine.i8237_clone().read(machine, dmachan) as i16;
+                    ref_mut.sample = i8237.read(machine, dmachan) as i16;
                     ref_mut.sample -= 128;
                     ref_mut.sample *= 256;
                 } else {
-                    machine.i8237_clone().write(machine, dmachan, 128); //silence
+                    i8237.write(machine, dmachan, 128); //silence
                 }
             } else {
                 ref_mut.sample = 0;
@@ -324,12 +324,12 @@ impl Blaster {
             if dmacount == dmalen {
                 ref_mut.dmacount = 0;
                 let irq = ref_mut.irq;
-                machine.i8259_clone().doirq(irq);
+                machine.i8259.doirq(irq);
                 let autoinit = ref_mut.autoinit;
                 if autoinit == 0 {
                     ref_mut.activedma = 0;
                     let timer_id = ref_mut.timer;
-                    machine.timing_clone().timerDisable(timer_id);
+                    machine.timing.timerDisable(timer_id);
                 }
             }
             let dspenable = ref_mut.dspenable;
@@ -342,7 +342,7 @@ impl Blaster {
 
     fn write(&mut self) -> WriteB {
         let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |machine: &mut Machine, addr, value| {
+        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, addr, value| {
             match addr & 0x0F {
                 0x06 => {
                     if value == 0 {
@@ -357,7 +357,7 @@ impl Blaster {
 
     fn read(&mut self) -> ReadB {
         let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, addr| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr| {
             match addr & 0x0F {
                 0x0A => cloned.get_readbuf(),
                 0x0C => 0x00,

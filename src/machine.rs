@@ -157,13 +157,13 @@ impl Machine {
             self.0.lock().unwrap().memory.push(temp);
         }
 
-        self.set_hwflags_or(def.hwflags);
+        self.0.lock().unwrap().set_hwflags_or(def.hwflags);
 
-        let speed = self.speed();
+        let speed = self.0.lock().unwrap().speed();
         if speed == 0.0 {
-            self.set_speed(def.speed);
+            self.0.lock().unwrap().set_speed(def.speed);
         } else if speed < 0.0 {
-            self.set_speed(-1.0);
+            self.0.lock().unwrap().set_speed(-1.0);
         }
         self.init_generic_xt(console);
     }
@@ -174,7 +174,7 @@ impl Machine {
         let mut i8255 = self.0.lock().unwrap().i8255.clone();
         let mut i8237 = self.i8237_clone();
         let mut pcspeaker = self.pcspeaker_clone();
-        let cpu: *mut CPU_t = self.cpu_ptr();
+        let cpu: *mut CPU_t = self.0.lock().unwrap().cpu_ptr();
         let mut blaster = self.0.lock().unwrap().blaster.clone();
         let mut opl3 = self.opl3_clone();
         let mut uart0 = self.uart_clone(0);

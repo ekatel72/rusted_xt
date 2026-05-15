@@ -4,7 +4,7 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
@@ -21,7 +21,7 @@ impl KEYSTATE_t {
     }
 }
 
-pub type ReadB = Rc<RefCell<dyn FnMut(&mut Machine, u32) -> u8>>;
-pub type ReadW = Rc<RefCell<dyn FnMut(&mut Machine, u32) -> u16>>;
-pub type WriteB = Rc<RefCell<dyn FnMut(&mut Machine, u32, u8)>>;
-pub type WriteW = Rc<RefCell<dyn FnMut(&mut Machine, u32, u16)>>;
+pub type ReadB = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32) -> u8>>;
+pub type ReadW = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32) -> u16>>;
+pub type WriteB = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32, u8)>>;
+pub type WriteW = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32, u16)>>;

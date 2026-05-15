@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::cpu::types::CPU_t;
-use crate::machine::Machine;
+use crate::machine::{MACHINE_t, Machine};
 use crate::modules::video::sdlconsole::SdlConsole;
 use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::{ReadB, WriteB};
@@ -14,9 +14,6 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fs;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
 
 #[derive(Debug, Copy, Clone)]
 pub struct VGADAC_t {
@@ -158,7 +155,7 @@ fn vga_calcmemorymap() {
     }
 }
 
-fn vga_calcscreensize(machine: &mut Machine) {
+fn vga_calcscreensize(machine: &mut MACHINE_t) {
     unsafe {
         vga_w = (1 + vga_crtcd[0x01] as u32 - (((vga_crtcd[0x05] & 0x60) as u32) >> 5)) * vga_dots;
         vga_h = (1 + vga_crtcd[0x12] as u32)
@@ -198,7 +195,7 @@ fn vga_writecrtci(value: u8) {
     }
 }
 
-fn vga_writecrtcd(machine: &mut Machine, value: u8) {
+fn vga_writecrtcd(machine: &mut MACHINE_t, value: u8) {
     unsafe {
         if vga_crtci > 0x18 {
             return;
@@ -231,9 +228,8 @@ fn vga_dologic(value: u8, latch: u8) -> u8 {
 
 pub fn vga_init(machine: &mut Machine, mut console: SdlConsole) {
     unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
+        let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
         let mut timing = machine.timing_clone();
-        let running = machine.running_clone();
         for y in 0..400 {
             for x in 0..640 {
                 vga_framebuffer[y][x] = vga_color(0);
@@ -254,8 +250,6 @@ pub fn vga_init(machine: &mut Machine, mut console: SdlConsole) {
         vga_hblankTimer = timing.addTimer(vga_hblankCallback(), 10000.0, true); //nonsense frequency values to begin with is fine
         vga_hblankEndTimer = timing.addTimer(vga_hblankEndCallback(), 100.0, true); //same here
         vga_curScanline = 0;
-
-        thread::spawn(renderer(running, console));
 
         let mut read_bs = VecDeque::new();
         let mut read_ws = VecDeque::new();
@@ -287,7 +281,7 @@ pub fn vga_init(machine: &mut Machine, mut console: SdlConsole) {
     }
 }
 
-pub fn vga_updateScanlineTiming(machine: &mut Machine) {
+pub fn vga_updateScanlineTiming(machine: &mut MACHINE_t) {
     unsafe {
         let pixelclock: f64;
         static mut lastw: u32 = 0;
@@ -316,7 +310,7 @@ pub fn vga_updateScanlineTiming(machine: &mut Machine) {
         vga_targetFPS =
             pixelclock / ((vga_htotal as f64 + 5.0) * vga_dots as f64 * vga_vblankend as f64);
 
-        let mut timing = machine.timing_clone();
+        let timing = &mut machine.timing;
         let pixelclock_ratio = timing.getFreq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
         vga_dispinterval = ((vga_htotal as f64 + 5.0) * vga_dots as f64 * pixelclock_ratio) as u64;
         vga_hblankinterval = (vga_hblanklen as f64 * pixelclock_ratio) as u64;
@@ -573,7 +567,7 @@ pub fn vga_update(start_x: u32, start_y: u32, end_x: u32, end_y: u32) {
 
 pub fn vga_writeport() -> WriteB {
     Rc::new(RefCell::new(
-        move |machine: &mut Machine, port, value| unsafe {
+        move |machine: &mut MACHINE_t, port, value| unsafe {
             match port {
                 0x3B4 => {
                     if (vga_misc & 1) == 0 {
@@ -685,7 +679,7 @@ pub fn vga_writeport() -> WriteB {
 }
 
 pub fn vga_readport() -> ReadB {
-    Rc::new(RefCell::new(move |_: &mut Machine, port| unsafe {
+    Rc::new(RefCell::new(move |_: &mut MACHINE_t, port| unsafe {
         let ret = match port {
             0x3B4 => {
                 if (vga_misc & 1) == 0 {
@@ -766,7 +760,7 @@ pub fn vga_readport() -> ReadB {
 }
 
 pub fn vga_blinkCallback() -> TimerCallBack {
-    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
+    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             vga_cursor_blink_state ^= 1;
             None
@@ -775,7 +769,7 @@ pub fn vga_blinkCallback() -> TimerCallBack {
 }
 
 pub fn vga_hblankCallback() -> TimerCallBack {
-    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
+    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             // vga_timing.get_mut().unwrap().timerEnable(vga_hblankEndTimer);
             vga_status1 |= 0x01;
@@ -795,7 +789,7 @@ pub fn vga_hblankCallback() -> TimerCallBack {
 }
 
 pub fn vga_hblankEndCallback() -> TimerCallBack {
-    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
+    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             // vga_timing.get_mut().unwrap().timerDisable(vga_hblankEndTimer);
             vga_status1 &= 0xFE;
@@ -808,7 +802,7 @@ pub fn vga_hblankEndCallback() -> TimerCallBack {
 }
 
 pub fn vga_drawCallback() -> TimerCallBack {
-    Box::new(|_: &mut Machine| -> Option<TimerRequest> {
+    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             vga_doRender = true;
             vga_doBlit = true;
@@ -817,31 +811,32 @@ pub fn vga_drawCallback() -> TimerCallBack {
     })
 }
 
-fn renderer(running: Arc<Mutex<bool>>, mut console: SdlConsole) -> impl FnMut() {
-    move || unsafe {
-        while *running.lock().unwrap() {
-            if vga_doRender {
-                vga_update(0, 0, vga_w - 1, vga_h - 1);
-                vga_doRender = false;
-            }
-
-            if vga_doBlit {
-                console.blit(
-                    vga_framebuffer.as_mut_ptr() as *mut u32,
-                    vga_w as i32,
-                    vga_h as i32,
-                    (1024 * size_of::<u32>()) as i32,
-                );
-                vga_doBlit = false;
-            } else {
-                thread::sleep(Duration::from_millis(1));
-            }
+pub fn vga_render() {
+    unsafe {
+        if vga_doRender {
+            vga_update(0, 0, vga_w - 1, vga_h - 1);
+            vga_doRender = false;
         }
     }
 }
 
+pub fn vga_texture_data() -> Option<(*mut u32, i32, i32, i32)> {
+    unsafe {
+        if vga_doBlit {
+            vga_doBlit = false;
+            return Some((
+                vga_framebuffer.as_mut_ptr() as *mut u32,
+                vga_w as i32,
+                vga_h as i32,
+                (1024 * size_of::<u32>()) as i32,
+            ));
+        }
+        None
+    }
+}
+
 pub fn vga_writememory() -> WriteB {
-    Rc::new(RefCell::new(|_: &mut Machine, addr, value| unsafe {
+    Rc::new(RefCell::new(|_: &mut MACHINE_t, addr, value| unsafe {
         if (vga_misc & 0x02) == 0 {
             return; //RAM writes are disabled
         }
@@ -927,7 +922,7 @@ pub fn vga_writememory() -> WriteB {
 }
 
 pub fn vga_readmemory() -> ReadB {
-    Rc::new(RefCell::new(|_: &mut Machine, addr| unsafe {
+    Rc::new(RefCell::new(|_: &mut MACHINE_t, addr| unsafe {
         let mut addr = addr as usize - 0xA0000;
         addr = (addr - vga_membase as usize) & vga_memmask as usize;
 

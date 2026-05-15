@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crate::{
     cpu::types::CPU_t,
-    machine::Machine,
+    machine::MACHINE_t,
     types::{ReadB, WriteB},
 };
 
@@ -26,7 +26,7 @@ pub struct I8259_t {
 
 #[derive(Clone)]
 pub struct I8259(Rc<RefCell<I8259_t>>);
-
+unsafe impl Send for I8259 {}
 impl I8259 {
     pub fn new() -> I8259 {
         I8259(Rc::new(RefCell::new(I8259_t::default())))
@@ -80,7 +80,7 @@ impl I8259 {
 
     fn write(&mut self) -> WriteB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, portnum, value| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum, value| {
             let mut ref_mut = cloned.0.borrow_mut();
             if (portnum & 1) == 0 {
                 if (value & 0x10) != 0 {
@@ -150,7 +150,7 @@ impl I8259 {
 
     fn read(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, portnum| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum| {
             let ref_mut = cloned.0.borrow_mut();
             if (portnum & 1) == 0 {
                 if ref_mut.readmode == 0 {

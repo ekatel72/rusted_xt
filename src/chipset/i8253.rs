@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
 use crate::timing::{TimerCallBack, TimerRequest, Timing};
 use crate::types::{ReadB, WriteB};
@@ -62,7 +62,7 @@ impl I8253 {
 
     fn write(&mut self) -> WriteB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, portnum, value| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum, value| {
             let mut ref_mut = cloned.0.borrow_mut();
             let portnum = portnum as usize & 3;
 
@@ -145,7 +145,7 @@ impl I8253 {
 
     fn read(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, portnum| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum| {
             let mut ref_mut = cloned.0.borrow_mut();
             let portnum = portnum as usize & 3;
 
@@ -179,10 +179,10 @@ impl I8253 {
 
     fn tickCallback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |machine: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
             let mut ref_mut = cloned.0.borrow_mut();
-            let mut i8259 = machine.i8259_clone();
-            let mut spk = machine.pcspeaker_clone();
+            let mut i8259 = machine.i8259.clone();
+            let mut spk = machine.pcspeaker.clone();
 
             for i in 0..3 {
                 if (i == 2) && ref_mut.mode[2] != 3 {

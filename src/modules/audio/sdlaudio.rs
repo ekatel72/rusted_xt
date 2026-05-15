@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(static_mut_refs)]
 
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::sdl_timing::SdlTiming;
 use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::SAMPLE_RATE;
@@ -196,15 +196,13 @@ impl SdlAudio {
     }
 
     fn generateSample(inst: *mut SdlAudio) -> TimerCallBack {
-        Box::new(move |machine: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
             let mut val: i16 = machine.speaker_sample() / 3;
             if machine.mixOPL() != 0 {
                 let mut OPLsample: [i16; 2usize] = [0, 0];
-                machine.opl3_clone().generate_stream(
-                    &mut OPLsample as *mut i16,
-                    OPLsample.len() as u32,
-                    1,
-                );
+                machine
+                    .OPL3
+                    .generate_stream(&mut OPLsample as *mut i16, OPLsample.len() as u32, 1);
                 val += OPLsample[0] / 2;
             }
             if machine.mixBlaster() != 0 {

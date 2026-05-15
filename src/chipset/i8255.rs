@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
 };
@@ -59,7 +59,7 @@ impl I8255 {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.0.clone();
-        Rc::new(RefCell::new(move |machine: &mut Machine, portnum| {
+        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, portnum| {
             let ref_mut = cloned.borrow_mut();
             match portnum & 7 {
                 0 => return machine.scancode(),
@@ -79,14 +79,14 @@ impl I8255 {
     fn writeport(&mut self) -> WriteB {
         let cloned = self.0.clone();
         Rc::new(RefCell::new(
-            move |machine: &mut Machine, portnum, value| {
+            move |machine: &mut MACHINE_t, portnum, value| {
                 let mut ref_mut = cloned.borrow_mut();
                 match portnum & 7 {
                     0 => {
                         machine.set_scancode(0xAA);
                     }
                     1 => {
-                        let mut spk = machine.pcspeaker_clone();
+                        let mut spk = machine.pcspeaker.clone();
                         if value & 0x01 != 0 {
                             spk.selectGate(PC_SPEAKER_USE_TIMER2);
                         } else {
@@ -106,7 +106,7 @@ impl I8255 {
 
     fn refreshToggle(&mut self) -> TimerCallBack {
         let cloned = self.0.clone();
-        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
+        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
             //simulate DRAM refresh toggle, many BIOSes require this...
             cloned.borrow_mut().portB ^= 0x10;
             None

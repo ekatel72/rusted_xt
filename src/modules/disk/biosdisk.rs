@@ -7,7 +7,7 @@ use crate::{
         instruction_set::cpu_registerIntCallback,
         types::{CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges},
     },
-    machine::Machine,
+    machine::{MACHINE_t, Machine},
 };
 use anyhow::{Result, bail};
 use clap::ValueEnum;
@@ -71,23 +71,28 @@ impl BiosDisk {
     }
 
     pub fn init(&mut self, machine: &mut Machine) {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
+        let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
         let mut lastah: u8 = 0;
         let mut lastcf: u8 = 0;
         let mut bd13 = self.clone();
-        let cb13 = Rc::new(RefCell::new(move |machine: &mut Machine, intnum| {
+        let cb13 = Rc::new(RefCell::new(move |machine: &mut MACHINE_t, intnum| {
             (lastah, lastcf) = bd13.int13h(machine, intnum, lastah, lastcf);
         }));
         cpu_registerIntCallback(cpu, 0x13, cb13);
 
         let mut bd19 = self.clone();
-        let cb19 = Rc::new(RefCell::new(move |machine: &mut Machine, intnum| {
+        let cb19 = Rc::new(RefCell::new(move |machine: &mut MACHINE_t, intnum| {
             bd19.int19h(machine, intnum);
         }));
         cpu_registerIntCallback(cpu, 0x19, cb19);
     }
 
-    pub fn insert(&mut self, machine: &mut Machine, drivenum: usize, filename: &str) -> Result<()> {
+    pub fn insert(
+        &mut self,
+        machine: &mut MACHINE_t,
+        drivenum: usize,
+        filename: &str,
+    ) -> Result<()> {
         let cloned = self.clone();
         let mut ref_mut = cloned.0.borrow_mut();
         let disk = ref_mut.disks.get_mut(drivenum).unwrap();
@@ -112,7 +117,7 @@ impl BiosDisk {
                 / (HDD_SECTORS as u32 * HDD_HEADS as u32 * SECTOR_SIZE as u32))
                 as u16;
             let cnt = self.gethdcount();
-            let mut memmap = machine.memmap_clone();
+            let mut memmap = machine.CPU.memmap.clone();
             memmap.write(machine, 0x475, cnt);
         } else {
             //it's a floppy image
@@ -143,7 +148,7 @@ impl BiosDisk {
 
     pub fn read(
         &mut self,
-        machine: &mut Machine,
+        machine: &mut MACHINE_t,
         drivenum: u8,
         dstseg: u16,
         dstoff: u16,
@@ -156,7 +161,7 @@ impl BiosDisk {
             let cpu: *mut CPU_t = machine.cpu_ptr();
             let cloned = self.clone();
             let mut ref_mut = cloned.0.borrow_mut();
-            let mut memmap = machine.memmap_clone();
+            let mut memmap = machine.CPU.memmap.clone();
             let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
@@ -199,7 +204,7 @@ impl BiosDisk {
 
     pub fn write(
         &mut self,
-        machine: &mut Machine,
+        machine: &mut MACHINE_t,
         drivenum: u8,
         dstseg: u16,
         dstoff: u16,
@@ -229,7 +234,7 @@ impl BiosDisk {
                 panic!("Bad file offset");
             }
             let mut memdest = ((dstseg as u32) << 4) + (dstoff as u32);
-            let mut memmap = machine.memmap_clone();
+            let mut memmap = machine.CPU.memmap.clone();
 
             for _ in 0..sectcount {
                 let mut buf = [0u8; SECTOR_SIZE as usize];
@@ -250,7 +255,7 @@ impl BiosDisk {
 
     fn int13h(
         &mut self,
-        machine: &mut Machine,
+        machine: &mut MACHINE_t,
         intnum: u8,
         mut lastah: u8,
         mut lastcf: u8,
@@ -380,20 +385,20 @@ impl BiosDisk {
             lastcf = (*cpu).cf;
 
             if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
-                let mut memmap = machine.memmap_clone();
+                let mut memmap = machine.CPU.memmap.clone();
                 memmap.write(machine, 0x474, (*cpu).regs.byteregs[regah]);
             }
             (lastah, lastcf)
         }
     }
 
-    fn int19h(&mut self, machine: &mut Machine, intnum: u8) {
+    fn int19h(&mut self, machine: &mut MACHINE_t, intnum: u8) {
         unsafe {
             let cpu: *mut CPU_t = machine.cpu_ptr();
             if intnum != 0x19 {
                 return;
             }
-            let mut memmap = machine.memmap_clone();
+            let mut memmap = machine.CPU.memmap.clone();
             let cnt = self.gethdcount();
             memmap.write(machine, 0x475, cnt);
 

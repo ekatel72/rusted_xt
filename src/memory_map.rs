@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::types::{ReadB, WriteB};
 use core::ptr::null_mut;
 use std::cell::{OnceCell, RefCell};
@@ -33,7 +33,7 @@ impl MemoryMap {
         })))
     }
 
-    pub fn write(&mut self, machine: &mut Machine, addr32: u32, value: u8) {
+    pub fn write(&mut self, machine: &mut MACHINE_t, addr32: u32, value: u8) {
         unsafe {
             let addr32 = (addr32 & MEMORY_MASK) as usize;
             let mut ref_mut = self.0.borrow_mut();
@@ -45,7 +45,7 @@ impl MemoryMap {
         }
     }
 
-    pub fn read(&mut self, machine: &mut Machine, addr32: u32) -> u8 {
+    pub fn read(&mut self, machine: &mut MACHINE_t, addr32: u32) -> u8 {
         unsafe {
             let addr32 = addr32 & MEMORY_MASK;
             let mut ref_mut = self.0.borrow_mut();

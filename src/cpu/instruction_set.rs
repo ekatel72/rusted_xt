@@ -11,7 +11,7 @@ use crate::{
         CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
         regdl, regdx, regsi, regsp, regss,
     },
-    machine::Machine,
+    machine::MACHINE_t,
 };
 
 pub static byteregtable: [u8; 8] = [
@@ -36,7 +36,7 @@ pub static parity: [u8; 0x100] = [
     0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
 ];
 
-pub fn cpu_readw(machine: &mut Machine, addr32: u32) -> u16 {
+pub fn cpu_readw(machine: &mut MACHINE_t, addr32: u32) -> u16 {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         (*cpu).memmap.read(machine, addr32) as u16
@@ -44,7 +44,7 @@ pub fn cpu_readw(machine: &mut Machine, addr32: u32) -> u16 {
     }
 }
 
-pub fn cpu_writew(machine: &mut Machine, addr32: u32, value: u16) {
+pub fn cpu_writew(machine: &mut MACHINE_t, addr32: u32, value: u16) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         (*cpu).memmap.write(machine, addr32, value as u8);
@@ -337,7 +337,7 @@ pub fn getea(cpu: *mut CPU_t, rmval: u8) {
     }
 }
 
-pub fn push(machine: &mut Machine, pushval: u16) {
+pub fn push(machine: &mut MACHINE_t, pushval: u16) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         (*cpu).regs.wordregs[regsp] = (*cpu).regs.wordregs[regsp].wrapping_sub(2);
@@ -349,7 +349,7 @@ pub fn push(machine: &mut Machine, pushval: u16) {
     }
 }
 
-pub fn pop(machine: &mut Machine) -> u16 {
+pub fn pop(machine: &mut MACHINE_t) -> u16 {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         let tempval: u16 = cpu_readw(
@@ -373,7 +373,7 @@ pub fn cpu_reset(cpu: *mut CPU_t) {
     }
 }
 
-pub fn readrm16(machine: &mut Machine, rmval: u8) -> u16 {
+pub fn readrm16(machine: &mut MACHINE_t, rmval: u8) -> u16 {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
@@ -385,7 +385,7 @@ pub fn readrm16(machine: &mut Machine, rmval: u8) -> u16 {
     }
 }
 
-pub fn readrm8(machine: &mut Machine, rmval: u8) -> u8 {
+pub fn readrm8(machine: &mut MACHINE_t, rmval: u8) -> u8 {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
@@ -396,7 +396,7 @@ pub fn readrm8(machine: &mut Machine, rmval: u8) -> u8 {
     }
 }
 
-pub fn writerm16(machine: &mut Machine, rmval: u8, value: u16) {
+pub fn writerm16(machine: &mut MACHINE_t, rmval: u8, value: u16) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
@@ -413,7 +413,7 @@ pub fn writerm16(machine: &mut Machine, rmval: u8, value: u16) {
     }
 }
 
-pub fn writerm8(machine: &mut Machine, rmval: u8, value: u8) {
+pub fn writerm8(machine: &mut MACHINE_t, rmval: u8, value: u8) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
@@ -618,7 +618,7 @@ pub fn op_grp2_16(cpu: *mut CPU_t, cnt: u8) -> u16 {
     }
 }
 
-pub fn op_div8(machine: &mut Machine, valdiv: u16, divisor: u8) {
+pub fn op_div8(machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if divisor == 0 {
@@ -636,7 +636,7 @@ pub fn op_div8(machine: &mut Machine, valdiv: u16, divisor: u8) {
     }
 }
 
-pub fn op_idiv8(machine: &mut Machine, valdiv: u16, divisor: u8) {
+pub fn op_idiv8(machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         let s1: u16;
@@ -694,11 +694,11 @@ pub fn segbase(x: u16) -> u32 {
     (x as u32) << 4
 }
 
-pub fn getmem16(machine: &mut Machine, x: u16, y: u16) -> u16 {
+pub fn getmem16(machine: &mut MACHINE_t, x: u16, y: u16) -> u16 {
     cpu_readw(machine, segbase(x) + y as u32)
 }
 
-pub fn cpu_interruptCheck(machine: &mut Machine, mut i8259: I8259) {
+pub fn cpu_interruptCheck(machine: &mut MACHINE_t, i8259: &mut I8259) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         /* get next interrupt from the i8259, if any */
@@ -709,7 +709,7 @@ pub fn cpu_interruptCheck(machine: &mut Machine, mut i8259: I8259) {
     }
 }
 
-pub fn cpu_intcall(machine: &mut Machine, intnum: u8) {
+pub fn cpu_intcall(machine: &mut MACHINE_t, intnum: u8) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if let Some(elem) = (*cpu).int_callback[intnum as usize].as_mut() {
@@ -727,7 +727,7 @@ pub fn cpu_intcall(machine: &mut Machine, intnum: u8) {
     }
 }
 
-pub fn getmem8(machine: &mut Machine, x: u16, y: u16) -> u8 {
+pub fn getmem8(machine: &mut MACHINE_t, x: u16, y: u16) -> u8 {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         (*cpu).memmap.read(machine, segbase(x) + y as u32)
@@ -738,14 +738,14 @@ pub fn signext(value: u8) -> i16 {
     value as i8 as i16
 }
 
-pub fn putmem8(machine: &mut Machine, x: u16, y: u16, z: u8) {
+pub fn putmem8(machine: &mut MACHINE_t, x: u16, y: u16, z: u8) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         (*cpu).memmap.write(machine, segbase(x) + y as u32, z);
     }
 }
 
-pub fn putmem16(machine: &mut Machine, x: u16, y: u16, z: u16) {
+pub fn putmem16(machine: &mut MACHINE_t, x: u16, y: u16, z: u16) {
     cpu_writew(machine, segbase(x) + y as u32, z);
 }
 
@@ -794,7 +794,7 @@ pub fn decodeflagsword(x: *mut CPU_t, y: u16) {
     }
 }
 
-pub fn modregrm(machine: &mut Machine) {
+pub fn modregrm(machine: &mut MACHINE_t) {
     unsafe {
         let x: *mut CPU_t = machine.cpu_ptr();
         (*x).addrbyte = getmem8(machine, (*x).segregs[regcs], (*x).ip);
@@ -834,7 +834,7 @@ pub fn modregrm(machine: &mut Machine) {
     }
 }
 
-pub fn op_grp3_8(machine: &mut Machine) {
+pub fn op_grp3_8(machine: &mut MACHINE_t) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         (*cpu).oper1 = signext((*cpu).oper1b) as u16;
@@ -906,7 +906,7 @@ pub fn op_grp3_8(machine: &mut Machine) {
     }
 }
 
-pub fn op_div16(machine: &mut Machine, valdiv: u32, divisor: u16) {
+pub fn op_div16(machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if divisor == 0 {
@@ -924,7 +924,7 @@ pub fn op_div16(machine: &mut Machine, valdiv: u32, divisor: u16) {
     }
 }
 
-pub fn op_idiv16(machine: &mut Machine, valdiv: u32, divisor: u16) {
+pub fn op_idiv16(machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         let mut d1: u32;
@@ -973,7 +973,7 @@ pub fn op_idiv16(machine: &mut Machine, valdiv: u32, divisor: u16) {
     }
 }
 
-pub fn op_grp3_16(machine: &mut Machine) {
+pub fn op_grp3_16(machine: &mut MACHINE_t) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         match (*cpu).reg {
@@ -1054,14 +1054,14 @@ pub fn op_grp3_16(machine: &mut Machine) {
 pub fn cpu_registerIntCallback(
     cpu: *mut CPU_t,
     interrupt: u8,
-    cb: Rc<RefCell<dyn FnMut(&mut Machine, u8)>>,
+    cb: Rc<RefCell<dyn FnMut(&mut MACHINE_t, u8)>>,
 ) {
     unsafe {
         (*cpu).int_callback[interrupt as usize] = Some(cb);
     }
 }
 
-pub fn op_grp5(machine: &mut Machine) {
+pub fn op_grp5(machine: &mut MACHINE_t) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         match (*cpu).reg {

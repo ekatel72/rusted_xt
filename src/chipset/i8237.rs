@@ -8,7 +8,7 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::cpu::types::CPU_t;
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::memory_map::MemoryMap;
 use crate::types::{ReadB, WriteB};
 
@@ -95,7 +95,7 @@ impl I8237 {
         }
     }
 
-    pub fn read(&mut self, machine: &mut Machine, ch: u8) -> u8 {
+    pub fn read(&mut self, machine: &mut MACHINE_t, ch: u8) -> u8 {
         let mut ref_mut = self.0.borrow_mut();
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());
@@ -118,10 +118,9 @@ impl I8237 {
         ret
     }
 
-    pub fn write(&mut self, machine: &mut Machine, ch: u8, value: u8) {
+    pub fn write(&mut self, machine: &mut MACHINE_t, ch: u8, value: u8) {
         let mut ref_mut = self.0.borrow_mut();
         let ch = ch as usize;
-        //assert!(ch < (*i8237).chan.len());
         if ch >= ref_mut.chan.len() {
             return;
         }
@@ -133,7 +132,8 @@ impl I8237 {
             .unwrap()
             .write(machine, addr, value);
         ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
-        ref_mut.chan[ch].count -= 1;
+        let v = ref_mut.chan[ch].count.saturating_sub(1); // caused sub overflow in PofP demo.
+        ref_mut.chan[ch].count = v;
         if ref_mut.chan[ch].count == 0xFFFF {
             if ref_mut.chan[ch].autoinit != 0 {
                 ref_mut.chan[ch].count = ref_mut.chan[ch].reloadcount;
@@ -156,7 +156,7 @@ impl I8237 {
 
     fn readpage(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, addr| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr| {
             let ch = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -170,7 +170,7 @@ impl I8237 {
 
     fn writepage(&mut self) -> WriteB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, addr, value| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr, value| {
             let ch: usize = match addr & 0x0F {
                 0x07 => 0,
                 0x03 => 1,
@@ -186,7 +186,7 @@ impl I8237 {
 
     fn writeport(&mut self) -> WriteB {
         let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, addr, value| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr, value| {
             let addr = addr & 0x0F;
             match addr {
                 0..=7 => {
@@ -262,7 +262,7 @@ impl I8237 {
 
     fn readport(&mut self) -> ReadB {
         let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut Machine, addr| {
+        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr| {
             let mut ref_mut = cloned.0.borrow_mut();
             let mut ret: u8 = 0xFF;
 

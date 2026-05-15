@@ -4,7 +4,7 @@
 
 use crate::{
     cpu::types::CPU_t,
-    machine::Machine,
+    machine::MACHINE_t,
     types::{ReadB, WriteB},
 };
 use chrono::{Datelike, Local, Timelike};
@@ -13,7 +13,7 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 const NUM_PORTS: usize = 0x18;
 
 fn rtc_read() -> ReadB {
-    Rc::new(RefCell::new(move |_: &mut Machine, addr| {
+    Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr| {
         let td = Local::now();
         let addr = addr & 0x1F;
         let ret = match addr {
@@ -35,7 +35,7 @@ fn rtc_read() -> ReadB {
 }
 
 pub fn rtc_write() -> WriteB {
-    Rc::new(RefCell::new(|_: &mut Machine, _, _| {}))
+    Rc::new(RefCell::new(|_: &mut MACHINE_t, _, _| {}))
 }
 
 pub fn rtc_init(cpu: *mut CPU_t) {

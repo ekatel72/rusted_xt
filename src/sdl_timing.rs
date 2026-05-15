@@ -3,30 +3,31 @@
 #![allow(non_upper_case_globals)]
 
 use std::{
-    sync::{Arc, Mutex},
+    cell::RefCell,
+    rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::machine::Machine;
+use crate::machine::MACHINE_t;
 use crate::timing::{_Timing, TIMER, TimerCallBack, TimerRequest};
 
 #[derive(Clone)]
-pub struct SdlTiming(Arc<Mutex<_Timing>>);
+pub struct SdlTiming(Rc<RefCell<_Timing>>);
 impl SdlTiming {
     pub fn new() -> SdlTiming {
-        SdlTiming(Arc::new(Mutex::new(_Timing {
+        SdlTiming(Rc::new(RefCell::new(_Timing {
             cur: 0,
             freq: 1000000,
             timers: Vec::new(),
         })))
     }
 
-    pub fn tick(&mut self, machine: &mut Machine) {
+    pub fn tick(&mut self, machine: &mut MACHINE_t) {
         let mut cloned = self.clone();
         let cur = SdlTiming::getCur();
         let mut requests: Vec<TimerRequest> = Vec::new();
         {
-            let mut ref_mut = cloned.0.lock().unwrap();
+            let mut ref_mut = cloned.0.borrow_mut();
             ref_mut.cur = cur;
             for tmr in ref_mut.timers.iter_mut() {
                 if cur >= (tmr.previous + tmr.interval) {
@@ -60,7 +61,7 @@ impl SdlTiming {
 
     pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
         let freq = self.getFreq();
-        if let Some(tmr) = self.0.lock().unwrap().timers.get_mut(tnum as usize) {
+        if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.interval = (freq as f64 / frequency) as u64;
         } else {
             panic!("updateIntervalFreq() failed");
@@ -68,7 +69,7 @@ impl SdlTiming {
     }
 
     pub fn timerEnable(&mut self, tnum: u32) {
-        if let Some(tmr) = self.0.lock().unwrap().timers.get_mut(tnum as usize) {
+        if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.enabled = true;
             tmr.previous = SdlTiming::getCur();
         } else {
@@ -77,7 +78,7 @@ impl SdlTiming {
     }
 
     pub fn timerDisable(&mut self, tnum: u32) {
-        if let Some(tmr) = self.0.lock().unwrap().timers.get_mut(tnum as usize) {
+        if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.enabled = false;
         } else {
             panic!("timerDisable() failed");
@@ -85,7 +86,7 @@ impl SdlTiming {
     }
 
     pub fn getFreq(&self) -> u64 {
-        self.0.lock().unwrap().freq
+        self.0.borrow().freq
     }
 
     pub fn getCur() -> u64 {
@@ -104,7 +105,7 @@ impl SdlTiming {
         enabled: bool,
     ) -> u32 {
         let cur = SdlTiming::getCur();
-        let mut ref_mut = self.0.lock().unwrap();
+        let mut ref_mut = self.0.borrow_mut();
         ref_mut.cur = SdlTiming::getCur();
         let last = TIMER {
             interval: interval,

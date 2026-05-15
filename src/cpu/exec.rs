@@ -10,10 +10,10 @@ use crate::{
             regdi, regdl, regds, regdx, reges, regsi, regsp, regss,
         },
     },
-    machine::Machine,
+    machine::MACHINE_t,
 };
 
-pub fn cpu_exec(machine: &mut Machine) {
+pub fn cpu_exec(machine: &mut MACHINE_t) {
     unsafe {
         let cpu = machine.cpu_ptr();
         let execloops = machine.instructionsperloop();

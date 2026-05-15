@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::machine::Machine;
+use crate::machine::{MACHINE_t, Machine};
 use crate::modules::input::mouse::{
     MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_PRESSED,
 };
@@ -18,7 +18,8 @@ use core::cmp::{max, min};
 use core::ffi::c_void;
 use core::mem::zeroed;
 use core::ptr::null_mut;
-use std::sync::{Arc, Mutex};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 pub type SDL_bool = u32;
 pub const SDL_FALSE: SDL_bool = 0;
@@ -139,7 +140,7 @@ struct _SdlConsole {
 }
 
 #[derive(Clone)]
-pub struct SdlConsole(Arc<Mutex<_SdlConsole>>);
+pub struct SdlConsole(Rc<RefCell<_SdlConsole>>);
 unsafe impl Send for SdlConsole {}
 impl SdlConsole {
     pub fn build(title: String, machine: &mut Machine, mut timing: SdlTiming) -> SdlConsole {
@@ -179,7 +180,7 @@ impl SdlConsole {
                 SDL_DestroyRenderer(renderer);
                 panic!("SDL_CreateTexture failed");
             }
-            let inst = SdlConsole(Arc::new(Mutex::new(_SdlConsole {
+            let inst = SdlConsole(Rc::new(RefCell::new(_SdlConsole {
                 title,
                 window,
                 renderer,
@@ -200,13 +201,13 @@ impl SdlConsole {
                 timing: timing.clone(),
             })));
             let keyTimer = timing.addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
-            inst.0.lock().unwrap().keyTimer = Some(keyTimer);
+            inst.0.borrow_mut().keyTimer = Some(keyTimer);
             inst
         }
     }
 
     pub fn scancode(&self) -> u8 {
-        self.0.lock().unwrap().curkey
+        self.0.borrow().curkey
     }
 
     pub fn blit(&mut self, pixels: *mut u32, w: i32, h: i32, stride: i32) {
@@ -216,17 +217,17 @@ impl SdlConsole {
             if (w != self.curw()) || (h != self.curh()) {
                 self.set_window(w, h);
             }
-            let tex = self.0.lock().unwrap().texture;
-            let rndr = self.0.lock().unwrap().renderer;
+            let tex = self.0.borrow_mut().texture;
+            let rndr = self.0.borrow_mut().renderer;
             SDL_UpdateTexture(tex, null_mut(), pixels as *mut c_void, stride);
             SDL_RenderClear(rndr);
             SDL_RenderCopy(rndr, tex, null_mut(), null_mut());
             SDL_RenderPresent(rndr);
-            let lasttime = self.0.lock().unwrap().lasttime;
+            let lasttime = self.0.borrow_mut().lasttime;
 
             if lasttime != 0 {
                 let s = {
-                    let mut ref_mut = self.0.lock().unwrap();
+                    let mut ref_mut = self.0.borrow_mut();
                     let idx = min(ref_mut.frameIdx as usize, ref_mut.frameTime.len() - 1);
                     ref_mut.frameTime[idx] = curtime - lasttime;
                     ref_mut.frameIdx += 1;
@@ -252,7 +253,7 @@ impl SdlConsole {
                     self.set_title(&s);
                 }
             }
-            self.0.lock().unwrap().lasttime = curtime;
+            self.0.borrow_mut().lasttime = curtime;
         }
     }
 
@@ -294,7 +295,7 @@ impl SdlConsole {
                             } else {
                                 self.set_lastKey(self.curkey());
 
-                                let mut ref_mut = self.0.lock().unwrap();
+                                let mut ref_mut = self.0.borrow_mut();
                                 let kt = ref_mut.keyTimer.unwrap();
                                 ref_mut.timing.updateIntervalFreq(kt, 2.0);
                                 ref_mut.timing.timerEnable(kt);
@@ -315,7 +316,7 @@ impl SdlConsole {
                     }
                     self.set_curkey(Self::translateScancode(event.key.keysym.sym) | 0x80);
                     if (self.curkey() & 0x7F) == self.lastKey() {
-                        let mut ref_mut = self.0.lock().unwrap();
+                        let mut ref_mut = self.0.borrow_mut();
                         let kt = ref_mut.keyTimer.unwrap();
                         ref_mut.timing.timerDisable(kt);
                     }
@@ -327,7 +328,7 @@ impl SdlConsole {
                 }
                 SDL_MOUSEMOTION => {
                     if self.grabbed() {
-                        self.0.lock().unwrap().mouse.action(
+                        self.0.borrow_mut().mouse.action(
                             MOUSE_ACTION_MOVE,
                             MOUSE_NEITHER as u8,
                             max(-128, min(event.motion.xrel, 127)),
@@ -353,7 +354,7 @@ impl SdlConsole {
                         } else {
                             MOUSE_UNPRESSED as u8
                         };
-                        self.0.lock().unwrap().mouse.action(action, state, 0, 0);
+                        self.0.borrow_mut().mouse.action(action, state, 0, 0);
                     }
                     return SDLCONSOLE_EVENT_NONE;
                 }
@@ -368,7 +369,7 @@ impl SdlConsole {
 
     pub fn destroy_all(&mut self) {
         unsafe {
-            let mut ref_mut = self.0.lock().unwrap();
+            let mut ref_mut = self.0.borrow_mut();
             if !ref_mut.window.is_null() {
                 SDL_DestroyWindow(ref_mut.window);
                 ref_mut.window = null_mut();
@@ -386,7 +387,7 @@ impl SdlConsole {
 
     fn set_window(&mut self, w: i32, h: i32) {
         unsafe {
-            let mut ref_mut = self.0.lock().unwrap();
+            let mut ref_mut = self.0.borrow_mut();
             SDL_SetWindowSize(ref_mut.window, w, h);
 
             if !ref_mut.renderer.is_null() {
@@ -431,7 +432,7 @@ impl SdlConsole {
 
     fn mousegrab(&mut self) {
         unsafe {
-            let mut ref_mut = self.0.lock().unwrap();
+            let mut ref_mut = self.0.borrow_mut();
             ref_mut.ctrl = 0;
             ref_mut.alt = 0;
             if ref_mut.grabbed {
@@ -445,67 +446,67 @@ impl SdlConsole {
     }
     fn set_title(&mut self, title: &String) {
         unsafe {
-            let ref_ = self.0.lock().unwrap();
+            let ref_ = self.0.borrow();
             let s = format!("{} - {}", ref_.title, title);
             SDL_SetWindowTitle(ref_.window, s.as_ptr() as *const i8);
         }
     }
 
     fn doRepeat(&self) -> bool {
-        self.0.lock().unwrap().doRepeat
+        self.0.borrow().doRepeat
     }
 
     fn lastKey(&self) -> u8 {
-        self.0.lock().unwrap().lastKey
+        self.0.borrow().lastKey
     }
 
     fn ctrl(&self) -> u8 {
-        self.0.lock().unwrap().ctrl
+        self.0.borrow().ctrl
     }
 
     fn alt(&self) -> u8 {
-        self.0.lock().unwrap().alt
+        self.0.borrow().alt
     }
 
     fn curkey(&self) -> u8 {
-        self.0.lock().unwrap().curkey
+        self.0.borrow().curkey
     }
 
     fn grabbed(&self) -> bool {
-        self.0.lock().unwrap().grabbed
+        self.0.borrow().grabbed
     }
 
     fn curw(&self) -> i32 {
-        self.0.lock().unwrap().curw
+        self.0.borrow().curw
     }
 
     fn curh(&self) -> i32 {
-        self.0.lock().unwrap().curh
+        self.0.borrow().curh
     }
 
     fn set_doRepeat(&mut self, b: bool) {
-        self.0.lock().unwrap().doRepeat = b;
+        self.0.borrow_mut().doRepeat = b;
     }
 
     fn set_curkey(&mut self, v: u8) {
-        self.0.lock().unwrap().curkey = v;
+        self.0.borrow_mut().curkey = v;
     }
 
     fn set_ctrl(&mut self, v: u8) {
-        self.0.lock().unwrap().ctrl = v;
+        self.0.borrow_mut().ctrl = v;
     }
 
     fn set_alt(&mut self, v: u8) {
-        self.0.lock().unwrap().alt = v;
+        self.0.borrow_mut().alt = v;
     }
 
     fn set_lastKey(&mut self, v: u8) {
-        self.0.lock().unwrap().lastKey = v;
+        self.0.borrow_mut().lastKey = v;
     }
 
     fn keyRepeat(con: SdlConsole) -> TimerCallBack {
-        Box::new(move |_: &mut Machine| -> Option<TimerRequest> {
-            let mut con = con.0.lock().unwrap();
+        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
+            let mut con = con.0.borrow_mut();
             let mut timing = con.timing.clone();
             con.doRepeat = true;
             timing.updateIntervalFreq(con.keyTimer.unwrap(), 15.0);
