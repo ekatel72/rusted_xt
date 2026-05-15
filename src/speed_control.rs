@@ -14,7 +14,6 @@ pub struct _SpeedControl {
 
 #[derive(Clone)]
 pub struct SpeedControl(Rc<RefCell<_SpeedControl>>);
-unsafe impl Send for SpeedControl {}
 impl SpeedControl {
     pub fn new() -> SpeedControl {
         SpeedControl(Rc::new(RefCell::new(_SpeedControl {
@@ -28,24 +27,28 @@ impl SpeedControl {
 
     pub fn optimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-            let mut ref_mut = cloned.0.borrow_mut();
-            ref_mut.ops /= 10000;
-            let ops = ref_mut.ops;
-            if ref_mut.showMIPS {
-                println!("{}.{} MIPS          \n", ops / 10, ops % 10);
-            }
-            ref_mut.ops = 0;
-            None
-        })
+        Rc::new(RefCell::new(
+            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
+                let mut ref_mut = cloned.0.borrow_mut();
+                ref_mut.ops /= 10000;
+                let ops = ref_mut.ops;
+                if ref_mut.showMIPS {
+                    println!("{}.{} MIPS          \n", ops / 10, ops % 10);
+                }
+                ref_mut.ops = 0;
+                None
+            },
+        ))
     }
 
     pub fn cputimer(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-            cloned.0.borrow_mut().goCPU = true;
-            None
-        })
+        Rc::new(RefCell::new(
+            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
+                cloned.0.borrow_mut().goCPU = true;
+                None
+            },
+        ))
     }
 
     pub fn set_speed(&mut self, machine: &mut MACHINE_t) -> bool {

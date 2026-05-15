@@ -141,7 +141,6 @@ struct _SdlConsole {
 
 #[derive(Clone)]
 pub struct SdlConsole(Rc<RefCell<_SdlConsole>>);
-unsafe impl Send for SdlConsole {}
 impl SdlConsole {
     pub fn build(title: String, machine: &mut Machine, mut timing: SdlTiming) -> SdlConsole {
         unsafe {
@@ -212,7 +211,7 @@ impl SdlConsole {
 
     pub fn blit(&mut self, pixels: *mut u32, w: i32, h: i32, stride: i32) {
         unsafe {
-            let curtime = SdlTiming::getCur();
+            let curtime = SdlTiming::now();
 
             if (w != self.curw()) || (h != self.curh()) {
                 self.set_window(w, h);
@@ -243,7 +242,7 @@ impl SdlConsole {
                         }
                         curavg /= max(1, avgcount);
 
-                        let v = ((ref_mut.timing.getFreq() * 10) / max(1, curavg)) / 10;
+                        let v = ((ref_mut.timing.freq() * 10) / max(1, curavg)) / 10;
                         format!("{:.2} FPS", v)
                     } else {
                         String::from("")
@@ -505,13 +504,18 @@ impl SdlConsole {
     }
 
     fn keyRepeat(con: SdlConsole) -> TimerCallBack {
-        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-            let mut con = con.0.borrow_mut();
-            let mut timing = con.timing.clone();
-            con.doRepeat = true;
-            timing.updateIntervalFreq(con.keyTimer.unwrap(), 15.0);
-            None
-        })
+        Rc::new(RefCell::new(
+            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
+                let (mut timing, keyTimer) = {
+                    let mut con = con.0.borrow_mut();
+                    let timing = con.timing.clone();
+                    con.doRepeat = true;
+                    (timing, con.keyTimer.unwrap())
+                };
+                timing.updateIntervalFreq(keyTimer, 15.0);
+                None
+            },
+        ))
     }
 
     fn translateScancode(keyval: SDL_Keycode) -> u8 {

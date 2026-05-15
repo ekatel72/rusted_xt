@@ -300,44 +300,46 @@ impl Blaster {
     fn generate_sample(&mut self) -> TimerCallBack {
         //for DMA mode
         let cloned = self.clone();
-        Box::new(move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
-            let mut ref_mut = cloned.0.borrow_mut();
-            let silencedsp = ref_mut.silencedsp;
-            let dorecord = ref_mut.dorecord;
-            let dmachan = ref_mut.dmachan;
-            if silencedsp == 0 {
-                let mut i8237 = machine.i8237.clone();
-                if dorecord == 0 {
-                    ref_mut.sample = i8237.read(machine, dmachan) as i16;
-                    ref_mut.sample -= 128;
-                    ref_mut.sample *= 256;
+        Rc::new(RefCell::new(
+            move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
+                let mut ref_mut = cloned.0.borrow_mut();
+                let silencedsp = ref_mut.silencedsp;
+                let dorecord = ref_mut.dorecord;
+                let dmachan = ref_mut.dmachan;
+                if silencedsp == 0 {
+                    let mut i8237 = machine.i8237.clone();
+                    if dorecord == 0 {
+                        ref_mut.sample = i8237.read(machine, dmachan) as i16;
+                        ref_mut.sample -= 128;
+                        ref_mut.sample *= 256;
+                    } else {
+                        i8237.write(machine, dmachan, 128); //silence
+                    }
                 } else {
-                    i8237.write(machine, dmachan, 128); //silence
+                    ref_mut.sample = 0;
                 }
-            } else {
-                ref_mut.sample = 0;
-            }
 
-            ref_mut.dmacount += 1;
-            let dmacount = ref_mut.dmacount;
-            let dmalen = ref_mut.dmalen;
-            if dmacount == dmalen {
-                ref_mut.dmacount = 0;
-                let irq = ref_mut.irq;
-                machine.i8259.doirq(irq);
-                let autoinit = ref_mut.autoinit;
-                if autoinit == 0 {
-                    ref_mut.activedma = 0;
-                    let timer_id = ref_mut.timer;
-                    machine.timing.timerDisable(timer_id);
+                ref_mut.dmacount += 1;
+                let dmacount = ref_mut.dmacount;
+                let dmalen = ref_mut.dmalen;
+                if dmacount == dmalen {
+                    ref_mut.dmacount = 0;
+                    let irq = ref_mut.irq;
+                    machine.i8259.doirq(irq);
+                    let autoinit = ref_mut.autoinit;
+                    if autoinit == 0 {
+                        ref_mut.activedma = 0;
+                        let timer_id = ref_mut.timer;
+                        machine.timing.timerDisable(timer_id);
+                    }
                 }
-            }
-            let dspenable = ref_mut.dspenable;
-            if dspenable == 0 {
-                ref_mut.sample = 0;
-            }
-            None
-        })
+                let dspenable = ref_mut.dspenable;
+                if dspenable == 0 {
+                    ref_mut.sample = 0;
+                }
+                None
+            },
+        ))
     }
 
     fn write(&mut self) -> WriteB {

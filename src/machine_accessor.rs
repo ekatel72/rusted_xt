@@ -1,5 +1,3 @@
-use std::sync::{Arc, Mutex};
-
 use crate::machine::*;
 use crate::{
     chipset::{i8237::I8237, i8259::I8259, uart::UART},
@@ -33,10 +31,6 @@ impl Machine {
 
     pub fn uart_clone(&mut self, index: usize) -> UART {
         self.0.lock().unwrap().UART.get_mut(index).unwrap().clone()
-    }
-
-    pub fn running_clone(&mut self) -> Arc<Mutex<bool>> {
-        self.0.lock().unwrap().running.clone()
     }
 
     pub fn pcspeaker_clone(&mut self) -> PCSPEAKER {

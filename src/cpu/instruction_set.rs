@@ -6,7 +6,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::{
-    chipset::i8259::I8259,
     cpu::types::{
         CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
         regdl, regdx, regsi, regsp, regss,
@@ -698,13 +697,15 @@ pub fn getmem16(machine: &mut MACHINE_t, x: u16, y: u16) -> u16 {
     cpu_readw(machine, segbase(x) + y as u32)
 }
 
-pub fn cpu_interruptCheck(machine: &mut MACHINE_t, i8259: &mut I8259) {
+pub fn cpu_interruptCheck(machine: &mut MACHINE_t) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         /* get next interrupt from the i8259, if any */
+        let i8259 = &mut machine.i8259;
         if (*cpu).trap_toggle == 0 && ((*cpu).ifl != 0 && (i8259.irr() & !i8259.imr()) != 0) {
             (*cpu).hltstate = 0;
-            cpu_intcall(machine, i8259.nextintr());
+            let nextintr = i8259.nextintr();
+            cpu_intcall(machine, nextintr);
         }
     }
 }

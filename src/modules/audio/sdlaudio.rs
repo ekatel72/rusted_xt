@@ -7,8 +7,9 @@ use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::SAMPLE_RATE;
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::ptr::{null_mut, write_bytes};
+use std::rc::Rc;
 
 const SAMPLE_BUFFER: u16 = 4800;
 const AUDIO_S16: u16 = 32784;
@@ -196,20 +197,24 @@ impl SdlAudio {
     }
 
     fn generateSample(inst: *mut SdlAudio) -> TimerCallBack {
-        Box::new(move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
-            let mut val: i16 = machine.speaker_sample() / 3;
-            if machine.mixOPL() != 0 {
-                let mut OPLsample: [i16; 2usize] = [0, 0];
-                machine
-                    .OPL3
-                    .generate_stream(&mut OPLsample as *mut i16, OPLsample.len() as u32, 1);
-                val += OPLsample[0] / 2;
-            }
-            if machine.mixBlaster() != 0 {
-                val += machine.blaster_sample() / 3;
-            }
+        Rc::new(RefCell::new(
+            move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
+                let mut val: i16 = machine.speaker_sample() / 3;
+                if machine.mixOPL() != 0 {
+                    let mut OPLsample: [i16; 2usize] = [0, 0];
+                    machine.OPL3.generate_stream(
+                        &mut OPLsample as *mut i16,
+                        OPLsample.len() as u32,
+                        1,
+                    );
+                    val += OPLsample[0] / 2;
+                }
+                if machine.mixBlaster() != 0 {
+                    val += machine.blaster_sample() / 3;
+                }
 
-            Self::bufferSample(inst, val)
-        })
+                Self::bufferSample(inst, val)
+            },
+        ))
     }
 }

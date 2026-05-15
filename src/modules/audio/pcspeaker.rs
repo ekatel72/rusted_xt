@@ -54,34 +54,36 @@ impl PCSPEAKER {
 
     fn callback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
-        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-            let mut ref_mut = cloned.0.borrow_mut();
-            if ref_mut.gateSelect == PC_SPEAKER_USE_TIMER2 {
-                if ref_mut.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
-                    && ref_mut.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
-                {
-                    if ref_mut.amplitude < 15000 {
-                        ref_mut.amplitude += PC_SPEAKER_MOVEMENT;
+        Rc::new(RefCell::new(
+            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
+                let mut ref_mut = cloned.0.borrow_mut();
+                if ref_mut.gateSelect == PC_SPEAKER_USE_TIMER2 {
+                    if ref_mut.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
+                        && ref_mut.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
+                    {
+                        if ref_mut.amplitude < 15000 {
+                            ref_mut.amplitude += PC_SPEAKER_MOVEMENT;
+                        }
+                    } else if ref_mut.amplitude > 0 {
+                        ref_mut.amplitude -= PC_SPEAKER_MOVEMENT;
                     }
-                } else if ref_mut.amplitude > 0 {
-                    ref_mut.amplitude -= PC_SPEAKER_MOVEMENT;
-                }
-            } else {
-                if ref_mut.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
-                    if ref_mut.amplitude < 15000 {
-                        ref_mut.amplitude += PC_SPEAKER_MOVEMENT;
+                } else {
+                    if ref_mut.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
+                        if ref_mut.amplitude < 15000 {
+                            ref_mut.amplitude += PC_SPEAKER_MOVEMENT;
+                        }
+                    } else if ref_mut.amplitude > 0 {
+                        ref_mut.amplitude -= PC_SPEAKER_MOVEMENT;
                     }
-                } else if ref_mut.amplitude > 0 {
-                    ref_mut.amplitude -= PC_SPEAKER_MOVEMENT;
                 }
-            }
-            if ref_mut.amplitude > 15000 {
-                ref_mut.amplitude = 15000;
-            }
-            if ref_mut.amplitude < 0 {
-                ref_mut.amplitude = 0;
-            }
-            None
-        })
+                if ref_mut.amplitude > 15000 {
+                    ref_mut.amplitude = 15000;
+                }
+                if ref_mut.amplitude < 0 {
+                    ref_mut.amplitude = 0;
+                }
+                None
+            },
+        ))
     }
 }

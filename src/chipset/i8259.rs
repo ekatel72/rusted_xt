@@ -26,7 +26,6 @@ pub struct I8259_t {
 
 #[derive(Clone)]
 pub struct I8259(Rc<RefCell<I8259_t>>);
-unsafe impl Send for I8259 {}
 impl I8259 {
     pub fn new() -> I8259 {
         I8259(Rc::new(RefCell::new(I8259_t::default())))

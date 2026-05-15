@@ -32,29 +32,37 @@ use crate::sdl_timing::SdlTiming;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
-fn machine_loop(running: Arc<Mutex<bool>>, mut machine: Machine, limitCPU: bool) -> impl FnMut() {
+fn machine_loop(
+    running: Arc<RwLock<bool>>,
+    interrupt: Arc<RwLock<bool>>,
+    machine: Machine,
+    limitCPU: bool,
+) -> impl FnMut() {
     move || {
-        while *running.lock().unwrap() {
-            let mut i8259 = machine.i8259_clone();
-            let mut spd_ctrl = machine.spd_ctrl_clone();
-            let mut timing = machine.timing_clone();
-            {
-                let mut machine = machine.0.lock().unwrap();
+        let cloned = machine.clone();
+        while *running.read().unwrap() {
+            if *interrupt.read().unwrap() {
+                continue;
+            }
+            if let Ok(mut machine) = cloned.0.lock() {
                 if !limitCPU {
-                    spd_ctrl.set_goCPU(true);
+                    machine.spd_ctrl.set_goCPU(true);
                 }
-                let goCPU = spd_ctrl.goCPU();
+                let goCPU = machine.spd_ctrl.goCPU();
                 if goCPU {
-                    cpu_interruptCheck(&mut *machine, &mut i8259);
+                    cpu_interruptCheck(&mut *machine);
                     cpu_exec(&mut *machine);
-                    spd_ctrl.add_ops();
-                    spd_ctrl.set_goCPU(false);
+                    machine.spd_ctrl.add_ops();
+                    machine.spd_ctrl.set_goCPU(false);
                 }
-                timing.tick(&mut machine);
+                {
+                    let mut timing = machine.timing.clone();
+                    timing.tick(&mut machine);
+                }
                 vga_render();
             }
         }
@@ -64,7 +72,8 @@ fn machine_loop(running: Arc<Mutex<bool>>, mut machine: Machine, limitCPU: bool)
 fn main() -> Result<()> {
     unsafe {
         let mut machine = Machine::new();
-        let running = machine.running_clone();
+        let running = Arc::new(RwLock::new(true));
+        let interrupt = Arc::new(RwLock::new(false));
         let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
 
         println!("{} (c)2020 Mike Chambers\n", &title);
@@ -85,32 +94,33 @@ fn main() -> Result<()> {
         let cpuLimitTimer = timing.addTimer(spd_ctrl.cputimer(), 10000.0, false);
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
         let limitCPU: bool = spd_ctrl.set_speed(&mut machine.0.lock().unwrap());
-        thread::spawn(machine_loop(running.clone(), machine.clone(), limitCPU));
-        let mut curloop: u32 = 0;
+        thread::spawn(machine_loop(
+            running.clone(),
+            interrupt.clone(),
+            machine.clone(),
+            limitCPU,
+        ));
 
-        while *running.lock().unwrap() {
-            {
-                let mut machine = machine.0.lock().unwrap();
+        while *running.read().unwrap() {
+            *interrupt.write().unwrap() = true;
+            if let Ok(mut machine) = machine.0.lock() {
                 sdl_timing.tick(&mut *machine);
                 if let Some((pixels, w, h, stride)) = vga_texture_data() {
                     console.blit(pixels, w, h, stride);
                 }
                 machine.update_sample_timing(&mut sdl_audio);
-                curloop += 1;
-                if curloop == 100 {
-                    let evt = console.poll_event();
-                    match evt {
-                        SDLCONSOLE_EVENT_KEY => {
-                            machine.set_scancode(console.scancode());
-                            machine.do_irq_i8259(1);
-                        }
-                        SDLCONSOLE_EVENT_QUIT => *running.lock().unwrap() = false,
-                        SDLCONSOLE_EVENT_DEBUG_1 => {}
-                        SDLCONSOLE_EVENT_DEBUG_2 => {}
-                        _ => {}
+                let evt = console.poll_event();
+                match evt {
+                    SDLCONSOLE_EVENT_KEY => {
+                        machine.set_scancode(console.scancode());
+                        machine.do_irq_i8259(1);
                     }
-                    curloop = 0;
+                    SDLCONSOLE_EVENT_QUIT => *running.write().unwrap() = false,
+                    SDLCONSOLE_EVENT_DEBUG_1 => {}
+                    SDLCONSOLE_EVENT_DEBUG_2 => {}
+                    _ => {}
                 }
+                *interrupt.write().unwrap() = false;
             }
             thread::sleep(Duration::from_millis(1));
         }

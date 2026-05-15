@@ -25,7 +25,6 @@ pub struct I8255_t {
 
 #[derive(Clone)]
 pub struct I8255(Rc<RefCell<I8255_t>>);
-
 impl I8255 {
     pub fn new() -> I8255 {
         I8255(Rc::new(RefCell::new(I8255_t {
@@ -106,10 +105,12 @@ impl I8255 {
 
     fn refreshToggle(&mut self) -> TimerCallBack {
         let cloned = self.0.clone();
-        Box::new(move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-            //simulate DRAM refresh toggle, many BIOSes require this...
-            cloned.borrow_mut().portB ^= 0x10;
-            None
-        })
+        Rc::new(RefCell::new(
+            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
+                //simulate DRAM refresh toggle, many BIOSes require this...
+                cloned.borrow_mut().portB ^= 0x10;
+                None
+            },
+        ))
     }
 }

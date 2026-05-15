@@ -311,7 +311,7 @@ pub fn vga_updateScanlineTiming(machine: &mut MACHINE_t) {
             pixelclock / ((vga_htotal as f64 + 5.0) * vga_dots as f64 * vga_vblankend as f64);
 
         let timing = &mut machine.timing;
-        let pixelclock_ratio = timing.getFreq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
+        let pixelclock_ratio = timing.freq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
         vga_dispinterval = ((vga_htotal as f64 + 5.0) * vga_dots as f64 * pixelclock_ratio) as u64;
         vga_hblankinterval = (vga_hblanklen as f64 * pixelclock_ratio) as u64;
         vga_vblankinterval =
@@ -760,16 +760,16 @@ pub fn vga_readport() -> ReadB {
 }
 
 pub fn vga_blinkCallback() -> TimerCallBack {
-    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
+    Rc::new(RefCell::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             vga_cursor_blink_state ^= 1;
             None
         }
-    })
+    }))
 }
 
 pub fn vga_hblankCallback() -> TimerCallBack {
-    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
+    Rc::new(RefCell::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             // vga_timing.get_mut().unwrap().timerEnable(vga_hblankEndTimer);
             vga_status1 |= 0x01;
@@ -785,11 +785,11 @@ pub fn vga_hblankCallback() -> TimerCallBack {
                 id: vga_hblankEndTimer,
             })
         }
-    })
+    }))
 }
 
 pub fn vga_hblankEndCallback() -> TimerCallBack {
-    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
+    Rc::new(RefCell::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             // vga_timing.get_mut().unwrap().timerDisable(vga_hblankEndTimer);
             vga_status1 &= 0xFE;
@@ -798,17 +798,17 @@ pub fn vga_hblankEndCallback() -> TimerCallBack {
                 id: vga_hblankEndTimer,
             })
         }
-    })
+    }))
 }
 
 pub fn vga_drawCallback() -> TimerCallBack {
-    Box::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
+    Rc::new(RefCell::new(|_: &mut MACHINE_t| -> Option<TimerRequest> {
         unsafe {
             vga_doRender = true;
             vga_doBlit = true;
             None
         }
-    })
+    }))
 }
 
 pub fn vga_render() {
