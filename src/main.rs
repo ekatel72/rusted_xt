@@ -102,25 +102,27 @@ fn main() -> Result<()> {
         ));
 
         while *running.read().unwrap() {
-            *interrupt.write().unwrap() = true;
-            if let Ok(mut machine) = machine.0.lock() {
-                sdl_timing.tick(&mut *machine);
-                if let Some((pixels, w, h, stride)) = vga_texture_data() {
-                    console.blit(pixels, w, h, stride);
-                }
-                machine.update_sample_timing(&mut sdl_audio);
-                let evt = console.poll_event();
-                match evt {
-                    SDLCONSOLE_EVENT_KEY => {
-                        machine.set_scancode(console.scancode());
-                        machine.do_irq_i8259(1);
+            if sdl_timing.update() {
+                *interrupt.write().unwrap() = true;
+                if let Ok(mut machine) = machine.0.lock() {
+                    sdl_timing.run_callbacks(&mut *machine);
+                    if let Some((pixels, w, h, stride)) = vga_texture_data() {
+                        console.blit(pixels, w, h, stride);
                     }
-                    SDLCONSOLE_EVENT_QUIT => *running.write().unwrap() = false,
-                    SDLCONSOLE_EVENT_DEBUG_1 => {}
-                    SDLCONSOLE_EVENT_DEBUG_2 => {}
-                    _ => {}
+                    machine.update_sample_timing(&mut sdl_audio);
+                    let evt = console.poll_event();
+                    match evt {
+                        SDLCONSOLE_EVENT_KEY => {
+                            machine.set_scancode(console.scancode());
+                            machine.do_irq_i8259(1);
+                        }
+                        SDLCONSOLE_EVENT_QUIT => *running.write().unwrap() = false,
+                        SDLCONSOLE_EVENT_DEBUG_1 => {}
+                        SDLCONSOLE_EVENT_DEBUG_2 => {}
+                        _ => {}
+                    }
+                    *interrupt.write().unwrap() = false;
                 }
-                *interrupt.write().unwrap() = false;
             }
             thread::sleep(Duration::from_millis(1));
         }

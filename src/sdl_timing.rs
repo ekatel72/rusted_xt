@@ -9,23 +9,30 @@ use std::{
 };
 
 use crate::machine::MACHINE_t;
-use crate::timing::{_Timing, TIMER, TimerCallBack, TimerRequest};
+use crate::timing::{TIMER, TimerCallBack, TimerRequest};
+
+pub struct _SdlTiming {
+    pub cur: u64,
+    pub freq: u64,
+    pub timers: Vec<TIMER>,
+    pub next_job_ids: Vec<usize>,
+}
 
 #[derive(Clone)]
-pub struct SdlTiming(Rc<RefCell<_Timing>>);
+pub struct SdlTiming(Rc<RefCell<_SdlTiming>>);
 impl SdlTiming {
     pub fn new() -> SdlTiming {
-        SdlTiming(Rc::new(RefCell::new(_Timing {
+        SdlTiming(Rc::new(RefCell::new(_SdlTiming {
             cur: 0,
             freq: 1000000,
             timers: Vec::new(),
+            next_job_ids: Vec::new(),
         })))
     }
 
-    pub fn tick(&mut self, machine: &mut MACHINE_t) {
+    pub fn update(&mut self) -> bool {
         let mut cloned = self.clone();
         let cur = SdlTiming::now();
-        let mut requests: Vec<TimerRequest> = Vec::new();
         {
             cloned.set_cur(cur);
             let tmr_len = cloned.0.borrow_mut().timers.len();
@@ -35,17 +42,7 @@ impl SdlTiming {
                 let enabled = cloned.enabled(tmr_idx);
                 if cur >= (previous + interval) {
                     if enabled {
-                        let cb = cloned
-                            .0
-                            .borrow_mut()
-                            .timers
-                            .get_mut(tmr_idx)
-                            .unwrap()
-                            .callback
-                            .clone();
-                        if let Some(res) = cb.borrow_mut()(machine) {
-                            requests.push(res);
-                        }
+                        self.0.borrow_mut().next_job_ids.push(tmr_idx);
                         cloned.set_previous(tmr_idx, previous + interval);
                         let previous = previous + interval;
                         if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
@@ -55,6 +52,29 @@ impl SdlTiming {
                 }
             }
         }
+        self.0.borrow().next_job_ids.len() > 0
+    }
+
+    pub fn run_callbacks(&mut self, machine: &mut MACHINE_t) {
+        let mut cloned = self.clone();
+        let mut requests: Vec<TimerRequest> = Vec::new();
+        {
+            let job_ids = self.0.borrow().next_job_ids.clone();
+            for tmr_idx in job_ids {
+                let cb = cloned
+                    .0
+                    .borrow_mut()
+                    .timers
+                    .get_mut(tmr_idx)
+                    .unwrap()
+                    .callback
+                    .clone();
+                if let Some(res) = cb.borrow_mut()(machine) {
+                    requests.push(res);
+                }
+            }
+        }
+        self.0.borrow_mut().next_job_ids.clear();
         for req in requests {
             if req.enabled {
                 cloned.timerEnable(req.id);
