@@ -117,8 +117,7 @@ impl BiosDisk {
                 / (HDD_SECTORS as u32 * HDD_HEADS as u32 * SECTOR_SIZE as u32))
                 as u16;
             let cnt = self.gethdcount();
-            let mut memmap = machine.CPU.memmap.clone();
-            memmap.write(machine, 0x475, cnt);
+            machine.write_memmap(0x475, cnt);
         } else {
             //it's a floppy image
             disk.cyls = 80;
@@ -161,7 +160,6 @@ impl BiosDisk {
             let cpu: *mut CPU_t = machine.cpu_ptr();
             let cloned = self.clone();
             let mut ref_mut = cloned.0.borrow_mut();
-            let mut memmap = machine.CPU.memmap.clone();
             let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
@@ -191,7 +189,7 @@ impl BiosDisk {
                     Err(_) => panic!("Cannot read the diskfile."),
                 }
                 for i in 0..SECTOR_SIZE as usize {
-                    memmap.write(machine, memdest, buf[i]);
+                    machine.write_memmap(memdest, buf[i]);
                     memdest += 1;
                 }
                 cursect += 1;
@@ -234,12 +232,11 @@ impl BiosDisk {
                 panic!("Bad file offset");
             }
             let mut memdest = ((dstseg as u32) << 4) + (dstoff as u32);
-            let mut memmap = machine.CPU.memmap.clone();
 
             for _ in 0..sectcount {
                 let mut buf = [0u8; SECTOR_SIZE as usize];
                 for i in 0..SECTOR_SIZE as usize {
-                    buf[i] = memmap.read(machine, memdest);
+                    buf[i] = machine.read_memmap(memdest);
                     memdest += 1;
                 }
                 if let Err(_) = disk.diskfile.write(&buf) {
@@ -385,8 +382,7 @@ impl BiosDisk {
             lastcf = (*cpu).cf;
 
             if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
-                let mut memmap = machine.CPU.memmap.clone();
-                memmap.write(machine, 0x474, (*cpu).regs.byteregs[regah]);
+                machine.write_memmap(0x474, (*cpu).regs.byteregs[regah]);
             }
             (lastah, lastcf)
         }
@@ -398,14 +394,13 @@ impl BiosDisk {
             if intnum != 0x19 {
                 return;
             }
-            let mut memmap = machine.CPU.memmap.clone();
             let cnt = self.gethdcount();
-            memmap.write(machine, 0x475, cnt);
+            machine.write_memmap(0x475, cnt);
 
             //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
-            memmap.write(machine, 0x07C00, 0xFB);
-            memmap.write(machine, 0x07C01, 0xEB);
-            memmap.write(machine, 0x07C02, 0xFE);
+            machine.write_memmap(0x07C00, 0xFB);
+            machine.write_memmap(0x07C01, 0xEB);
+            machine.write_memmap(0x07C02, 0xFE);
             (*cpu).regs.byteregs[regdl] = self.0.borrow_mut().bootdrive.clone() as u8;
             let drive_num = if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
                 (*cpu).regs.byteregs[regdl] - 126

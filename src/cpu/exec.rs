@@ -1867,34 +1867,27 @@ pub fn cpu_exec(machine: &mut MACHINE_t) {
                     /* C4 LES Gv Mp */
                     modregrm(machine);
                     getea(cpu, (*cpu).rm);
-                    let mut memmap = (*cpu).memmap.clone();
-                    let v1 = memmap.read(machine, (*cpu).ea);
-                    let v2 = memmap.read(machine, (*cpu).ea.wrapping_add(1));
+                    let v1 = machine.read_memmap((*cpu).ea);
+                    let v2 = machine.read_memmap((*cpu).ea.wrapping_add(1));
                     putreg16(
                         cpu,
                         (*cpu).reg,
                         (v2 as u16).wrapping_mul(256).wrapping_add(v1 as u16),
                     );
-                    let v3 = memmap.read(machine, (*cpu).ea.wrapping_add(2));
-                    let v4 = memmap.read(machine, (*cpu).ea.wrapping_add(3));
+                    let v3 = machine.read_memmap((*cpu).ea.wrapping_add(2));
+                    let v4 = machine.read_memmap((*cpu).ea.wrapping_add(3));
                     (*cpu).segregs[reges] = (v4 as u16).wrapping_mul(256).wrapping_add(v3 as u16);
                 }
                 0xC5 => {
                     /* LDS Gv Mp */
                     modregrm(machine);
                     getea(cpu, (*cpu).rm);
-                    let mut memmap = (*cpu).memmap.clone();
-                    putreg16(
-                        cpu,
-                        (*cpu).reg,
-                        (memmap.read(machine, (*cpu).ea.wrapping_add(1)) as u16)
-                            .wrapping_mul(256)
-                            .wrapping_add(memmap.read(machine, (*cpu).ea) as u16),
-                    );
-                    (*cpu).segregs[regds] = (memmap.read(machine, (*cpu).ea.wrapping_add(3))
-                        as u16)
-                        .wrapping_mul(256)
-                        .wrapping_add(memmap.read(machine, (*cpu).ea.wrapping_add(2)) as u16);
+                    let v1 = machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16;
+                    let v2 = machine.read_memmap((*cpu).ea) as u16;
+                    putreg16(cpu, (*cpu).reg, v1.wrapping_mul(256).wrapping_add(v2));
+                    let v3 = machine.read_memmap((*cpu).ea.wrapping_add(3)) as u16;
+                    let v4 = machine.read_memmap((*cpu).ea.wrapping_add(2)) as u16;
+                    (*cpu).segregs[regds] = v3.wrapping_mul(256).wrapping_add(v4);
                 }
                 0xC6 => {
                     /* MOV Eb Ib */
@@ -2035,9 +2028,7 @@ pub fn cpu_exec(machine: &mut MACHINE_t) {
                 0xD6 => {} /* D6 XLAT on V20/V30, SALC on 8086/8088 */
                 0xD7 => {
                     /* XLAT */
-                    let mut memmap = (*cpu).memmap.clone();
-                    (*cpu).regs.byteregs[regal] = memmap.read(
-                        machine,
+                    (*cpu).regs.byteregs[regal] = machine.read_memmap(
                         (*cpu).useseg as u32 * 16
                             + (*cpu).regs.wordregs[regbx] as u32
                             + (*cpu).regs.byteregs[regal] as u32,

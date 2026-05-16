@@ -36,19 +36,14 @@ pub static parity: [u8; 0x100] = [
 ];
 
 pub fn cpu_readw(machine: &mut MACHINE_t, addr32: u32) -> u16 {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        (*cpu).memmap.read(machine, addr32) as u16
-            | ((*cpu).memmap.read(machine, addr32 + 1) as u16) << 8
-    }
+    let v1 = machine.read_memmap(addr32) as u16;
+    let v2 = (machine.read_memmap(addr32 + 1) as u16) << 8;
+    v1 | v2
 }
 
 pub fn cpu_writew(machine: &mut MACHINE_t, addr32: u32, value: u16) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        (*cpu).memmap.write(machine, addr32, value as u8);
-        (*cpu).memmap.write(machine, addr32 + 1, (value >> 8) as u8);
-    }
+    machine.write_memmap(addr32, value as u8);
+    machine.write_memmap(addr32 + 1, (value >> 8) as u8);
 }
 
 pub fn flag_szp8(cpu: *mut CPU_t, value: u8) {
@@ -377,8 +372,9 @@ pub fn readrm16(machine: &mut MACHINE_t, rmval: u8) -> u16 {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            return (*cpu).memmap.read(machine, (*cpu).ea) as u16
-                | (((*cpu).memmap.read(machine, (*cpu).ea.wrapping_add(1)) as u16) << 8);
+            let v1 = machine.read_memmap((*cpu).ea) as u16;
+            let v2 = (machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16) << 8;
+            return v1 | v2;
         }
         (*cpu).regs.wordregs[rmval as usize]
     }
@@ -389,7 +385,7 @@ pub fn readrm8(machine: &mut MACHINE_t, rmval: u8) -> u8 {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            return (*cpu).memmap.read(machine, (*cpu).ea);
+            return machine.read_memmap((*cpu).ea);
         }
         (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize]
     }
@@ -400,12 +396,8 @@ pub fn writerm16(machine: &mut MACHINE_t, rmval: u8, value: u16) {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            (*cpu)
-                .memmap
-                .write(machine, (*cpu).ea, (value & 0xFF) as u8);
-            (*cpu)
-                .memmap
-                .write(machine, (*cpu).ea.wrapping_add(1), (value >> 8) as u8);
+            machine.write_memmap((*cpu).ea, (value & 0xFF) as u8);
+            machine.write_memmap((*cpu).ea.wrapping_add(1), (value >> 8) as u8);
         } else {
             (*cpu).regs.wordregs[rmval as usize] = value;
         }
@@ -417,7 +409,7 @@ pub fn writerm8(machine: &mut MACHINE_t, rmval: u8, value: u8) {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         if (*cpu).mode < 3 {
             getea(cpu, rmval);
-            (*cpu).memmap.write(machine, (*cpu).ea, value);
+            machine.write_memmap((*cpu).ea, value);
         } else {
             (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize] = value;
         }
@@ -729,10 +721,7 @@ pub fn cpu_intcall(machine: &mut MACHINE_t, intnum: u8) {
 }
 
 pub fn getmem8(machine: &mut MACHINE_t, x: u16, y: u16) -> u8 {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        (*cpu).memmap.read(machine, segbase(x) + y as u32)
-    }
+    machine.read_memmap(segbase(x) + y as u32)
 }
 
 pub fn signext(value: u8) -> i16 {
@@ -740,10 +729,7 @@ pub fn signext(value: u8) -> i16 {
 }
 
 pub fn putmem8(machine: &mut MACHINE_t, x: u16, y: u16, z: u8) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        (*cpu).memmap.write(machine, segbase(x) + y as u32, z);
-    }
+    machine.write_memmap(segbase(x) + y as u32, z);
 }
 
 pub fn putmem16(machine: &mut MACHINE_t, x: u16, y: u16, z: u16) {
@@ -1092,11 +1078,12 @@ pub fn op_grp5(machine: &mut MACHINE_t) {
                 push(machine, (*cpu).segregs[regcs]);
                 push(machine, (*cpu).ip);
                 getea(cpu, (*cpu).rm);
-                let mut memmap = (*cpu).memmap.clone();
-                (*cpu).ip = memmap.read(machine, (*cpu).ea) as u16
-                    | (memmap.read(machine, (*cpu).ea.wrapping_add(1)) as u16) << 8;
-                (*cpu).segregs[regcs] = memmap.read(machine, (*cpu).ea.wrapping_add(2)) as u16
-                    | (memmap.read(machine, (*cpu).ea.wrapping_add(3)) as u16) << 8;
+                let v1 = machine.read_memmap((*cpu).ea) as u16;
+                let v2 = (machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16) << 8;
+                (*cpu).ip = v1 | v2;
+                let v3 = machine.read_memmap((*cpu).ea.wrapping_add(2)) as u16;
+                let v4 = (machine.read_memmap((*cpu).ea.wrapping_add(3)) as u16) << 8;
+                (*cpu).segregs[regcs] = v3 | v4;
             }
             4 => {
                 /* jmp ev */
@@ -1105,11 +1092,12 @@ pub fn op_grp5(machine: &mut MACHINE_t) {
             5 => {
                 /* jmp mp */
                 getea(cpu, (*cpu).rm);
-                let mut memmap = (*cpu).memmap.clone();
-                (*cpu).ip = memmap.read(machine, (*cpu).ea) as u16
-                    | (memmap.read(machine, (*cpu).ea.wrapping_add(1)) as u16) << 8;
-                (*cpu).segregs[regcs] = memmap.read(machine, (*cpu).ea.wrapping_add(2)) as u16
-                    | (memmap.read(machine, (*cpu).ea.wrapping_add(3)) as u16) << 8;
+                let v1 = machine.read_memmap((*cpu).ea) as u16;
+                let v2 = (machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16) << 8;
+                (*cpu).ip = v1 | v2;
+                let v3 = machine.read_memmap((*cpu).ea.wrapping_add(2)) as u16;
+                let v4 = (machine.read_memmap((*cpu).ea.wrapping_add(3)) as u16) << 8;
+                (*cpu).segregs[regcs] = v3 | v4;
             }
             6 => {
                 /* push ev */

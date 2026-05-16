@@ -8,7 +8,6 @@ mod chipset;
 mod cpu;
 mod machine;
 mod machine_accessor;
-mod memory_map;
 mod modules;
 mod rtc;
 mod sdl_timing;

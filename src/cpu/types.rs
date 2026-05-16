@@ -5,9 +5,8 @@
 
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-use crate::cpu::ports::Ports;
+use crate::cpu::{memory_map::MemoryMap, ports::Ports};
 use crate::machine::{MACHINE_t, Machine};
-use crate::memory_map::MemoryMap;
 use crate::types::{ReadB, ReadW, WriteB, WriteW};
 
 pub const regax: usize = 0;

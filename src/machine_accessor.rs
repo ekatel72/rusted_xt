@@ -89,6 +89,16 @@ impl MACHINE_t {
         self.KeyState.scancode
     }
 
+    pub fn read_memmap(&mut self, addr32: u32) -> u8 {
+        let mut memmap = self.CPU.memmap.clone();
+        memmap.read(self, addr32)
+    }
+
+    pub fn write_memmap(&mut self, addr32: u32, value: u8) {
+        let mut memmap = self.CPU.memmap.clone();
+        memmap.write(self, addr32, value);
+    }
+
     pub fn cpu_ptr(&mut self) -> *mut CPU_t {
         &mut self.CPU as *mut CPU_t
     }
