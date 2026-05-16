@@ -58,14 +58,14 @@ impl SdlTiming {
     pub fn run_callbacks(&mut self, machine: &mut MACHINE_t) {
         let mut cloned = self.clone();
         let mut requests: Vec<TimerRequest> = Vec::new();
+        let mut job_ids = self.0.borrow_mut().next_job_ids.clone();
         {
-            let job_ids = self.0.borrow().next_job_ids.clone();
-            for tmr_idx in job_ids {
+            for tmr_idx in job_ids.iter() {
                 let cb = cloned
                     .0
                     .borrow_mut()
                     .timers
-                    .get_mut(tmr_idx)
+                    .get_mut(*tmr_idx)
                     .unwrap()
                     .callback
                     .clone();
@@ -74,7 +74,7 @@ impl SdlTiming {
                 }
             }
         }
-        self.0.borrow_mut().next_job_ids.clear();
+        job_ids.clear();
         for req in requests {
             if req.enabled {
                 cloned.timerEnable(req.id);
