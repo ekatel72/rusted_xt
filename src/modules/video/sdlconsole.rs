@@ -179,7 +179,7 @@ impl SdlConsole {
                 SDL_DestroyRenderer(renderer);
                 panic!("SDL_CreateTexture failed");
             }
-            let inst = SdlConsole(Rc::new(RefCell::new(_SdlConsole {
+            let mut inst = SdlConsole(Rc::new(RefCell::new(_SdlConsole {
                 title,
                 window,
                 renderer,
@@ -199,7 +199,7 @@ impl SdlConsole {
                 mouse: machine.mouse_clone(),
                 timing: timing.clone(),
             })));
-            let keyTimer = timing.addTimer(Self::keyRepeat(inst.clone()), 2.0, false);
+            let keyTimer = timing.addTimer(inst.keyRepeat(), 2.0, false);
             inst.0.borrow_mut().keyTimer = Some(keyTimer);
             inst
         }
@@ -503,14 +503,15 @@ impl SdlConsole {
         self.0.borrow_mut().lastKey = v;
     }
 
-    fn keyRepeat(con: SdlConsole) -> TimerCallBack {
+    fn keyRepeat(&mut self) -> TimerCallBack {
+        let cloned = self.clone();
         Rc::new(RefCell::new(
             move |_: &mut MACHINE_t| -> Option<TimerRequest> {
                 let (mut timing, keyTimer) = {
-                    let mut con = con.0.borrow_mut();
-                    let timing = con.timing.clone();
-                    con.doRepeat = true;
-                    (timing, con.keyTimer.unwrap())
+                    let mut ref_mut = cloned.0.borrow_mut();
+                    let timing = ref_mut.timing.clone();
+                    ref_mut.doRepeat = true;
+                    (timing, ref_mut.keyTimer.unwrap())
                 };
                 timing.updateIntervalFreq(keyTimer, 15.0);
                 None
