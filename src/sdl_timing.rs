@@ -31,23 +31,25 @@ impl SdlTiming {
     }
 
     pub fn update(&mut self) -> bool {
-        let mut cloned = self.clone();
         let cur = SdlTiming::now();
-        {
-            cloned.set_cur(cur);
-            let tmr_len = cloned.0.borrow_mut().timers.len();
-            for tmr_idx in 0..tmr_len {
-                let previous = cloned.previous(tmr_idx);
-                let interval = cloned.interval(tmr_idx);
-                let enabled = cloned.enabled(tmr_idx);
-                if cur >= (previous + interval) {
-                    if enabled {
-                        self.0.borrow_mut().next_job_ids.push(tmr_idx);
-                        cloned.set_previous(tmr_idx, previous + interval);
-                        let previous = previous + interval;
-                        if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
-                            cloned.set_previous(tmr_idx, cur);
-                        }
+        self.0.borrow_mut().cur = cur;
+        let tmr_len = self.0.borrow().timers.len();
+        for tmr_idx in 0..tmr_len {
+            let (previous, interval, enabled) = {
+                let ref_ = self.0.borrow();
+                let previous = ref_.timers.get(tmr_idx).unwrap().previous;
+                let interval = ref_.timers.get(tmr_idx).unwrap().interval;
+                let enabled = ref_.timers.get(tmr_idx).unwrap().enabled;
+                (previous, interval, enabled)
+            };
+            if cur >= (previous + interval) {
+                if enabled {
+                    let mut ref_mut = self.0.borrow_mut();
+                    ref_mut.next_job_ids.push(tmr_idx);
+                    ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
+                    let previous = previous + interval;
+                    if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
+                        ref_mut.timers.get_mut(tmr_idx).unwrap().previous = cur;
                     }
                 }
             }
@@ -56,41 +58,39 @@ impl SdlTiming {
     }
 
     pub fn run_callbacks(&mut self, machine: &mut MACHINE_t) {
-        let mut cloned = self.clone();
         let mut requests: Vec<TimerRequest> = Vec::new();
-        let mut job_ids = self.0.borrow_mut().next_job_ids.clone();
-        {
-            for tmr_idx in job_ids.iter() {
-                let cb = cloned
-                    .0
-                    .borrow_mut()
-                    .timers
-                    .get_mut(*tmr_idx)
-                    .unwrap()
-                    .callback
-                    .clone();
-                if let Some(res) = cb.borrow_mut()(machine) {
-                    requests.push(res);
-                }
+        let job_ids = self.0.borrow().next_job_ids.clone();
+        for tmr_idx in job_ids.iter() {
+            let cb = self
+                .0
+                .borrow_mut()
+                .timers
+                .get_mut(*tmr_idx)
+                .unwrap()
+                .callback
+                .clone();
+            if let Some(res) = cb.borrow_mut()(machine) {
+                requests.push(res);
             }
         }
-        job_ids.clear();
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.next_job_ids.clear();
         for req in requests {
             if req.enabled {
-                cloned.timerEnable(req.id);
+                ref_mut.timerEnable(req.id);
             } else {
-                cloned.timerDisable(req.id);
+                ref_mut.timerDisable(req.id);
             }
         }
     }
 
     pub fn addTimer(&mut self, callback: TimerCallBack, frequency: f64, enabled: bool) -> u32 {
-        let freq = self.freq();
-        SdlTiming::addTimerUsingInterval(self, callback, (freq as f64 / frequency) as u64, enabled)
+        let freq = self.0.borrow().freq;
+        self.addTimerUsingInterval(callback, (freq as f64 / frequency) as u64, enabled)
     }
 
     pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
-        let freq = self.freq();
+        let freq = self.0.borrow().freq;
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.interval = (freq as f64 / frequency) as u64;
         } else {
@@ -146,20 +146,23 @@ impl SdlTiming {
         ref_mut.timers.push(last);
         ref_mut.timers.len() as u32 - 1
     }
+}
 
-    fn enabled(&self, idx: usize) -> bool {
-        self.0.borrow().timers.get(idx).unwrap().enabled
+impl _SdlTiming {
+    fn timerEnable(&mut self, tnum: u32) {
+        if let Some(tmr) = self.timers.get_mut(tnum as usize) {
+            tmr.enabled = true;
+            tmr.previous = SdlTiming::now();
+        } else {
+            panic!("timerEnable() failed");
+        }
     }
-    fn previous(&self, idx: usize) -> u64 {
-        self.0.borrow().timers.get(idx).unwrap().previous
-    }
-    fn interval(&self, idx: usize) -> u64 {
-        self.0.borrow().timers.get(idx).unwrap().interval
-    }
-    fn set_cur(&mut self, val: u64) {
-        self.0.borrow_mut().cur = val;
-    }
-    fn set_previous(&mut self, idx: usize, val: u64) {
-        self.0.borrow_mut().timers.get_mut(idx).unwrap().previous = val;
+
+    fn timerDisable(&mut self, tnum: u32) {
+        if let Some(tmr) = self.timers.get_mut(tnum as usize) {
+            tmr.enabled = false;
+        } else {
+            panic!("timerDisable() failed");
+        }
     }
 }

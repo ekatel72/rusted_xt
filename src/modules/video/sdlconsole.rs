@@ -511,7 +511,8 @@ impl SdlConsole {
                     let mut ref_mut = cloned.0.borrow_mut();
                     let timing = ref_mut.timing.clone();
                     ref_mut.doRepeat = true;
-                    (timing, ref_mut.keyTimer.unwrap())
+                    let keyTimer = ref_mut.keyTimer.unwrap();
+                    (timing, keyTimer)
                 };
                 timing.updateIntervalFreq(keyTimer, 15.0);
                 None

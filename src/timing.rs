@@ -43,19 +43,22 @@ impl Timing {
     }
 
     pub fn tick(&mut self, machine: &mut MACHINE_t) {
-        let mut cloned = self.clone();
         let cur = Timing::now();
         let mut requests: Vec<TimerRequest> = Vec::new();
         {
-            cloned.set_cur(cur);
-            let tmr_len = cloned.0.borrow_mut().timers.len();
+            self.0.borrow_mut().cur = cur;
+            let tmr_len = self.0.borrow().timers.len();
             for tmr_idx in 0..tmr_len {
-                let previous = cloned.previous(tmr_idx);
-                let interval = cloned.interval(tmr_idx);
-                let enabled = cloned.enabled(tmr_idx);
+                let (previous, interval, enabled) = {
+                    let ref_ = self.0.borrow();
+                    let previous = ref_.timers.get(tmr_idx).unwrap().previous;
+                    let interval = ref_.timers.get(tmr_idx).unwrap().interval;
+                    let enabled = ref_.timers.get(tmr_idx).unwrap().enabled;
+                    (previous, interval, enabled)
+                };
                 if cur >= (previous + interval) {
                     if enabled {
-                        let cb = cloned
+                        let cb = self
                             .0
                             .borrow_mut()
                             .timers
@@ -66,10 +69,12 @@ impl Timing {
                         if let Some(res) = cb.borrow_mut()(machine) {
                             requests.push(res);
                         }
-                        cloned.set_previous(tmr_idx, previous + interval);
+
+                        let mut ref_mut = self.0.borrow_mut();
+                        ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
                         let previous = previous + interval;
                         if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
-                            cloned.set_previous(tmr_idx, cur);
+                            ref_mut.timers.get_mut(tmr_idx).unwrap().previous = cur;
                         }
                     }
                 }
@@ -77,20 +82,20 @@ impl Timing {
         }
         for req in requests {
             if req.enabled {
-                cloned.timerEnable(req.id);
+                self.timerEnable(req.id);
             } else {
-                cloned.timerDisable(req.id);
+                self.timerDisable(req.id);
             }
         }
     }
 
     pub fn addTimer(&mut self, callback: TimerCallBack, frequency: f64, enabled: bool) -> u32 {
-        let freq = self.freq();
-        Timing::addTimerUsingInterval(self, callback, (freq as f64 / frequency) as u64, enabled)
+        let freq = self.0.borrow().freq;
+        self.addTimerUsingInterval(callback, (freq as f64 / frequency) as u64, enabled)
     }
 
     pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
-        let freq = self.freq();
+        let freq = self.0.borrow().freq;
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.interval = (freq as f64 / frequency) as u64;
         } else {
@@ -153,21 +158,5 @@ impl Timing {
         };
         ref_mut.timers.push(last);
         ref_mut.timers.len() as u32 - 1
-    }
-
-    fn enabled(&self, idx: usize) -> bool {
-        self.0.borrow().timers.get(idx).unwrap().enabled
-    }
-    fn previous(&self, idx: usize) -> u64 {
-        self.0.borrow().timers.get(idx).unwrap().previous
-    }
-    fn interval(&self, idx: usize) -> u64 {
-        self.0.borrow().timers.get(idx).unwrap().interval
-    }
-    fn set_cur(&mut self, val: u64) {
-        self.0.borrow_mut().cur = val;
-    }
-    fn set_previous(&mut self, idx: usize, val: u64) {
-        self.0.borrow_mut().timers.get_mut(idx).unwrap().previous = val;
     }
 }
