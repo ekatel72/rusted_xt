@@ -9,7 +9,6 @@ use crate::machine::{
     Machine,
 };
 use crate::modules::disk::biosdisk::BootDrive;
-use crate::modules::video::vga::vga_lockFPS;
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use core::ptr::null_mut;
@@ -135,81 +134,79 @@ fn init_uart(
 }
 
 pub unsafe fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
-    unsafe {
-        let mut dsk_inserted = false;
-        if let Some(dsk_path) = &args.fd0 {
-            let fname = dsk_path.to_str().unwrap();
-            machine.insert_disk(0, fname)?;
-            dsk_inserted = true;
-        }
-        if let Some(dsk_path) = &args.fd1 {
-            let fname = dsk_path.to_str().unwrap();
-            machine.insert_disk(1, fname)?;
-            dsk_inserted = true;
-        }
-        if let Some(dsk_path) = &args.hd0 {
-            let fname = dsk_path.to_str().unwrap();
-            machine.insert_disk(2, fname)?;
-            dsk_inserted = true;
-        }
-        if let Some(dsk_path) = &args.hd1 {
-            let fname = dsk_path.to_str().unwrap();
-            machine.insert_disk(3, fname)?;
-            dsk_inserted = true;
-        }
-        if !dsk_inserted {
-            panic!("Please insert the bootable disk.");
-        }
-        let bootdrive = if args.boot.is_none() {
-            if !args.hd0.is_none() {
-                BootDrive::Hd0
-            } else if !args.fd0.is_none() {
-                BootDrive::Fd0
-            } else {
-                panic!("Please select the bootable disk.");
-            }
-        } else {
-            args.boot.clone().unwrap()
-        };
-        machine.0.lock().unwrap().set_bootdrive(bootdrive);
-
-        if let Some(v) = args.fpslock {
-            if (1.0..=144.0).contains(&v) {
-                vga_lockFPS = v;
-            }
-        }
-        machine.0.lock().unwrap().set_showMIPS(args.mips);
-        machine.0.lock().unwrap().set_baudrate(args.baud);
-
-        if let Some(uart0) = &args.uart0 {
-            machine
-                .0
-                .lock()
-                .unwrap()
-                .set_hwflags_or(MACHINE_HW_SKIP_UART0);
-            init_uart(machine, 0, 0x3f8, 4, args.baud, uart0);
-        }
-        if let Some(uart1) = &args.uart1 {
-            machine
-                .0
-                .lock()
-                .unwrap()
-                .set_hwflags_or(MACHINE_HW_SKIP_UART1);
-            init_uart(machine, 1, 0x2F8, 3, args.baud, uart1);
-        }
-        if let Some(opts) = &args.hw {
-            let mut ref_mut = machine.0.lock().unwrap();
-            for opt in opts {
-                match opt {
-                    HardwareOption::Opl => ref_mut.set_hwflags_or(MACHINE_HW_OPL),
-                    HardwareOption::NoOpl => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_OPL),
-                    HardwareOption::Blaster => ref_mut.set_hwflags_or(MACHINE_HW_BLASTER),
-                    HardwareOption::NoBlaster => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_BLASTER),
-                    HardwareOption::Rtc => ref_mut.set_hwflags_or(MACHINE_HW_RTC),
-                    HardwareOption::NoRtc => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_RTC),
-                }
-            }
-        }
-        Ok(())
+    let mut dsk_inserted = false;
+    if let Some(dsk_path) = &args.fd0 {
+        let fname = dsk_path.to_str().unwrap();
+        machine.insert_disk(0, fname)?;
+        dsk_inserted = true;
     }
+    if let Some(dsk_path) = &args.fd1 {
+        let fname = dsk_path.to_str().unwrap();
+        machine.insert_disk(1, fname)?;
+        dsk_inserted = true;
+    }
+    if let Some(dsk_path) = &args.hd0 {
+        let fname = dsk_path.to_str().unwrap();
+        machine.insert_disk(2, fname)?;
+        dsk_inserted = true;
+    }
+    if let Some(dsk_path) = &args.hd1 {
+        let fname = dsk_path.to_str().unwrap();
+        machine.insert_disk(3, fname)?;
+        dsk_inserted = true;
+    }
+    if !dsk_inserted {
+        panic!("Please insert the bootable disk.");
+    }
+    let bootdrive = if args.boot.is_none() {
+        if !args.hd0.is_none() {
+            BootDrive::Hd0
+        } else if !args.fd0.is_none() {
+            BootDrive::Fd0
+        } else {
+            panic!("Please select the bootable disk.");
+        }
+    } else {
+        args.boot.clone().unwrap()
+    };
+    machine.0.lock().unwrap().set_bootdrive(bootdrive);
+
+    if let Some(v) = args.fpslock {
+        if (1.0..=144.0).contains(&v) {
+            machine.0.lock().unwrap().vga.set_lockFPS(v);
+        }
+    }
+    machine.0.lock().unwrap().set_showMIPS(args.mips);
+    machine.0.lock().unwrap().set_baudrate(args.baud);
+
+    if let Some(uart0) = &args.uart0 {
+        machine
+            .0
+            .lock()
+            .unwrap()
+            .set_hwflags_or(MACHINE_HW_SKIP_UART0);
+        init_uart(machine, 0, 0x3f8, 4, args.baud, uart0);
+    }
+    if let Some(uart1) = &args.uart1 {
+        machine
+            .0
+            .lock()
+            .unwrap()
+            .set_hwflags_or(MACHINE_HW_SKIP_UART1);
+        init_uart(machine, 1, 0x2F8, 3, args.baud, uart1);
+    }
+    if let Some(opts) = &args.hw {
+        let mut ref_mut = machine.0.lock().unwrap();
+        for opt in opts {
+            match opt {
+                HardwareOption::Opl => ref_mut.set_hwflags_or(MACHINE_HW_OPL),
+                HardwareOption::NoOpl => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_OPL),
+                HardwareOption::Blaster => ref_mut.set_hwflags_or(MACHINE_HW_BLASTER),
+                HardwareOption::NoBlaster => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_BLASTER),
+                HardwareOption::Rtc => ref_mut.set_hwflags_or(MACHINE_HW_RTC),
+                HardwareOption::NoRtc => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_RTC),
+            }
+        }
+    }
+    Ok(())
 }

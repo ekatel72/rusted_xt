@@ -26,7 +26,6 @@ use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
-use crate::modules::video::vga::{vga_render, vga_texture_data};
 use crate::sdl_timing::SdlTiming;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
@@ -62,7 +61,7 @@ fn machine_loop(
                     let mut timing = machine.timing.clone();
                     timing.tick(&mut machine);
                 }
-                vga_render();
+                machine.vga.render();
             }
         }
     }
@@ -105,7 +104,7 @@ fn main() -> Result<()> {
                 *interrupt.write().unwrap() = true;
                 if let Ok(mut machine) = machine.0.lock() {
                     sdl_timing.run_callbacks(&mut *machine);
-                    if let Some((pixels, w, h, stride)) = vga_texture_data() {
+                    if let Some((pixels, w, h, stride)) = machine.vga.texture_data() {
                         console.blit(pixels, w, h, stride);
                     }
                     machine.update_sample_timing(&mut sdl_audio);

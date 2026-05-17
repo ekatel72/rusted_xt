@@ -9,7 +9,7 @@ use crate::modules::audio::pcspeaker::PCSPEAKER;
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::input::mouse::MOUSE;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga::vga_init};
+use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga::Vga};
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
@@ -72,6 +72,7 @@ pub struct MACHINE_t {
     pub mouse: MOUSE,
     pub timing: Timing,
     pub spd_ctrl: SpeedControl,
+    pub vga: Vga,
 }
 
 #[derive(Clone)]
@@ -100,6 +101,7 @@ impl Machine {
             mouse: MOUSE::new(),
             timing: Timing::new(),
             spd_ctrl: SpeedControl::new(),
+            vga: Vga::new(),
         })))
     }
 
@@ -179,6 +181,7 @@ impl Machine {
         let mut uart1 = self.uart_clone(1);
         let hwflags = self.0.lock().unwrap().hwflags;
         let mut timing = self.timing_clone();
+        let mut vga = self.0.lock().unwrap().vga.clone();
         cpu_reset(cpu);
         i8259.init(cpu);
         i8253.init(cpu, timing.clone());
@@ -241,6 +244,6 @@ impl Machine {
         let mut bios_disk = self.0.lock().unwrap().bios_disk.clone();
         bios_disk.init(self);
 
-        vga_init(self, console);
+        vga.init(self, console);
     }
 }
