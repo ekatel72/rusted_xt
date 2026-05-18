@@ -1,3 +1,5 @@
+#![allow(unused)]
+
 use core::cmp::{max, min};
 use core::ptr::write_bytes;
 use core::slice::from_raw_parts_mut;

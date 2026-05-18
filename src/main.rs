@@ -15,6 +15,7 @@ mod timing;
 mod types;
 
 extern crate mish;
+extern crate sdl2;
 
 use crate::args::apply_args;
 use crate::cpu::exec::cpu_exec;
@@ -80,10 +81,12 @@ fn main() -> Result<()> {
         apply_args(&args, &mut machine)?;
 
         let mut sdl_timing = SdlTiming::new();
-        let mut console = SdlConsole::build(title, &mut machine, sdl_timing.clone());
+        let context = sdl2::init().unwrap();
+        let mut console =
+            SdlConsole::build(title, &mut machine, sdl_timing.clone(), context.clone());
         let mut sdl_audio = SdlAudio::new();
         machine.init(console.clone());
-        SdlAudio::init(&mut sdl_audio, sdl_timing.clone());
+        SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
 
         let mut timing = machine.timing_clone();
         let mut spd_ctrl = machine.spd_ctrl_clone();
@@ -103,8 +106,8 @@ fn main() -> Result<()> {
                 *interrupt.write().unwrap() = true;
                 if let Ok(mut machine) = machine.0.lock() {
                     sdl_timing.run_callbacks(&mut *machine);
-                    if let Some((pixels, w, h, stride)) = machine.vga.texture_data() {
-                        console.blit(pixels, w, h, stride);
+                    if let Some((pixels, stride)) = machine.vga.texture_data() {
+                        console.blit(pixels, stride);
                     }
                     machine.update_sample_timing(&mut sdl_audio);
                     let evt = console.poll_event();
@@ -123,7 +126,6 @@ fn main() -> Result<()> {
             }
             thread::sleep(Duration::from_millis(1));
         }
-        console.destroy_all();
         Ok(())
     }
 }

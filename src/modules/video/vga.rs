@@ -4,9 +4,10 @@
 
 use crate::cpu::types::CPU_t;
 use crate::machine::{MACHINE_t, Machine};
-use crate::modules::video::sdlconsole::SdlConsole;
+use crate::modules::video::sdlconsole::{SdlConsole, WIN_HEIGHT, WIN_WIDTH};
 use crate::timing::{TimerCallBack, TimerRequest};
 use crate::types::{ReadB, WriteB};
+
 use core::cmp::{max, min};
 use core::mem::size_of;
 use core::ptr::null_mut;
@@ -24,6 +25,8 @@ enum VgaMode {
     Graphics_1bpp = 4,
 }
 
+const BUFFER_SIZE_X: usize = 640;
+const BUFFER_SIZE_Y: usize = 400;
 const VGA_DAC_MODE_READ: u32 = 0;
 const VGA_DAC_MODE_WRITE: u32 = 3;
 const VGA_REG_DATA_CURSOR_BEGIN: u32 = 10;
@@ -46,7 +49,7 @@ struct _Vga {
     palette: [[u8; 3usize]; 256usize],
     VBIOS: Vec<u8>,
     DAC: VGADAC_t,
-    framebuffer: &'static mut [[u32; 1024]; 1024],
+    framebuffer: Rc<RefCell<&'static mut [u32]>>,
     dots: u32,
     w: u32,
     h: u32,
@@ -103,7 +106,8 @@ struct _Vga {
 pub struct Vga(Rc<RefCell<_Vga>>);
 impl Vga {
     pub fn new() -> Vga {
-        let framebuffer: &mut [[u32; 1024]; 1024] = Box::leak(Box::new([[0; 1024]; 1024]));
+        let framebuffer = vec![0u32; BUFFER_SIZE_Y * BUFFER_SIZE_X];
+        let framebuffer: &'static mut [u32] = Box::leak(framebuffer.into_boxed_slice());
         let RAM: &mut [[u8; 65536]; 4] = Box::leak(Box::new([[0; 65536]; 4])); //4 planes
         Vga(Rc::new(RefCell::new(_Vga {
             lockFPS: 0.0,
@@ -115,10 +119,10 @@ impl Vga {
                 step: 0,
                 pal: [[0; 3]; 256],
             },
-            framebuffer,
+            framebuffer: Rc::new(RefCell::new(framebuffer)),
             dots: 8,
-            w: 640,
-            h: 400,
+            w: WIN_WIDTH,
+            h: WIN_HEIGHT,
             membase: 0,
             memmask: 0,
             dbl: 0,
@@ -174,19 +178,18 @@ impl Vga {
             let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
             let mut timing = machine.timing_clone();
             {
-                let mut ref_mut = self.0.borrow_mut();
-                let color = ref_mut.color(0);
-                for y in 0..400 {
-                    for x in 0..640 {
-                        ref_mut.framebuffer[y][x] = color;
+                let ref_ = self.0.borrow();
+                let color = ref_.color(0);
+                for y in 0..WIN_HEIGHT as usize {
+                    for x in 0..WIN_WIDTH as usize {
+                        let idx = y * BUFFER_SIZE_X + x;
+                        ref_.framebuffer.borrow_mut()[idx] = color;
                     }
                 }
             }
             console.blit(
-                self.0.borrow_mut().framebuffer.as_mut_ptr() as *mut u32,
-                640,
-                400,
-                1024 * size_of::<u32>() as i32,
+                self.0.borrow().framebuffer.clone(),
+                WIN_WIDTH as usize * size_of::<u32>(),
             );
 
             let lockFPS = self.0.borrow().lockFPS;
@@ -336,15 +339,13 @@ impl Vga {
         }
     }
 
-    pub fn texture_data(&mut self) -> Option<(*mut u32, i32, i32, i32)> {
+    pub fn texture_data(&mut self) -> Option<(Rc<RefCell<&'static mut [u32]>>, usize)> {
         let mut ref_mut = self.0.borrow_mut();
         let doBlit = ref_mut.doBlit;
         if doBlit {
             ref_mut.doBlit = false;
-            let pixels = ref_mut.framebuffer.as_mut_ptr() as *mut u32;
-            let w = ref_mut.w as i32;
-            let h = ref_mut.h as i32;
-            return Some((pixels, w, h, (1024 * size_of::<u32>()) as i32));
+            let pixels = ref_mut.framebuffer.clone();
+            return Some((pixels, (BUFFER_SIZE_X * size_of::<u32>()) as usize));
         }
         None
     }
@@ -935,6 +936,7 @@ impl _Vga {
         let crtcd09 = self.crtcd[0x09] as u32;
         let cursor_x = cursorloc % hchars;
         let cursor_y = cursorloc / hchars;
+        let mut buf_mut = self.framebuffer.borrow_mut();
         for scy in start_y..=end_y {
             let maxscan: u32 = (crtcd09 & 0x1F) + 1;
             let y = scy / maxscan;
@@ -973,10 +975,9 @@ impl _Vga {
                     color32 = self.color(color32);
                     let a = scy as usize;
                     let b = scx as usize;
-                    let len = self.framebuffer.len();
-                    let len0 = self.framebuffer[0].len();
-                    if a < len && b < len0 {
-                        self.framebuffer[a][b] = color32;
+                    if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
+                        let idx = a * BUFFER_SIZE_X + b;
+                        buf_mut[idx] = color32;
                     }
                 } else {
                     if blink && self.cursor_blink_state == 0 {
@@ -1001,10 +1002,9 @@ impl _Vga {
                     color32 = self.color(color32);
                     let a = scy as usize;
                     let b = scx as usize;
-                    let len = self.framebuffer.len();
-                    let len0 = self.framebuffer[0].len();
-                    if a < len && b < len0 {
-                        self.framebuffer[a][b] = color32;
+                    if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
+                        let idx = a * BUFFER_SIZE_X + b;
+                        buf_mut[idx] = color32;
                     }
                 }
             }
@@ -1046,6 +1046,7 @@ impl _Vga {
         let startaddr = (crtcd0C << 8) | crtcd0D;
         match mode {
             VgaMode::Graphics_8bpp => {
+                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let y = scy / yscanpixels;
                     for scx in (start_x..=end_x).step_by(xscanpixels as usize) {
@@ -1059,8 +1060,9 @@ impl _Vga {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
                                 let b = (scx + xadd) as usize;
-                                if a < 1024 && b < 1024 {
-                                    self.framebuffer[a][b] = color32;
+                                if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
+                                    let idx = a * BUFFER_SIZE_X + b;
+                                    buf_mut[idx] = color32;
                                 }
                             }
                         }
@@ -1068,6 +1070,7 @@ impl _Vga {
                 }
             }
             VgaMode::Graphics_4bpp => {
+                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let y = scy / yscanpixels;
                     for scx in (start_x..=end_x).step_by(xscanpixels as usize) {
@@ -1094,8 +1097,9 @@ impl _Vga {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
                                 let b = (scx + xadd) as usize;
-                                if a < 1024 && b < 1024 {
-                                    self.framebuffer[a][b] = color32;
+                                if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
+                                    let idx = a * BUFFER_SIZE_X + b;
+                                    buf_mut[idx] = color32;
                                 }
                             }
                         }
@@ -1103,6 +1107,7 @@ impl _Vga {
                 }
             }
             VgaMode::Graphics_2bpp => {
+                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let mut y = scy / yscanpixels;
                     let isodd = y & 1;
@@ -1128,8 +1133,9 @@ impl _Vga {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
                                 let b = (scx + xadd) as usize;
-                                if a < 1024 && b < 1024 {
-                                    self.framebuffer[a][b] = color32;
+                                if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
+                                    let idx = a * BUFFER_SIZE_X + b;
+                                    buf_mut[idx] = color32;
                                 }
                             }
                         }
@@ -1137,6 +1143,7 @@ impl _Vga {
                 }
             }
             VgaMode::Graphics_1bpp => {
+                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let mut y = scy / yscanpixels;
                     let isodd = y & 1;
@@ -1153,8 +1160,9 @@ impl _Vga {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
                                 let b = (scx + xadd) as usize;
-                                if a < 1024 && b < 1024 {
-                                    self.framebuffer[a][b] = color32;
+                                if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
+                                    let idx = a * BUFFER_SIZE_X + b;
+                                    buf_mut[idx] = color32;
                                 }
                             }
                         }

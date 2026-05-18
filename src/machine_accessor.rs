@@ -69,21 +69,21 @@ impl MACHINE_t {
         self.speed
     }
 
-    pub fn speaker_sample(&self) -> i16 {
-        self.pcspeaker.getSample()
-    }
+    // pub fn speaker_sample(&self) -> i16 {
+    //     self.pcspeaker.getSample()
+    // }
 
-    pub fn mixBlaster(&self) -> u8 {
-        self.mixBlaster
-    }
+    // pub fn mixBlaster(&self) -> u8 {
+    //     self.mixBlaster
+    // }
 
-    pub fn blaster_sample(&mut self) -> i16 {
-        self.blaster.getSample()
-    }
+    // pub fn blaster_sample(&mut self) -> i16 {
+    //     self.blaster.getSample()
+    // }
 
-    pub fn mixOPL(&self) -> u8 {
-        self.mixOPL
-    }
+    // pub fn mixOPL(&self) -> u8 {
+    //     self.mixOPL
+    // }
 
     pub fn scancode(&self) -> u8 {
         self.KeyState.scancode

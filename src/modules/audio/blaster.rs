@@ -375,7 +375,7 @@ impl Blaster {
         }))
     }
 
-    pub fn getSample(&self) -> i16 {
-        self.0.borrow().sample
-    }
+    // pub fn getSample(&self) -> i16 {
+    //     self.0.borrow().sample
+    // }
 }

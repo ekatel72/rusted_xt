@@ -48,9 +48,9 @@ impl PCSPEAKER {
         self.0.borrow_mut().gateSelect = value;
     }
 
-    pub fn getSample(&self) -> i16 {
-        self.0.borrow().amplitude
-    }
+    // pub fn getSample(&self) -> i16 {
+    //     self.0.borrow().amplitude
+    // }
 
     fn callback(&mut self) -> TimerCallBack {
         let cloned = self.clone();
