@@ -8,9 +8,15 @@ use crate::cpu::types::CPU_t;
 use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
 use crate::timing::Timing;
-use crate::types::{ReadB, Timer, TimerCallee, TimerCalleeId, TimerRequest, WriteB};
+use crate::types::{ReadB, Timer, TimerCalleeId, WriteB};
 
 const NUM_PORTS: usize = 4;
+
+pub struct I8253Response {
+    pub i8259_irq: Option<u8>,
+    pub speaker_gate: Option<u8>,
+    pub speaker_value: Option<u8>,
+}
 
 #[derive(Clone)]
 pub struct I8253_t {
@@ -64,6 +70,70 @@ impl I8253 {
             }
             (*cpu).register_ports_cbs(0x40, read_bs, read_ws, write_bs, write_ws);
         }
+    }
+
+    pub fn tick(&mut self) -> I8253Response {
+        let mut ref_mut = self.0.borrow_mut();
+        let mut response = I8253Response {
+            speaker_gate: None,
+            speaker_value: None,
+            i8259_irq: None,
+        };
+
+        for i in 0..3 {
+            if (i == 2) && ref_mut.mode[2] != 3 {
+                response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
+                response.speaker_value = Some(0);
+            }
+            if ref_mut.active[i] != 0 {
+                match ref_mut.mode[i] {
+                    0 => {
+                        //interrupt on terminal count
+                        ref_mut.counter[i] -= 25;
+                        if ref_mut.counter[i] <= 0 {
+                            ref_mut.counter[i] = 0;
+                            ref_mut.out[i] = 1;
+                            if i == 0 {
+                                response.i8259_irq = Some(0);
+                            }
+                        }
+                    }
+                    2 => {
+                        //rate generator
+                        ref_mut.counter[i] -= 25;
+                        if ref_mut.counter[i] <= 0 {
+                            ref_mut.out[i] ^= 1;
+                            if i == 0 {
+                                response.i8259_irq = Some(0);
+                            }
+                            ref_mut.counter[i] += ref_mut.reload[i];
+                        }
+                    }
+                    3 => {
+                        //square wave generator
+                        ref_mut.counter[i] -= 50;
+                        if ref_mut.counter[i] <= 0 {
+                            ref_mut.out[i] ^= 1;
+                            if ref_mut.out[i] == 0 && i == 0 {
+                                response.i8259_irq = Some(0);
+                            }
+                            if i == 2 {
+                                let val = if ref_mut.reload[i] < 50 {
+                                    0
+                                } else {
+                                    ref_mut.out[i]
+                                };
+                                response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
+                                response.speaker_value = Some(val);
+                            }
+                            ref_mut.counter[i] += ref_mut.reload[i];
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        response
     }
 
     fn write(&mut self) -> WriteB {
@@ -181,68 +251,5 @@ impl I8253 {
                 }
             }
         }))
-    }
-}
-
-impl TimerCallee for I8253 {
-    fn tick(&mut self, machine: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
-        let mut ref_mut = self.0.borrow_mut();
-        let mut i8259 = machine.i8259.clone();
-        let mut spk = machine.pcspeaker.clone();
-
-        for i in 0..3 {
-            if (i == 2) && ref_mut.mode[2] != 3 {
-                spk.setGateState(PC_SPEAKER_GATE_TIMER2, 0);
-            }
-            if ref_mut.active[i] != 0 {
-                match ref_mut.mode[i] {
-                    0 => {
-                        //interrupt on terminal count
-                        ref_mut.counter[i] -= 25;
-                        if ref_mut.counter[i] <= 0 {
-                            ref_mut.counter[i] = 0;
-                            ref_mut.out[i] = 1;
-                            if i == 0 {
-                                i8259.doirq(0);
-                            }
-                        }
-                    }
-                    2 => {
-                        //rate generator
-                        ref_mut.counter[i] -= 25;
-                        if ref_mut.counter[i] <= 0 {
-                            ref_mut.out[i] ^= 1;
-                            if i == 0 {
-                                i8259.doirq(0);
-                            }
-                            ref_mut.counter[i] += ref_mut.reload[i];
-                        }
-                    }
-                    3 => {
-                        //square wave generator
-                        ref_mut.counter[i] -= 50;
-                        if ref_mut.counter[i] <= 0 {
-                            ref_mut.out[i] ^= 1;
-                            if ref_mut.out[i] == 0 && i == 0 {
-                                i8259.doirq(0);
-                            }
-                            if i == 2 {
-                                spk.setGateState(
-                                    PC_SPEAKER_GATE_TIMER2,
-                                    if ref_mut.reload[i] < 50 {
-                                        0
-                                    } else {
-                                        ref_mut.out[i]
-                                    },
-                                );
-                            }
-                            ref_mut.counter[i] += ref_mut.reload[i];
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        None
     }
 }

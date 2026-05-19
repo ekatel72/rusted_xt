@@ -66,8 +66,15 @@ impl MACHINE_t {
                     blaster.tick(self, callee)
                 }
                 TimerCalleeId::I8253 => {
-                    let mut i8253 = self.i8253.clone();
-                    i8253.tick(self, callee)
+                    let res = self.i8253.tick();
+                    if let Some(gate) = res.speaker_gate {
+                        self.pcspeaker
+                            .setGateState(gate, res.speaker_value.unwrap());
+                    }
+                    if let Some(irq) = res.i8259_irq {
+                        self.i8259.doirq(irq);
+                    }
+                    None
                 }
                 TimerCalleeId::I8255 => {
                     let mut i8255 = self.i8255.clone();
