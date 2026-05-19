@@ -5,6 +5,7 @@
 
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
+use crate::cpu::ports::PortsPair;
 use crate::cpu::{memory_map::MemoryMap, ports::Ports};
 use crate::machine::{MACHINE_t, Machine};
 use crate::types::{ReadB, ReadW, WriteB, WriteW};
@@ -167,5 +168,16 @@ impl CPU_t {
     ) {
         self.ports
             .register_callbacks(start, readb, readw, writeb, writew);
+    }
+
+    pub fn reqister_ranges(
+        &mut self,
+        read8_pair: PortsPair,
+        read16_pair: Option<PortsPair>,
+        write8_pair: Option<PortsPair>,
+        write16_pair: Option<PortsPair>,
+    ) {
+        self.ports
+            .reqister_ranges(read8_pair, read16_pair, write8_pair, write16_pair);
     }
 }
