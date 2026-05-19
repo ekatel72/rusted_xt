@@ -92,8 +92,12 @@ impl MACHINE_t {
                     None
                 }
                 TimerCalleeId::Mouse => {
-                    let mut mouse = self.mouse.clone();
-                    mouse.tick(self, callee)
+                    let res = self.mouse.tick(&self.UART);
+                    if let Some(idx) = res.rxdata_uart_index {
+                        let i8259 = self.i8259.clone();
+                        self.UART[idx].rxdata(i8259, res.rxdata_value);
+                    }
+                    None
                 }
                 TimerCalleeId::VgaBlink
                 | TimerCalleeId::VgaDraw
