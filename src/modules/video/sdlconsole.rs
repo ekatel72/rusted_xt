@@ -13,7 +13,7 @@ use crate::modules::input::mouse::{
     MOUSE_UNPRESSED,
 };
 use crate::sdl_timing::SdlTiming;
-use crate::timing::{TimerCallBack, TimerRequest};
+use crate::types::{Timer, TimerCallee, TimerCalleeId, TimerRequest, now_us_from_epoch};
 
 use bytemuck;
 use core::cmp::{max, min};
@@ -67,7 +67,7 @@ impl SdlConsole {
             .build()
             .unwrap();
 
-        let mut inst = SdlConsole(Rc::new(RefCell::new(_SdlConsole {
+        let inst = SdlConsole(Rc::new(RefCell::new(_SdlConsole {
             title,
             context,
             window,
@@ -84,7 +84,8 @@ impl SdlConsole {
             mouse: machine.mouse_clone(),
             timing: timing.clone(),
         })));
-        let keyTimer = timing.addTimer(inst.keyRepeat(), 2.0, false);
+        let timer = Timer {interval: 2, previous: 0, callee_id: TimerCalleeId::SdlConsole, enabled: false};
+        let keyTimer = timing.addTimer(timer);
         inst.0.borrow_mut().keyTimer = Some(keyTimer);
         inst
     }
@@ -94,7 +95,7 @@ impl SdlConsole {
     }
 
     pub fn blit(&mut self, pixels: Rc<RefCell<&'static mut [u32]>>, stride: usize) {
-        let curtime = SdlTiming::now();
+        let curtime = now_us_from_epoch();
 
         let win = self.0.borrow_mut().window.clone();
         let mut canvas = win.into_canvas().build().unwrap();
@@ -354,23 +355,6 @@ impl SdlConsole {
         self.0.borrow_mut().lastKey = v;
     }
 
-    fn keyRepeat(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                let (mut timing, keyTimer) = {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    let timing = ref_mut.timing.clone();
-                    ref_mut.doRepeat = true;
-                    let keyTimer = ref_mut.keyTimer.unwrap();
-                    (timing, keyTimer)
-                };
-                timing.updateIntervalFreq(keyTimer, 15.0);
-                None
-            },
-        ))
-    }
-
     fn translate_scancode(code: Scancode) -> u8 {
         match code {
             Scancode::Escape => 0x01,
@@ -470,5 +454,19 @@ impl SdlConsole {
             Scancode::Delete => 0x53,
             _ => 0x00,
         }
+    }
+}
+
+impl TimerCallee for SdlConsole {
+    fn tick(&mut self, _: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
+        let (mut timing, keyTimer) = {
+            let mut ref_mut = self.0.borrow_mut();
+            let timing = ref_mut.timing.clone();
+            ref_mut.doRepeat = true;
+            let keyTimer = ref_mut.keyTimer.unwrap();
+            (timing, keyTimer)
+        };
+        timing.updateIntervalFreq(keyTimer, 15.0);
+        None
     }
 }

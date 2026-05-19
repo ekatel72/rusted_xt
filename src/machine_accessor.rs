@@ -1,4 +1,6 @@
 use crate::machine::*;
+use crate::modules::video::sdlconsole::SdlConsole;
+use crate::types::{TimerCallee, TimerCalleeId, TimerRequest};
 use crate::{
     chipset::{i8237::I8237, i8259::I8259, uart::UART},
     cpu::types::CPU_t,
@@ -53,6 +55,78 @@ impl Machine {
 }
 
 impl MACHINE_t {
+    pub fn tick_machine(&mut self, callees: Vec<TimerCalleeId>) {
+        if callees.is_empty() {
+            return;
+        }
+        for callee in callees {
+            let req = match callee {
+                TimerCalleeId::Blaster => {
+                    let mut blaster = self.blaster.clone();
+                    blaster.tick(self, callee)
+                }
+                TimerCalleeId::I8253 => {
+                    let mut i8253 = self.i8253.clone();
+                    i8253.tick(self, callee)
+                }
+                TimerCalleeId::I8255 => {
+                    let mut i8255 = self.i8255.clone();
+                    i8255.tick(self, callee)
+                }
+                TimerCalleeId::PCSpeaker => {
+                    let mut spk = self.pcspeaker.clone();
+                    spk.tick(self, callee)
+                }
+                TimerCalleeId::Mouse => {
+                    let mut mouse = self.mouse.clone();
+                    mouse.tick(self, callee)
+                }
+                TimerCalleeId::VgaBlink
+                | TimerCalleeId::VgaDraw
+                | TimerCalleeId::VgaHBlink
+                | TimerCalleeId::VgaHBlinkEnd => {
+                    let mut vga = self.vga.clone();
+                    vga.tick(self, callee)
+                }
+                TimerCalleeId::SpeedControlOpTimer | TimerCalleeId::SpeedControlCpuTimer => {
+                    let mut ctrl = self.spd_ctrl.clone();
+                    ctrl.tick(self, callee)
+                }
+                _ => None,
+            };
+            if let Some(req) = req {
+                if req.enabled {
+                    self.timing.timerEnable(req.id);
+                } else {
+                    self.timing.timerDisable(req.id);
+                }
+            }
+        }
+    }
+
+    pub fn tick_sdl(
+        &mut self,
+        callees: Vec<TimerCalleeId>,
+        console: &mut SdlConsole,
+        audio: &mut SdlAudio,
+    ) -> Vec<TimerRequest> {
+        if callees.is_empty() {
+            return Vec::new();
+        }
+        let mut requests: Vec<TimerRequest> = Vec::new();
+        for callee in callees {
+            let req = match callee {
+                TimerCalleeId::SdlConsole => console.tick(self, callee),
+                TimerCalleeId::SdlAudio => audio.tick(self, callee),
+                _ => None,
+            };
+            if let Some(req) = req {
+                requests.push(req);
+            }
+        }
+        requests
+    }
+
     pub fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
         SdlAudio::updateSampleTiming(sdl_audio);
     }

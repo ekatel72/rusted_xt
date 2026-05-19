@@ -5,30 +5,14 @@
 use std::{
     cell::RefCell,
     rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::machine::MACHINE_t;
-
-#[derive(Clone, Copy)]
-pub struct TimerRequest {
-    pub enabled: bool,
-    pub id: u32,
-}
-
-pub type TimerCallBack = Rc<RefCell<dyn FnMut(&mut MACHINE_t) -> Option<TimerRequest>>>;
-
-pub struct TIMER {
-    pub interval: u64,
-    pub previous: u64,
-    pub enabled: bool,
-    pub callback: TimerCallBack,
-}
+use crate::{types::{Timer, TimerCalleeId, now_us_from_epoch}};
 
 pub struct _Timing {
     pub cur: u64,
     pub freq: u64,
-    pub timers: Vec<TIMER>,
+    pub timers: Vec<Timer>,
 }
 
 #[derive(Clone)]
@@ -42,33 +26,27 @@ impl Timing {
         })))
     }
 
-    pub fn tick(&mut self, machine: &mut MACHINE_t) {
-        let cur = Timing::now();
-        let mut requests: Vec<TimerRequest> = Vec::new();
+    pub fn update(&mut self) -> Vec<TimerCalleeId> {
+        let cur = now_us_from_epoch();
+        let mut callees: Vec<TimerCalleeId> = Vec::new();
         {
             self.0.borrow_mut().cur = cur;
             let tmr_len = self.0.borrow().timers.len();
             for tmr_idx in 0..tmr_len {
-                let (previous, interval, enabled) = {
+                let (previous, interval, enabled, callee_id) = {
                     let ref_ = self.0.borrow();
                     let previous = ref_.timers.get(tmr_idx).unwrap().previous;
                     let interval = ref_.timers.get(tmr_idx).unwrap().interval;
                     let enabled = ref_.timers.get(tmr_idx).unwrap().enabled;
-                    (previous, interval, enabled)
+                    let callee_id = ref_.timers.get(tmr_idx).unwrap().callee_id.clone();
+                    (previous, interval, enabled, callee_id)
                 };
                 if cur >= (previous + interval) {
                     if enabled {
-                        let cb = self
-                            .0
-                            .borrow_mut()
-                            .timers
-                            .get_mut(tmr_idx)
-                            .unwrap()
-                            .callback
-                            .clone();
-                        if let Some(res) = cb.borrow_mut()(machine) {
-                            requests.push(res);
-                        }
+                        callees.push(callee_id);
+                        // if let Some(res) = cb.borrow_mut()(machine) {
+                        //     requests.push(res);
+                        // }
 
                         let mut ref_mut = self.0.borrow_mut();
                         ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
@@ -80,18 +58,26 @@ impl Timing {
                 }
             }
         }
-        for req in requests {
-            if req.enabled {
-                self.timerEnable(req.id);
-            } else {
-                self.timerDisable(req.id);
-            }
-        }
+        callees
+        // for req in requests {
+        //     if req.enabled {
+        //         self.timerEnable(req.id);
+        //     } else {
+        //         self.timerDisable(req.id);
+        //     }
+        // }
     }
 
-    pub fn addTimer(&mut self, callback: TimerCallBack, frequency: f64, enabled: bool) -> u32 {
-        let freq = self.0.borrow().freq;
-        self.addTimerUsingInterval(callback, (freq as f64 / frequency) as u64, enabled)
+    pub fn addTimer(&mut self, mut timer: Timer) -> u32 {
+        let freq = self.0.borrow().freq as f64;
+        let interval = (freq / timer.interval as f64) as u64;
+        timer.interval = interval;
+        let cur = now_us_from_epoch();
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.cur = cur;
+        timer.previous = cur;
+        ref_mut.timers.push(timer);
+        ref_mut.timers.len() as u32 - 1
     }
 
     pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
@@ -114,7 +100,7 @@ impl Timing {
     pub fn timerEnable(&mut self, tnum: u32) {
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.enabled = true;
-            tmr.previous = Timing::now();
+            tmr.previous = now_us_from_epoch();
         } else {
             panic!("timerEnable() failed");
         }
@@ -128,35 +114,8 @@ impl Timing {
         }
     }
 
-    pub fn now() -> u64 {
-        let now = SystemTime::now();
-        let dur = now
-            .duration_since(UNIX_EPOCH)
-            .expect("SystemTime before UNIX EPOCH!");
-
-        dur.as_secs() * 1000000 + dur.subsec_micros() as u64
-    }
-
     pub fn freq(&self) -> u64 {
         self.0.borrow().freq
     }
 
-    fn addTimerUsingInterval(
-        &mut self,
-        callback: TimerCallBack,
-        interval: u64,
-        enabled: bool,
-    ) -> u32 {
-        let cur = Timing::now();
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.cur = cur;
-        let last = TIMER {
-            interval: interval,
-            previous: cur,
-            enabled,
-            callback,
-        };
-        ref_mut.timers.push(last);
-        ref_mut.timers.len() as u32 - 1
-    }
 }

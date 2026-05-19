@@ -1,5 +1,5 @@
 use crate::machine::MACHINE_t;
-use crate::timing::{TimerCallBack, TimerRequest};
+use crate::types::{TimerCallee, TimerCalleeId, TimerRequest};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -25,30 +25,20 @@ impl SpeedControl {
         })))
     }
 
-    pub fn optimer(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                let mut ref_mut = cloned.0.borrow_mut();
-                ref_mut.ops /= 10000;
-                let ops = ref_mut.ops;
-                if ref_mut.showMIPS {
-                    println!("{}.{} MIPS          \n", ops / 10, ops % 10);
-                }
-                ref_mut.ops = 0;
-                None
-            },
-        ))
+    fn optimer(&mut self) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.ops /= 10000;
+        let ops = ref_mut.ops;
+        if ref_mut.showMIPS {
+            println!("{}.{} MIPS          \n", ops / 10, ops % 10);
+        }
+        ref_mut.ops = 0;
+        None
     }
 
-    pub fn cputimer(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                cloned.0.borrow_mut().goCPU = true;
-                None
-            },
-        ))
+    fn cputimer(&mut self) -> Option<TimerRequest> {
+        self.0.borrow_mut().goCPU = true;
+        None
     }
 
     pub fn set_speed(&mut self, machine: &mut MACHINE_t) -> bool {
@@ -90,5 +80,15 @@ impl SpeedControl {
 
     pub fn set_showMIPS(&mut self, b: bool) {
         self.0.borrow_mut().showMIPS = b;
+    }
+}
+
+impl TimerCallee for SpeedControl {
+    fn tick(&mut self, _: &mut MACHINE_t, id: TimerCalleeId) -> Option<TimerRequest> {
+        match id {
+            TimerCalleeId::SpeedControlOpTimer => self.optimer(),
+            TimerCalleeId::SpeedControlCpuTimer => self.cputimer(),
+            _ => None,
+        }
     }
 }

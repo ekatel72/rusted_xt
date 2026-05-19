@@ -5,8 +5,7 @@
 use crate::cpu::types::CPU_t;
 use crate::machine::{MACHINE_t, Machine};
 use crate::modules::video::sdlconsole::{SdlConsole, WIN_HEIGHT, WIN_WIDTH};
-use crate::timing::{TimerCallBack, TimerRequest};
-use crate::types::{ReadB, WriteB};
+use crate::types::{ReadB, WriteB, TimerRequest, Timer, TimerCallee, TimerCalleeId};
 
 use core::cmp::{max, min};
 use core::mem::size_of;
@@ -197,10 +196,14 @@ impl Vga {
                 self.0.borrow_mut().targetFPS = lockFPS;
             }
             let targetFPS = self.0.borrow().targetFPS;
-            timing.addTimer(self.blinkCallback(), 3.75, true);
-            let drawTimer = timing.addTimer(self.drawCallback(), targetFPS, true);
-            let hblankTimer = timing.addTimer(self.hblankCallback(), 10000.0, true); //nonsense frequency values to begin with is fine
-            let hblankEndTimer = timing.addTimer(self.hblankEndCallback(), 100.0, true); //same here
+            let timer = Timer { interval: 4, previous: 0, callee_id: TimerCalleeId::VgaBlink, enabled: true};
+            timing.addTimer(timer);
+            let timer = Timer { interval: targetFPS as u64, previous: 0, callee_id: TimerCalleeId::VgaDraw, enabled: true};
+            let drawTimer = timing.addTimer(timer);
+            let timer = Timer { interval: 10000, previous: 0, callee_id: TimerCalleeId::VgaHBlink, enabled: true}; //nonsense frequency values to begin with is fine
+            let hblankTimer= timing.addTimer(timer);
+            let timer = Timer { interval: 100, previous: 0, callee_id: TimerCalleeId::VgaHBlinkEnd, enabled: true};  //same here
+            let hblankEndTimer = timing.addTimer(timer);
             {
                 let mut ref_mut = self.0.borrow_mut();
                 ref_mut.drawTimer = drawTimer;
@@ -778,67 +781,47 @@ impl Vga {
         }))
     }
 
-    fn blinkCallback(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                cloned.0.borrow_mut().cursor_blink_state ^= 1;
-                None
-            },
-        ))
+    fn blinkCallback(&mut self) -> Option<TimerRequest> {
+        self.0.borrow_mut().cursor_blink_state ^= 1;
+        None
     }
 
-    fn hblankCallback(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                let mut ref_mut = cloned.0.borrow_mut();
-                ref_mut.status1 |= 0x01;
-                let curScanline1 = ref_mut.curScanline.wrapping_add(1);
-                ref_mut.curScanline = curScanline1;
-                let curScanline = ref_mut.curScanline as u64;
-                let vblankstart = ref_mut.vblankstart;
-                let vblankend = ref_mut.vblankend;
-                if curScanline == vblankstart {
-                    ref_mut.status1 |= 0x08;
-                } else if curScanline == vblankend {
-                    ref_mut.curScanline = 0;
-                    ref_mut.status1 &= 0xF7;
-                }
-                let hblankEndTimer = ref_mut.hblankEndTimer;
-                Some(TimerRequest {
-                    enabled: true,
-                    id: hblankEndTimer,
-                })
-            },
-        ))
+    fn hblankCallback(&mut self) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.status1 |= 0x01;
+        let curScanline1 = ref_mut.curScanline.wrapping_add(1);
+        ref_mut.curScanline = curScanline1;
+        let curScanline = ref_mut.curScanline as u64;
+        let vblankstart = ref_mut.vblankstart;
+        let vblankend = ref_mut.vblankend;
+        if curScanline == vblankstart {
+            ref_mut.status1 |= 0x08;
+        } else if curScanline == vblankend {
+            ref_mut.curScanline = 0;
+            ref_mut.status1 &= 0xF7;
+        }
+        let hblankEndTimer = ref_mut.hblankEndTimer;
+        Some(TimerRequest {
+            enabled: true,
+            id: hblankEndTimer,
+        })
     }
 
-    fn hblankEndCallback(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                let mut ref_mut = cloned.0.borrow_mut();
-                ref_mut.status1 &= 0xFE;
-                let hblankEndTimer = ref_mut.hblankEndTimer;
-                Some(TimerRequest {
-                    enabled: false,
-                    id: hblankEndTimer,
-                })
-            },
-        ))
+    fn hblankEndCallback(&mut self) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.status1 &= 0xFE;
+        let hblankEndTimer = ref_mut.hblankEndTimer;
+        Some(TimerRequest {
+            enabled: false,
+            id: hblankEndTimer,
+        })
     }
 
-    fn drawCallback(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                let mut ref_mut = cloned.0.borrow_mut();
-                ref_mut.doRender = true;
-                ref_mut.doBlit = true;
-                None
-            },
-        ))
+    fn drawCallback(&mut self) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.doRender = true;
+        ref_mut.doBlit = true;
+        None
     }
 }
 
@@ -1170,6 +1153,18 @@ impl _Vga {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl TimerCallee for Vga {
+    fn tick(&mut self, _: &mut MACHINE_t, id: TimerCalleeId) -> Option<TimerRequest> {
+        match id {
+            TimerCalleeId::VgaBlink => self.blinkCallback(),
+            TimerCalleeId::VgaHBlink => self.hblankCallback(),
+            TimerCalleeId::VgaHBlinkEnd => self.hblankEndCallback(),
+            TimerCalleeId::VgaDraw => self.drawCallback(),
+            _ => None,
         }
     }
 }

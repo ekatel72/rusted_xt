@@ -3,8 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::machine::{MACHINE_t, Machine};
-use crate::timing::{TimerCallBack, TimerRequest};
-use crate::types::{ReadB, WriteB};
+use crate::types::{ReadB, Timer, TimerCallee, TimerCalleeId, TimerRequest, WriteB};
 
 use core::ffi::c_void;
 use std::cell::RefCell;
@@ -79,9 +78,14 @@ impl Blaster {
             }
             let cpu = machine.0.lock().unwrap().cpu_ptr();
             (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
-            let tmr_cb = self.generate_sample();
             let mut timing = machine.timing_clone();
-            let timer_id = timing.addTimer(tmr_cb, 22050.0, false);
+            let timer = Timer {
+                interval: 22050,
+                previous: 0,
+                callee_id: TimerCalleeId::Blaster,
+                enabled: false,
+            };
+            let timer_id = timing.addTimer(timer);
             self.0.borrow_mut().timer = timer_id;
         }
     }
@@ -297,51 +301,6 @@ impl Blaster {
         }
     }
 
-    fn generate_sample(&mut self) -> TimerCallBack {
-        //for DMA mode
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
-                let mut ref_mut = cloned.0.borrow_mut();
-                let silencedsp = ref_mut.silencedsp;
-                let dorecord = ref_mut.dorecord;
-                let dmachan = ref_mut.dmachan;
-                if silencedsp == 0 {
-                    let mut i8237 = machine.i8237.clone();
-                    if dorecord == 0 {
-                        ref_mut.sample = i8237.read(machine, dmachan) as i16;
-                        ref_mut.sample -= 128;
-                        ref_mut.sample *= 256;
-                    } else {
-                        i8237.write(machine, dmachan, 128); //silence
-                    }
-                } else {
-                    ref_mut.sample = 0;
-                }
-
-                ref_mut.dmacount += 1;
-                let dmacount = ref_mut.dmacount;
-                let dmalen = ref_mut.dmalen;
-                if dmacount == dmalen {
-                    ref_mut.dmacount = 0;
-                    let irq = ref_mut.irq;
-                    machine.i8259.doirq(irq);
-                    let autoinit = ref_mut.autoinit;
-                    if autoinit == 0 {
-                        ref_mut.activedma = 0;
-                        let timer_id = ref_mut.timer;
-                        machine.timing.timerDisable(timer_id);
-                    }
-                }
-                let dspenable = ref_mut.dspenable;
-                if dspenable == 0 {
-                    ref_mut.sample = 0;
-                }
-                None
-            },
-        ))
-    }
-
     fn write(&mut self) -> WriteB {
         let mut cloned = self.clone();
         Rc::new(RefCell::new(move |machine: &mut MACHINE_t, addr, value| {
@@ -378,4 +337,46 @@ impl Blaster {
     // pub fn getSample(&self) -> i16 {
     //     self.0.borrow().sample
     // }
+}
+
+impl TimerCallee for Blaster {
+    fn tick(&mut self, machine: &mut MACHINE_t, _:TimerCalleeId) -> Option<TimerRequest> {
+        //for DMA mode
+        let mut ref_mut = self.0.borrow_mut();
+        let silencedsp = ref_mut.silencedsp;
+        let dorecord = ref_mut.dorecord;
+        let dmachan = ref_mut.dmachan;
+        if silencedsp == 0 {
+            let mut i8237 = machine.i8237.clone();
+            if dorecord == 0 {
+                ref_mut.sample = i8237.read(machine, dmachan) as i16;
+                ref_mut.sample -= 128;
+                ref_mut.sample *= 256;
+            } else {
+                i8237.write(machine, dmachan, 128); //silence
+            }
+        } else {
+            ref_mut.sample = 0;
+        }
+
+        ref_mut.dmacount += 1;
+        let dmacount = ref_mut.dmacount;
+        let dmalen = ref_mut.dmalen;
+        if dmacount == dmalen {
+            ref_mut.dmacount = 0;
+            let irq = ref_mut.irq;
+            machine.i8259.doirq(irq);
+            let autoinit = ref_mut.autoinit;
+            if autoinit == 0 {
+                ref_mut.activedma = 0;
+                let timer_id = ref_mut.timer;
+                machine.timing.timerDisable(timer_id);
+            }
+        }
+        let dspenable = ref_mut.dspenable;
+        if dspenable == 0 {
+            ref_mut.sample = 0;
+        }
+        None
+    }
 }

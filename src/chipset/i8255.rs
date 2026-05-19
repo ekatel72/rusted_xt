@@ -9,8 +9,8 @@ use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
 };
-use crate::timing::{TimerCallBack, TimerRequest, Timing};
-use crate::types::{ReadB, WriteB};
+use crate::timing::Timing;
+use crate::types::{ReadB, Timer, TimerCallee, TimerCalleeId, TimerRequest, WriteB};
 
 const NUM_PORTS: usize = 6;
 
@@ -52,7 +52,13 @@ impl I8255 {
                 write_ws.push_back(None);
             }
             (*cpu).register_ports_cbs(0x60, read_bs, read_ws, write_bs, write_ws);
-            timing.addTimer(self.refreshToggle(), 66667.0, true);
+            let timer = Timer {
+                interval: 66667,
+                previous: 0,
+                callee_id: TimerCalleeId::I8255,
+                enabled: true,
+            };
+            timing.addTimer(timer);
         }
     }
 
@@ -102,15 +108,12 @@ impl I8255 {
             },
         ))
     }
+}
 
-    fn refreshToggle(&mut self) -> TimerCallBack {
-        let cloned = self.0.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t| -> Option<TimerRequest> {
-                //simulate DRAM refresh toggle, many BIOSes require this...
-                cloned.borrow_mut().portB ^= 0x10;
-                None
-            },
-        ))
+impl TimerCallee for I8255 {
+    fn tick(&mut self, _: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
+        //simulate DRAM refresh toggle, many BIOSes require this...
+        self.0.borrow_mut().portB ^= 0x10;
+        None
     }
 }

@@ -9,6 +9,7 @@ use crate::machine::{
     Machine,
 };
 use crate::modules::disk::biosdisk::BootDrive;
+use crate::types::{Timer, TimerCalleeId};
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use core::ptr::null_mut;
@@ -125,7 +126,13 @@ fn init_uart(
                 null_mut(),
             );
             mouse.init(idx);
-            timing.addTimer(mouse.rxpoll(), baudrate as f64 / 9.0, true);
+            let timer = Timer {
+                interval: (baudrate as f64 / 9.0) as u64,
+                previous: 0,
+                callee_id: TimerCalleeId::Mouse,
+                enabled: true,
+            };
+            timing.addTimer(timer);
         }
         UartType::None => {
             uart.init(cpu, base, irq, None, null_mut(), None, null_mut());

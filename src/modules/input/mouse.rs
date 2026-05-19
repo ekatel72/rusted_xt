@@ -4,7 +4,7 @@
 
 use crate::chipset::uart::McrCb;
 use crate::machine::MACHINE_t;
-use crate::timing::{TimerCallBack, TimerRequest};
+use crate::types::{TimerCalleeId, TimerCallee, TimerRequest};
 use core::ffi::c_void;
 use core::ptr;
 use std::cell::RefCell;
@@ -59,32 +59,6 @@ impl MOUSE {
         }))
     }
 
-    pub fn rxpoll(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
-                unsafe {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    let uidx = ref_mut.uart_index.unwrap();
-                    let mut uart = machine.UART[uidx].clone();
-                    if uart.rxnew() != 0 {
-                        return None;
-                    };
-                    if ref_mut.bufpos == 0 {
-                        return None;
-                    };
-
-                    uart.rxdata(machine.i8259.clone(), ref_mut.buf[0]);
-                    let dst = ref_mut.buf.as_mut_ptr() as *mut c_void;
-                    let src = (ref_mut.buf.as_ptr() as *mut c_void).add(1);
-                    ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
-                    ref_mut.bufpos -= 1;
-                    None
-                }
-            },
-        ))
-    }
-
     pub fn action(&mut self, action: u8, state: u8, xrel: i32, yrel: i32) {
         let cloned = self.clone();
         let mut ref_mut = cloned.0.borrow_mut();
@@ -118,5 +92,28 @@ impl MOUSE {
         let pos = ref_mut.bufpos as usize;
         ref_mut.buf[pos] = value;
         ref_mut.bufpos += 1;
+    }
+}
+
+impl TimerCallee for MOUSE {
+    fn tick(&mut self, machine: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
+        unsafe {
+            let mut ref_mut = self.0.borrow_mut();
+            let uidx = ref_mut.uart_index.unwrap();
+            let mut uart = machine.UART[uidx].clone();
+            if uart.rxnew() != 0 {
+                return None;
+            };
+            if ref_mut.bufpos == 0 {
+                return None;
+            };
+
+            uart.rxdata(machine.i8259.clone(), ref_mut.buf[0]);
+            let dst = ref_mut.buf.as_mut_ptr() as *mut c_void;
+            let src = (ref_mut.buf.as_ptr() as *mut c_void).add(1);
+            ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
+            ref_mut.bufpos -= 1;
+            None
+        }
     }
 }

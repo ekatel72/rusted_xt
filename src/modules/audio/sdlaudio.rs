@@ -7,8 +7,7 @@ use sdl2::{AudioSubsystem, Sdl};
 
 use crate::machine::MACHINE_t;
 use crate::sdl_timing::SdlTiming;
-use crate::timing::{TimerCallBack, TimerRequest};
-use crate::types::SAMPLE_RATE;
+use crate::types::{SAMPLE_RATE, Timer, TimerCallee, TimerCalleeId, TimerRequest};
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
 use std::cell::{OnceCell, RefCell};
@@ -63,7 +62,13 @@ impl SdlAudio {
             queue.pause();
             let _ = (*inst).queue.set(queue);
             (*inst).rateFast = SAMPLE_RATE * 1.01;
-            (*inst).timer = timing.addTimer(Self::generateSample(inst), SAMPLE_RATE, true);
+            let timer = Timer {
+                interval: SAMPLE_RATE as u64,
+                previous: 0,
+                callee_id: TimerCalleeId::SdlAudio,
+                enabled: true,
+            };
+            (*inst).timer = timing.addTimer(timer);
         }
     }
 
@@ -154,28 +159,26 @@ impl SdlAudio {
         let ptr = userdata as *mut SdlAudio;
         Self::moveBuffer(ptr, stream, len as usize);
     }
+}
 
-    fn generateSample(inst: *mut SdlAudio) -> TimerCallBack {
-        Rc::new(RefCell::new(
-            move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
-                // Should debug later
-                // let mut val: i16 = machine.speaker_sample() / 3;
-                // if machine.mixOPL() != 0 {
-                //     let mut OPLsample: [i16; 2usize] = [0, 0];
-                //     machine.OPL3.generate_stream(
-                //         &mut OPLsample as *mut i16,
-                //         OPLsample.len() as u32,
-                //         1,
-                //     );
-                //     val += OPLsample[0] / 2;
-                // }
-                // if machine.mixBlaster() != 0 {
-                //     val += machine.blaster_sample() / 3;
-                // }
+impl TimerCallee for SdlAudio {
+    fn tick(&mut self, machine: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
+        //Should debug later
+        // let mut val: i16 = machine.speaker_sample() / 3;
+        // if machine.mixOPL() != 0 {
+        //     let mut OPLsample: [i16; 2usize] = [0, 0];
+        //     machine.OPL3.generate_stream(
+        //         &mut OPLsample as *mut i16,
+        //         OPLsample.len() as u32,
+        //         1,
+        //     );
+        //     val += OPLsample[0] / 2;
+        // }
+        // if machine.mixBlaster() != 0 {
+        //     val += machine.blaster_sample() / 3;
+        // }
 
-                // Self::bufferSample(inst, val)
-                None
-            },
-        ))
+        // Self::bufferSample(inst, val)
+        None
     }
 }

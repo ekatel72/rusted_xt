@@ -27,7 +27,7 @@ use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
 use crate::sdl_timing::SdlTiming;
-use crate::types::{STR_TITLE, STR_VERSION};
+use crate::types::{STR_TITLE, STR_VERSION, Timer, TimerCalleeId};
 use anyhow::Result;
 use clap::Parser;
 use std::sync::{Arc, RwLock};
@@ -57,10 +57,8 @@ fn machine_loop(
                     machine.spd_ctrl.add_ops();
                     machine.spd_ctrl.set_goCPU(false);
                 }
-                {
-                    let mut timing = machine.timing.clone();
-                    timing.tick(&mut machine);
-                }
+                let callees = machine.timing.update();
+                machine.tick_machine(callees);
                 machine.vga.render();
             }
         }
@@ -90,8 +88,10 @@ fn main() -> Result<()> {
 
         let mut timing = machine.timing_clone();
         let mut spd_ctrl = machine.spd_ctrl_clone();
-        timing.addTimer(spd_ctrl.optimer(), 10.0, true);
-        let cpuLimitTimer = timing.addTimer(spd_ctrl.cputimer(), 10000.0, false);
+        let timer = Timer { interval: 10, previous: 0, callee_id: TimerCalleeId::SpeedControlOpTimer, enabled: true};
+        timing.addTimer(timer);
+        let timer = Timer { interval: 10000, previous: 0, callee_id: TimerCalleeId::SpeedControlCpuTimer, enabled: false};
+        let cpuLimitTimer = timing.addTimer(timer);
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
         let limitCPU: bool = spd_ctrl.set_speed(&mut machine.0.lock().unwrap());
         thread::spawn(machine_loop(
@@ -102,10 +102,18 @@ fn main() -> Result<()> {
         ));
 
         while *running.read().unwrap() {
-            if sdl_timing.update() {
+            let callees = sdl_timing.update();
+            if !callees.is_empty() {
                 *interrupt.write().unwrap() = true;
                 if let Ok(mut machine) = machine.0.lock() {
-                    sdl_timing.run_callbacks(&mut *machine);
+                    let requests = machine.tick_sdl(callees, &mut console, &mut sdl_audio);
+                    for req in requests {
+                        if req.enabled {
+                            sdl_timing.timerEnable(req.id);
+                        } else {
+                            sdl_timing.timerDisable(req.id);
+                        }
+                    }
                     if let Some((pixels, stride)) = machine.vga.texture_data() {
                         console.blit(pixels, stride);
                     }

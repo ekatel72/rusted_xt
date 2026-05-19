@@ -13,7 +13,7 @@ use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga:
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
-use crate::types::KEYSTATE_t;
+use crate::types::{KEYSTATE_t, Timer, TimerCalleeId};
 use core::ptr::null_mut;
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -220,7 +220,13 @@ impl Machine {
             );
             mouse.init(0);
             let baudrate = self.0.lock().unwrap().baudrate;
-            timing.addTimer(mouse.rxpoll(), (baudrate / 9) as f64, true);
+            let timer = Timer {
+                interval: (baudrate as f64 / 9.0) as u64,
+                previous: 0,
+                callee_id: TimerCalleeId::Mouse,
+                enabled: true,
+            };
+            timing.addTimer(timer);
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
@@ -238,7 +244,13 @@ impl Machine {
             );
             mouse.init(1);
             let baudrate = self.0.lock().unwrap().baudrate;
-            timing.addTimer(mouse.rxpoll(), (baudrate / 9) as f64, true);
+            let timer = Timer {
+                interval: (baudrate as f64 / 9.0) as u64,
+                previous: 0,
+                callee_id: TimerCalleeId::Mouse,
+                enabled: true,
+            };
+            timing.addTimer(timer);
         }
 
         let mut bios_disk = self.0.lock().unwrap().bios_disk.clone();

@@ -5,17 +5,14 @@
 use std::{
     cell::RefCell,
     rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::machine::MACHINE_t;
-use crate::timing::{TIMER, TimerCallBack, TimerRequest};
+use crate::types::{now_us_from_epoch, Timer, TimerCalleeId};
 
 pub struct _SdlTiming {
     pub cur: u64,
     pub freq: u64,
-    pub timers: Vec<TIMER>,
-    pub next_job_ids: Vec<usize>,
+    pub timers: Vec<Timer>,
 }
 
 #[derive(Clone)]
@@ -26,26 +23,27 @@ impl SdlTiming {
             cur: 0,
             freq: 1000000,
             timers: Vec::new(),
-            next_job_ids: Vec::new(),
         })))
     }
 
-    pub fn update(&mut self) -> bool {
-        let cur = SdlTiming::now();
+    pub fn update(&mut self) -> Vec<TimerCalleeId> {
+        let cur = now_us_from_epoch();
+        let mut callees: Vec<TimerCalleeId> = Vec::new();
         self.0.borrow_mut().cur = cur;
         let tmr_len = self.0.borrow().timers.len();
         for tmr_idx in 0..tmr_len {
-            let (previous, interval, enabled) = {
+            let (previous, interval, enabled, callee_id) = {
                 let ref_ = self.0.borrow();
                 let previous = ref_.timers.get(tmr_idx).unwrap().previous;
                 let interval = ref_.timers.get(tmr_idx).unwrap().interval;
                 let enabled = ref_.timers.get(tmr_idx).unwrap().enabled;
-                (previous, interval, enabled)
+                let callee_id = ref_.timers.get(tmr_idx).unwrap().callee_id.clone();
+                (previous, interval, enabled, callee_id)
             };
             if cur >= (previous + interval) {
                 if enabled {
                     let mut ref_mut = self.0.borrow_mut();
-                    ref_mut.next_job_ids.push(tmr_idx);
+                    callees.push(callee_id);
                     ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
                     let previous = previous + interval;
                     if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
@@ -54,39 +52,19 @@ impl SdlTiming {
                 }
             }
         }
-        self.0.borrow().next_job_ids.len() > 0
+        callees
     }
 
-    pub fn run_callbacks(&mut self, machine: &mut MACHINE_t) {
-        let mut requests: Vec<TimerRequest> = Vec::new();
-        let job_ids = self.0.borrow().next_job_ids.clone();
-        for tmr_idx in job_ids.iter() {
-            let cb = self
-                .0
-                .borrow_mut()
-                .timers
-                .get_mut(*tmr_idx)
-                .unwrap()
-                .callback
-                .clone();
-            if let Some(res) = cb.borrow_mut()(machine) {
-                requests.push(res);
-            }
-        }
+    pub fn addTimer(&mut self, mut timer: Timer) -> u32 {
+        let freq = self.0.borrow().freq as f64;
+        let interval = (freq / timer.interval as f64) as u64;
+        timer.interval = interval;
+        let cur = now_us_from_epoch();
         let mut ref_mut = self.0.borrow_mut();
-        ref_mut.next_job_ids.clear();
-        for req in requests {
-            if req.enabled {
-                ref_mut.timerEnable(req.id);
-            } else {
-                ref_mut.timerDisable(req.id);
-            }
-        }
-    }
-
-    pub fn addTimer(&mut self, callback: TimerCallBack, frequency: f64, enabled: bool) -> u32 {
-        let freq = self.0.borrow().freq;
-        self.addTimerUsingInterval(callback, (freq as f64 / frequency) as u64, enabled)
+        ref_mut.cur = cur;
+        timer.previous = cur;
+        ref_mut.timers.push(timer);
+        ref_mut.timers.len() as u32 - 1
     }
 
     pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
@@ -101,7 +79,7 @@ impl SdlTiming {
     pub fn timerEnable(&mut self, tnum: u32) {
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.enabled = true;
-            tmr.previous = SdlTiming::now();
+            tmr.previous = now_us_from_epoch();
         } else {
             panic!("timerEnable() failed");
         }
@@ -115,54 +93,8 @@ impl SdlTiming {
         }
     }
 
-    pub fn now() -> u64 {
-        let now = SystemTime::now();
-        let dur = now
-            .duration_since(UNIX_EPOCH)
-            .expect("SystemTime before UNIX EPOCH!");
-
-        dur.as_secs() * 1000000 + dur.subsec_micros() as u64
-    }
-
     pub fn freq(&self) -> u64 {
         self.0.borrow().freq
     }
 
-    fn addTimerUsingInterval(
-        &mut self,
-        callback: TimerCallBack,
-        interval: u64,
-        enabled: bool,
-    ) -> u32 {
-        let cur = SdlTiming::now();
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.cur = cur;
-        let last = TIMER {
-            interval: interval,
-            previous: cur,
-            enabled,
-            callback,
-        };
-        ref_mut.timers.push(last);
-        ref_mut.timers.len() as u32 - 1
-    }
-}
-
-impl _SdlTiming {
-    fn timerEnable(&mut self, tnum: u32) {
-        if let Some(tmr) = self.timers.get_mut(tnum as usize) {
-            tmr.enabled = true;
-            tmr.previous = SdlTiming::now();
-        } else {
-            panic!("timerEnable() failed");
-        }
-    }
-
-    fn timerDisable(&mut self, tnum: u32) {
-        if let Some(tmr) = self.timers.get_mut(tnum as usize) {
-            tmr.enabled = false;
-        } else {
-            panic!("timerDisable() failed");
-        }
-    }
 }

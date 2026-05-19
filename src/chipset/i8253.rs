@@ -7,8 +7,8 @@ use std::rc::Rc;
 use crate::cpu::types::CPU_t;
 use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
-use crate::timing::{TimerCallBack, TimerRequest, Timing};
-use crate::types::{ReadB, WriteB};
+use crate::timing::Timing;
+use crate::types::{ReadB, Timer, TimerCallee, TimerCalleeId, TimerRequest, WriteB};
 
 const NUM_PORTS: usize = 4;
 
@@ -44,7 +44,13 @@ impl I8253 {
 
     pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
         unsafe {
-            timing.addTimer(self.tickCallback(), 48000.0, true); //79545.47
+            let timer = Timer {
+                interval: 48000,
+                previous: 0,
+                callee_id: TimerCalleeId::I8253,
+                enabled: true,
+            };
+            timing.addTimer(timer); //79545.47
 
             let mut read_bs = VecDeque::new();
             let mut read_ws = VecDeque::new();
@@ -176,70 +182,67 @@ impl I8253 {
             }
         }))
     }
+}
 
-    fn tickCallback(&mut self) -> TimerCallBack {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |machine: &mut MACHINE_t| -> Option<TimerRequest> {
-                let mut ref_mut = cloned.0.borrow_mut();
-                let mut i8259 = machine.i8259.clone();
-                let mut spk = machine.pcspeaker.clone();
+impl TimerCallee for I8253 {
+    fn tick(&mut self, machine: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        let mut i8259 = machine.i8259.clone();
+        let mut spk = machine.pcspeaker.clone();
 
-                for i in 0..3 {
-                    if (i == 2) && ref_mut.mode[2] != 3 {
-                        spk.setGateState(PC_SPEAKER_GATE_TIMER2, 0);
-                    }
-                    if ref_mut.active[i] != 0 {
-                        match ref_mut.mode[i] {
-                            0 => {
-                                //interrupt on terminal count
-                                ref_mut.counter[i] -= 25;
-                                if ref_mut.counter[i] <= 0 {
-                                    ref_mut.counter[i] = 0;
-                                    ref_mut.out[i] = 1;
-                                    if i == 0 {
-                                        i8259.doirq(0);
-                                    }
-                                }
+        for i in 0..3 {
+            if (i == 2) && ref_mut.mode[2] != 3 {
+                spk.setGateState(PC_SPEAKER_GATE_TIMER2, 0);
+            }
+            if ref_mut.active[i] != 0 {
+                match ref_mut.mode[i] {
+                    0 => {
+                        //interrupt on terminal count
+                        ref_mut.counter[i] -= 25;
+                        if ref_mut.counter[i] <= 0 {
+                            ref_mut.counter[i] = 0;
+                            ref_mut.out[i] = 1;
+                            if i == 0 {
+                                i8259.doirq(0);
                             }
-                            2 => {
-                                //rate generator
-                                ref_mut.counter[i] -= 25;
-                                if ref_mut.counter[i] <= 0 {
-                                    ref_mut.out[i] ^= 1;
-                                    if i == 0 {
-                                        i8259.doirq(0);
-                                    }
-                                    ref_mut.counter[i] += ref_mut.reload[i];
-                                }
-                            }
-                            3 => {
-                                //square wave generator
-                                ref_mut.counter[i] -= 50;
-                                if ref_mut.counter[i] <= 0 {
-                                    ref_mut.out[i] ^= 1;
-                                    if ref_mut.out[i] == 0 && i == 0 {
-                                        i8259.doirq(0);
-                                    }
-                                    if i == 2 {
-                                        spk.setGateState(
-                                            PC_SPEAKER_GATE_TIMER2,
-                                            if ref_mut.reload[i] < 50 {
-                                                0
-                                            } else {
-                                                ref_mut.out[i]
-                                            },
-                                        );
-                                    }
-                                    ref_mut.counter[i] += ref_mut.reload[i];
-                                }
-                            }
-                            _ => {}
                         }
                     }
+                    2 => {
+                        //rate generator
+                        ref_mut.counter[i] -= 25;
+                        if ref_mut.counter[i] <= 0 {
+                            ref_mut.out[i] ^= 1;
+                            if i == 0 {
+                                i8259.doirq(0);
+                            }
+                            ref_mut.counter[i] += ref_mut.reload[i];
+                        }
+                    }
+                    3 => {
+                        //square wave generator
+                        ref_mut.counter[i] -= 50;
+                        if ref_mut.counter[i] <= 0 {
+                            ref_mut.out[i] ^= 1;
+                            if ref_mut.out[i] == 0 && i == 0 {
+                                i8259.doirq(0);
+                            }
+                            if i == 2 {
+                                spk.setGateState(
+                                    PC_SPEAKER_GATE_TIMER2,
+                                    if ref_mut.reload[i] < 50 {
+                                        0
+                                    } else {
+                                        ref_mut.out[i]
+                                    },
+                                );
+                            }
+                            ref_mut.counter[i] += ref_mut.reload[i];
+                        }
+                    }
+                    _ => {}
                 }
-                None
-            },
-        ))
+            }
+        }
+        None
     }
 }
