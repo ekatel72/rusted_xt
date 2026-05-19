@@ -7,7 +7,7 @@ use sdl2::{AudioSubsystem, Sdl};
 
 use crate::machine::MACHINE_t;
 use crate::sdl_timing::SdlTiming;
-use crate::types::{SAMPLE_RATE, Timer, TimerCallee, TimerCalleeId, TimerRequest};
+use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId, TimerRequest};
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
 use std::cell::{OnceCell, RefCell};
@@ -85,6 +85,25 @@ impl SdlAudio {
         }
     }
 
+    pub fn tick(&mut self, machine: &mut MACHINE_t) {
+        //Should debug later
+        // let mut val: i16 = machine.speaker_sample() / 3;
+        // if machine.mixOPL() != 0 {
+        //     let mut OPLsample: [i16; 2usize] = [0, 0];
+        //     machine.OPL3.generate_stream(
+        //         &mut OPLsample as *mut i16,
+        //         OPLsample.len() as u32,
+        //         1,
+        //     );
+        //     val += OPLsample[0] / 2;
+        // }
+        // if machine.mixBlaster() != 0 {
+        //     val += machine.blaster_sample() / 3;
+        // }
+
+        // Self::bufferSample(inst, val)
+    }
+
     fn bufferSample(inst: *mut SdlAudio, val: i16) -> Option<TimerRequest> {
         unsafe {
             let idx = (*inst).bufferpos as usize;
@@ -158,27 +177,5 @@ impl SdlAudio {
     fn fill(userdata: *mut c_void, stream: *mut u8, len: i32) {
         let ptr = userdata as *mut SdlAudio;
         Self::moveBuffer(ptr, stream, len as usize);
-    }
-}
-
-impl TimerCallee for SdlAudio {
-    fn tick(&mut self, machine: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
-        //Should debug later
-        // let mut val: i16 = machine.speaker_sample() / 3;
-        // if machine.mixOPL() != 0 {
-        //     let mut OPLsample: [i16; 2usize] = [0, 0];
-        //     machine.OPL3.generate_stream(
-        //         &mut OPLsample as *mut i16,
-        //         OPLsample.len() as u32,
-        //         1,
-        //     );
-        //     val += OPLsample[0] / 2;
-        // }
-        // if machine.mixBlaster() != 0 {
-        //     val += machine.blaster_sample() / 3;
-        // }
-
-        // Self::bufferSample(inst, val)
-        None
     }
 }

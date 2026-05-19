@@ -2,9 +2,13 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::{cell::RefCell, rc::Rc, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use crate::machine::{MACHINE_t};
+use crate::machine::MACHINE_t;
 
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
@@ -53,10 +57,6 @@ pub struct Timer {
 pub struct TimerRequest {
     pub enabled: bool,
     pub id: u32,
-}
-
-pub trait TimerCallee {
-    fn tick(&mut self, machine: &mut MACHINE_t, id: TimerCalleeId) -> Option<TimerRequest>;
 }
 
 pub fn now_us_from_epoch() -> u64 {

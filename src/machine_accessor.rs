@@ -1,6 +1,5 @@
 use crate::machine::*;
-use crate::modules::video::sdlconsole::SdlConsole;
-use crate::types::{TimerCallee, TimerCalleeId, TimerRequest};
+use crate::types::TimerCalleeId;
 use crate::{
     chipset::{i8237::I8237, i8259::I8259, uart::UART},
     cpu::types::CPU_t,
@@ -127,29 +126,6 @@ impl MACHINE_t {
                 }
             }
         }
-    }
-
-    pub fn tick_sdl(
-        &mut self,
-        callees: Vec<TimerCalleeId>,
-        console: &mut SdlConsole,
-        audio: &mut SdlAudio,
-    ) -> Vec<TimerRequest> {
-        if callees.is_empty() {
-            return Vec::new();
-        }
-        let mut requests: Vec<TimerRequest> = Vec::new();
-        for callee in callees {
-            let req = match callee {
-                TimerCalleeId::SdlConsole => console.tick(self, callee),
-                TimerCalleeId::SdlAudio => audio.tick(self, callee),
-                _ => None,
-            };
-            if let Some(req) = req {
-                requests.push(req);
-            }
-        }
-        requests
     }
 
     pub fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {

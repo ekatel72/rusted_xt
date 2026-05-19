@@ -7,13 +7,13 @@ use sdl2::mouse::MouseButton;
 use sdl2::render::TextureAccess;
 use sdl2::video::Window;
 
-use crate::machine::{MACHINE_t, Machine};
+use crate::machine::Machine;
 use crate::modules::input::mouse::{
     MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_NEITHER, MOUSE_PRESSED,
     MOUSE_UNPRESSED,
 };
 use crate::sdl_timing::SdlTiming;
-use crate::types::{Timer, TimerCallee, TimerCalleeId, TimerRequest, now_us_from_epoch};
+use crate::types::{Timer, TimerCalleeId, now_us_from_epoch};
 
 use bytemuck;
 use core::cmp::{max, min};
@@ -84,7 +84,12 @@ impl SdlConsole {
             mouse: machine.mouse_clone(),
             timing: timing.clone(),
         })));
-        let timer = Timer {interval: 2, previous: 0, callee_id: TimerCalleeId::SdlConsole, enabled: false};
+        let timer = Timer {
+            interval: 2,
+            previous: 0,
+            callee_id: TimerCalleeId::SdlConsole,
+            enabled: false,
+        };
         let keyTimer = timing.addTimer(timer);
         inst.0.borrow_mut().keyTimer = Some(keyTimer);
         inst
@@ -286,6 +291,17 @@ impl SdlConsole {
         return SDLCONSOLE_EVENT_NONE;
     }
 
+    pub fn tick(&mut self) {
+        let (mut timing, keyTimer) = {
+            let mut ref_mut = self.0.borrow_mut();
+            let timing = ref_mut.timing.clone();
+            ref_mut.doRepeat = true;
+            let keyTimer = ref_mut.keyTimer.unwrap();
+            (timing, keyTimer)
+        };
+        timing.updateIntervalFreq(keyTimer, 15.0);
+    }
+
     fn mousegrab(&mut self) {
         let mut ref_mut = self.0.borrow_mut();
         ref_mut.ctrl = 0;
@@ -454,19 +470,5 @@ impl SdlConsole {
             Scancode::Delete => 0x53,
             _ => 0x00,
         }
-    }
-}
-
-impl TimerCallee for SdlConsole {
-    fn tick(&mut self, _: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
-        let (mut timing, keyTimer) = {
-            let mut ref_mut = self.0.borrow_mut();
-            let timing = ref_mut.timing.clone();
-            ref_mut.doRepeat = true;
-            let keyTimer = ref_mut.keyTimer.unwrap();
-            (timing, keyTimer)
-        };
-        timing.updateIntervalFreq(keyTimer, 15.0);
-        None
     }
 }

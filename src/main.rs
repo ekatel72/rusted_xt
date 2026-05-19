@@ -88,9 +88,19 @@ fn main() -> Result<()> {
 
         let mut timing = machine.timing_clone();
         let mut spd_ctrl = machine.spd_ctrl_clone();
-        let timer = Timer { interval: 10, previous: 0, callee_id: TimerCalleeId::SpeedControlOpTimer, enabled: true};
+        let timer = Timer {
+            interval: 10,
+            previous: 0,
+            callee_id: TimerCalleeId::SpeedControlOpTimer,
+            enabled: true,
+        };
         timing.addTimer(timer);
-        let timer = Timer { interval: 10000, previous: 0, callee_id: TimerCalleeId::SpeedControlCpuTimer, enabled: false};
+        let timer = Timer {
+            interval: 10000,
+            previous: 0,
+            callee_id: TimerCalleeId::SpeedControlCpuTimer,
+            enabled: false,
+        };
         let cpuLimitTimer = timing.addTimer(timer);
         spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
         let limitCPU: bool = spd_ctrl.set_speed(&mut machine.0.lock().unwrap());
@@ -106,14 +116,7 @@ fn main() -> Result<()> {
             if !callees.is_empty() {
                 *interrupt.write().unwrap() = true;
                 if let Ok(mut machine) = machine.0.lock() {
-                    let requests = machine.tick_sdl(callees, &mut console, &mut sdl_audio);
-                    for req in requests {
-                        if req.enabled {
-                            sdl_timing.timerEnable(req.id);
-                        } else {
-                            sdl_timing.timerDisable(req.id);
-                        }
-                    }
+                    sdl_timing.tick(callees, &mut *machine, &mut console, &mut sdl_audio);
                     if let Some((pixels, stride)) = machine.vga.texture_data() {
                         console.blit(pixels, stride);
                     }

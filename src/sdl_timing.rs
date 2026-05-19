@@ -2,12 +2,13 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::{
-    cell::RefCell,
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
-use crate::types::{now_us_from_epoch, Timer, TimerCalleeId};
+use crate::{
+    machine::MACHINE_t,
+    modules::{audio::sdlaudio::SdlAudio, video::sdlconsole::SdlConsole},
+    types::{Timer, TimerCalleeId, TimerRequest, now_us_from_epoch},
+};
 
 pub struct _SdlTiming {
     pub cur: u64,
@@ -76,6 +77,38 @@ impl SdlTiming {
         }
     }
 
+    pub fn tick(
+        &mut self,
+        callees: Vec<TimerCalleeId>,
+        machine: &mut MACHINE_t,
+        console: &mut SdlConsole,
+        audio: &mut SdlAudio,
+    ) {
+        if callees.is_empty() {
+            return;
+        }
+        for callee in callees {
+            let req: Option<TimerRequest> = match callee {
+                TimerCalleeId::SdlConsole => {
+                    console.tick();
+                    None
+                }
+                TimerCalleeId::SdlAudio => {
+                    audio.tick(machine);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(req) = req {
+                if req.enabled {
+                    self.timerEnable(req.id);
+                } else {
+                    self.timerDisable(req.id);
+                }
+            }
+        }
+    }
+
     pub fn timerEnable(&mut self, tnum: u32) {
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.enabled = true;
@@ -96,5 +129,4 @@ impl SdlTiming {
     pub fn freq(&self) -> u64 {
         self.0.borrow().freq
     }
-
 }
