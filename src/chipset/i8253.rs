@@ -15,7 +15,7 @@ const NUM_PORTS: usize = 4;
 pub struct I8253Response {
     pub i8259_irq: Option<u8>,
     pub speaker_gate: Option<u8>,
-    pub speaker_value: Option<u8>,
+    pub speaker_value: u8,
 }
 
 #[derive(Clone)]
@@ -76,14 +76,14 @@ impl I8253 {
         let mut ref_mut = self.0.borrow_mut();
         let mut response = I8253Response {
             speaker_gate: None,
-            speaker_value: None,
+            speaker_value: 0,
             i8259_irq: None,
         };
 
         for i in 0..3 {
             if (i == 2) && ref_mut.mode[2] != 3 {
                 response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
-                response.speaker_value = Some(0);
+                response.speaker_value = 0;
             }
             if ref_mut.active[i] != 0 {
                 match ref_mut.mode[i] {
@@ -124,7 +124,7 @@ impl I8253 {
                                     ref_mut.out[i]
                                 };
                                 response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
-                                response.speaker_value = Some(val);
+                                response.speaker_value = val;
                             }
                             ref_mut.counter[i] += ref_mut.reload[i];
                         }

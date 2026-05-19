@@ -86,7 +86,7 @@ impl I8237 {
         }
     }
 
-    pub fn read(&mut self, machine: &mut MACHINE_t, ch: u8) -> u8 {
+    pub fn read(&self, machine: &mut MACHINE_t, ch: u8) -> u8 {
         let mut ref_mut = self.0.borrow_mut();
         let ch = ch as usize;
         //assert!(ch < (*i8237).chan.len());

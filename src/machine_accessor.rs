@@ -63,13 +63,20 @@ impl MACHINE_t {
             let req = match callee {
                 TimerCalleeId::Blaster => {
                     let mut blaster = self.blaster.clone();
-                    blaster.tick(self, callee)
+                    let res = blaster.tick(self);
+                    if let Some(chan) = res.i8237_write_chan {
+                        let mut i8237 = self.i8237.clone();
+                        i8237.write(self, chan, res.i8237_write_val); //silence
+                    }
+                    if let Some(irq) = res.i8259_irq {
+                        self.i8259.doirq(irq);
+                    }
+                    res.timer_request
                 }
                 TimerCalleeId::I8253 => {
                     let res = self.i8253.tick();
                     if let Some(gate) = res.speaker_gate {
-                        self.pcspeaker
-                            .setGateState(gate, res.speaker_value.unwrap());
+                        self.pcspeaker.setGateState(gate, res.speaker_value);
                     }
                     if let Some(irq) = res.i8259_irq {
                         self.i8259.doirq(irq);
@@ -171,7 +178,7 @@ impl MACHINE_t {
     }
 
     pub fn read_memmap(&mut self, addr32: u32) -> u8 {
-        let mut memmap = self.CPU.memmap.clone();
+        let memmap = self.CPU.memmap.clone();
         memmap.read(self, addr32)
     }
 

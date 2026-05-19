@@ -45,7 +45,7 @@ impl MemoryMap {
         }
     }
 
-    pub fn read(&mut self, machine: &mut MACHINE_t, addr32: u32) -> u8 {
+    pub fn read(&self, machine: &mut MACHINE_t, addr32: u32) -> u8 {
         unsafe {
             let addr32 = addr32 & MEMORY_MASK;
             let mut ref_mut = self.0.borrow_mut();

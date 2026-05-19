@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 use crate::machine::{MACHINE_t, Machine};
-use crate::types::{ReadB, Timer, TimerCallee, TimerCalleeId, TimerRequest, WriteB};
+use crate::types::{ReadB, Timer, TimerCalleeId, TimerRequest, WriteB};
 
 use core::ffi::c_void;
 use std::cell::RefCell;
@@ -13,6 +13,13 @@ use std::rc::Rc;
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 const NUM_PORTS: usize = 16;
+
+pub struct BlasterResponse {
+    pub i8259_irq: Option<u8>,
+    pub i8237_write_chan: Option<u8>,
+    pub i8237_write_val: u8,
+    pub timer_request: Option<TimerRequest>,
+}
 
 struct BLASTER_t {
     dspenable: u8,
@@ -88,6 +95,56 @@ impl Blaster {
             let timer_id = timing.addTimer(timer);
             self.0.borrow_mut().timer = timer_id;
         }
+    }
+
+    pub fn tick(&mut self, machine: &mut MACHINE_t) -> BlasterResponse {
+        //for DMA mode
+        let mut response = BlasterResponse {
+            i8237_write_chan: None,
+            i8237_write_val: 0,
+            i8259_irq: None,
+            timer_request: None,
+        };
+        let mut ref_mut = self.0.borrow_mut();
+        let silencedsp = ref_mut.silencedsp;
+        let dorecord = ref_mut.dorecord;
+        let dmachan = ref_mut.dmachan;
+        if silencedsp == 0 {
+            if dorecord == 0 {
+                let i8237 = machine.i8237.clone();
+                ref_mut.sample = i8237.read(machine, dmachan) as i16;
+                ref_mut.sample -= 128;
+                ref_mut.sample *= 256;
+            } else {
+                response.i8237_write_chan = Some(dmachan);
+                response.i8237_write_val = 128;
+            }
+        } else {
+            ref_mut.sample = 0;
+        }
+
+        ref_mut.dmacount += 1;
+        let dmacount = ref_mut.dmacount;
+        let dmalen = ref_mut.dmalen;
+        if dmacount == dmalen {
+            ref_mut.dmacount = 0;
+            let irq = ref_mut.irq;
+            response.i8259_irq = Some(irq);
+            let autoinit = ref_mut.autoinit;
+            if autoinit == 0 {
+                ref_mut.activedma = 0;
+                let timer_id = ref_mut.timer;
+                response.timer_request = Some(TimerRequest {
+                    enabled: false,
+                    id: timer_id,
+                });
+            }
+        }
+        let dspenable = ref_mut.dspenable;
+        if dspenable == 0 {
+            ref_mut.sample = 0;
+        }
+        response
     }
 
     fn put_readbuf(&mut self, value: u8) {
@@ -337,46 +394,4 @@ impl Blaster {
     // pub fn getSample(&self) -> i16 {
     //     self.0.borrow().sample
     // }
-}
-
-impl TimerCallee for Blaster {
-    fn tick(&mut self, machine: &mut MACHINE_t, _:TimerCalleeId) -> Option<TimerRequest> {
-        //for DMA mode
-        let mut ref_mut = self.0.borrow_mut();
-        let silencedsp = ref_mut.silencedsp;
-        let dorecord = ref_mut.dorecord;
-        let dmachan = ref_mut.dmachan;
-        if silencedsp == 0 {
-            let mut i8237 = machine.i8237.clone();
-            if dorecord == 0 {
-                ref_mut.sample = i8237.read(machine, dmachan) as i16;
-                ref_mut.sample -= 128;
-                ref_mut.sample *= 256;
-            } else {
-                i8237.write(machine, dmachan, 128); //silence
-            }
-        } else {
-            ref_mut.sample = 0;
-        }
-
-        ref_mut.dmacount += 1;
-        let dmacount = ref_mut.dmacount;
-        let dmalen = ref_mut.dmalen;
-        if dmacount == dmalen {
-            ref_mut.dmacount = 0;
-            let irq = ref_mut.irq;
-            machine.i8259.doirq(irq);
-            let autoinit = ref_mut.autoinit;
-            if autoinit == 0 {
-                ref_mut.activedma = 0;
-                let timer_id = ref_mut.timer;
-                machine.timing.timerDisable(timer_id);
-            }
-        }
-        let dspenable = ref_mut.dspenable;
-        if dspenable == 0 {
-            ref_mut.sample = 0;
-        }
-        None
-    }
 }
