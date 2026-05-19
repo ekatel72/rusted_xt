@@ -3,9 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::machine::MACHINE_t;
 use crate::timing::Timing;
-use crate::types::{SAMPLE_RATE, Timer, TimerCallee, TimerCalleeId, TimerRequest};
+use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId};
 
 pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
@@ -54,13 +53,7 @@ impl PCSPEAKER {
         self.0.borrow_mut().gateSelect = value;
     }
 
-    // pub fn getSample(&self) -> i16 {
-    //     self.0.borrow().amplitude
-    // }
-}
-
-impl TimerCallee for PCSPEAKER {
-    fn tick(&mut self, _: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
+    pub fn tick(&mut self) {
         let mut ref_mut = self.0.borrow_mut();
         if ref_mut.gateSelect == PC_SPEAKER_USE_TIMER2 {
             if ref_mut.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
@@ -87,6 +80,9 @@ impl TimerCallee for PCSPEAKER {
         if ref_mut.amplitude < 0 {
             ref_mut.amplitude = 0;
         }
-        None
     }
+
+    // pub fn getSample(&self) -> i16 {
+    //     self.0.borrow().amplitude
+    // }
 }

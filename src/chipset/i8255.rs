@@ -10,7 +10,7 @@ use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
 };
 use crate::timing::Timing;
-use crate::types::{ReadB, Timer, TimerCallee, TimerCalleeId, TimerRequest, WriteB};
+use crate::types::{ReadB, Timer, TimerCalleeId, WriteB};
 
 const NUM_PORTS: usize = 6;
 
@@ -62,6 +62,11 @@ impl I8255 {
         }
     }
 
+    pub fn tick(&mut self) {
+        //simulate DRAM refresh toggle, many BIOSes require this...
+        self.0.borrow_mut().portB ^= 0x10;
+    }
+
     fn readport(&mut self) -> ReadB {
         let cloned = self.0.clone();
         Rc::new(RefCell::new(move |machine: &mut MACHINE_t, portnum| {
@@ -107,13 +112,5 @@ impl I8255 {
                 }
             },
         ))
-    }
-}
-
-impl TimerCallee for I8255 {
-    fn tick(&mut self, _: &mut MACHINE_t, _: TimerCalleeId) -> Option<TimerRequest> {
-        //simulate DRAM refresh toggle, many BIOSes require this...
-        self.0.borrow_mut().portB ^= 0x10;
-        None
     }
 }

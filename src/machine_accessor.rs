@@ -84,12 +84,12 @@ impl MACHINE_t {
                     None
                 }
                 TimerCalleeId::I8255 => {
-                    let mut i8255 = self.i8255.clone();
-                    i8255.tick(self, callee)
+                    self.i8255.tick();
+                    None
                 }
                 TimerCalleeId::PCSpeaker => {
-                    let mut spk = self.pcspeaker.clone();
-                    spk.tick(self, callee)
+                    self.pcspeaker.tick();
+                    None
                 }
                 TimerCalleeId::Mouse => {
                     let mut mouse = self.mouse.clone();
