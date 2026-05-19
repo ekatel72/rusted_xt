@@ -99,13 +99,16 @@ impl MACHINE_t {
                     }
                     None
                 }
-                TimerCalleeId::VgaBlink
-                | TimerCalleeId::VgaDraw
-                | TimerCalleeId::VgaHBlink
-                | TimerCalleeId::VgaHBlinkEnd => {
-                    let mut vga = self.vga.clone();
-                    vga.tick(self, callee)
+                TimerCalleeId::VgaBlink => {
+                    self.vga.blinkCallback();
+                    None
                 }
+                TimerCalleeId::VgaDraw => {
+                    self.vga.drawCallback();
+                    None
+                }
+                TimerCalleeId::VgaHBlink => self.vga.hblankCallback(),
+                TimerCalleeId::VgaHBlinkEnd => self.vga.hblankEndCallback(),
                 TimerCalleeId::SpeedControlOpTimer | TimerCalleeId::SpeedControlCpuTimer => {
                     let mut ctrl = self.spd_ctrl.clone();
                     ctrl.tick(self, callee)
