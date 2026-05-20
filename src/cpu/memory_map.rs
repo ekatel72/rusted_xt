@@ -3,9 +3,8 @@
 #![allow(non_upper_case_globals)]
 
 use crate::machine::MACHINE_t;
-use crate::types::{ReadB, WriteB};
 use core::ptr::null_mut;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::cmp::min;
 use std::rc::Rc;
 
@@ -15,8 +14,6 @@ pub const MEMORY_MASK: u32 = 0x0FFFFF;
 struct _MemoryMap {
     read: &'static mut [*mut u8],
     write: &'static mut [*mut u8],
-    read_callback: OnceCell<ReadB>,
-    write_callback: OnceCell<WriteB>,
 }
 
 #[derive(Clone)]
@@ -28,8 +25,6 @@ impl MemoryMap {
         MemoryMap(Rc::new(RefCell::new(_MemoryMap {
             read: r_map,
             write: w_map,
-            read_callback: OnceCell::new(),
-            write_callback: OnceCell::new(),
         })))
     }
 
@@ -39,8 +34,9 @@ impl MemoryMap {
             let mut ref_mut = self.0.borrow_mut();
             if ref_mut.write[addr32] != null_mut() {
                 *(ref_mut.write[addr32]) = value;
-            } else if let Some(cb) = ref_mut.write_callback.get_mut() {
-                cb.borrow_mut()(machine, addr32 as u32, value);
+            } else {
+                // start:0xA0000, count:0x20000
+                machine.vga.writememory(addr32 as u32, value);
             }
         }
     }
@@ -48,15 +44,13 @@ impl MemoryMap {
     pub fn read(&self, machine: &mut MACHINE_t, addr32: u32) -> u8 {
         unsafe {
             let addr32 = addr32 & MEMORY_MASK;
-            let mut ref_mut = self.0.borrow_mut();
+            let ref_mut = self.0.borrow_mut();
             if ref_mut.read[addr32 as usize] != null_mut() {
                 let v = *ref_mut.read[addr32 as usize];
                 return v;
             }
-            if let Some(cb) = ref_mut.read_callback.get_mut() {
-                return cb.borrow_mut()(machine, addr32);
-            }
-            0xFF
+            // start:0xA0000, count:0x20000
+            machine.vga.readmemory(addr32)
         }
     }
 
@@ -78,12 +72,5 @@ impl MemoryMap {
                 };
             }
         }
-    }
-
-    pub fn register_callback(&mut self, readb: ReadB, writeb: WriteB) {
-        // start:0xA0000, count:0x20000
-        let ref_ = self.0.borrow_mut();
-        let _ = ref_.read_callback.set(readb);
-        let _ = ref_.write_callback.set(writeb);
     }
 }

@@ -6,7 +6,7 @@ use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
 use crate::machine::{MACHINE_t, Machine};
 use crate::modules::video::sdlconsole::{SdlConsole, WIN_HEIGHT, WIN_WIDTH};
-use crate::types::{ReadB, Timer, TimerCalleeId, TimerRequest, WriteB};
+use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::cmp::{max, min};
 use core::mem::size_of;
@@ -237,10 +237,6 @@ impl Vga {
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::VgaReadPort);
             let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
             (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-
-            let rdmem_fn = self.readmemory();
-            let wtmem_fn = self.writememory();
-            (*cpu).memmap.register_callback(rdmem_fn, wtmem_fn);
 
             if let Ok(buf) = fs::read("roms/video/et4000.bin") {
                 if buf.len() == 32768 {
@@ -586,6 +582,194 @@ impl Vga {
         ret
     }
 
+    pub fn writememory(&mut self, addr: u32, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        if (ref_mut.misc & 0x02) == 0 {
+            return; //RAM writes are disabled
+        }
+
+        let mut addr = addr as usize - 0xA0000;
+        let membase = ref_mut.membase as usize;
+        let memmask = ref_mut.memmask as usize;
+        addr = (addr - membase) & memmask;
+        let gfxd05 = ref_mut.gfxd[0x05];
+        if (gfxd05 & 0x10) != 0 {
+            //host odd/even mode (text)
+            ref_mut.RAM[addr & 1][addr >> 1] = value;
+            return;
+        }
+        let seqd04 = ref_mut.seqd[0x04];
+        if (seqd04 & 0x08) != 0 {
+            //chain-4
+            ref_mut.RAM[addr & 3][addr >> 2] = value;
+            return;
+        }
+
+        let wmode = ref_mut.wmode;
+        let enableplane = ref_mut.enableplane;
+        match wmode {
+            0 => {
+                for plane in 0..4 {
+                    if (enableplane & (1 << plane)) != 0 {
+                        //are we allowed to write to this plane?
+                        let gfxd00 = ref_mut.gfxd[0x00];
+                        let gfxd01 = ref_mut.gfxd[0x01];
+                        let gfxd08 = ref_mut.gfxd[0x08];
+                        let temp = if (gfxd01 & (1 << plane)) != 0 {
+                            //test enable set/reset bit for plane
+                            if (gfxd00 & (1 << plane)) != 0 {
+                                0xFF
+                            } else {
+                                0x00
+                            } //set/reset expansion as source data
+                        } else {
+                            //host data as source
+                            ref_mut.dorotate(value)
+                        };
+
+                        let latch = ref_mut.latch[plane as usize];
+                        let temp = ref_mut.dologic(temp, latch);
+                        let temp = (temp & gfxd08) | (latch & (!gfxd08));
+                        ref_mut.RAM[plane as usize][addr] = temp;
+                    }
+                }
+            }
+            1 => {
+                for plane in 0..4 {
+                    if (enableplane & (1 << plane)) != 0 {
+                        let latch = ref_mut.latch[plane as usize];
+                        ref_mut.RAM[plane as usize][addr as usize] = latch;
+                    }
+                }
+            }
+            2 => {
+                for plane in 0..4 {
+                    if (enableplane & (1 << plane)) != 0 {
+                        let temp = if (value & (1 << plane)) != 0 {
+                            0xFF
+                        } else {
+                            0x00
+                        };
+                        let latch = ref_mut.latch[plane as usize];
+                        let gfxd08 = ref_mut.gfxd[0x08];
+                        let temp = ref_mut.dologic(temp, latch);
+                        let temp = (temp & gfxd08) | (latch & (!gfxd08));
+                        ref_mut.RAM[plane as usize][addr as usize] = temp;
+                    }
+                }
+            }
+            3 => {
+                for plane in 0..4 {
+                    if (enableplane & (1 << plane)) != 0 {
+                        let gfxd00 = ref_mut.gfxd[0x00];
+                        let gfxd08 = ref_mut.gfxd[0x08];
+                        let temp = if (gfxd00 & (1 << plane)) != 0 {
+                            0xFF
+                        } else {
+                            0x00
+                        };
+                        let temp = (ref_mut.dorotate(value) & gfxd08) | (temp & (!gfxd08)); //bit mask logic
+                        ref_mut.RAM[plane as usize][addr as usize] = temp;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn readmemory(&mut self, addr: u32) -> u8 {
+        let mut addr = addr as usize - 0xA0000;
+        let mut ref_mut = self.0.borrow_mut();
+        let membase = ref_mut.membase as usize;
+        let memmask = ref_mut.memmask as usize;
+        addr = (addr - membase) & memmask;
+
+        let gfxd05 = ref_mut.gfxd[0x05];
+        if (gfxd05 & 0x10) != 0 {
+            //host odd/even mode (text)
+            return ref_mut.RAM[addr & 1][addr >> 1];
+        }
+
+        let seqd04 = ref_mut.seqd[0x04];
+        if (seqd04 & 0x08) != 0 {
+            //chain-4
+            return ref_mut.RAM[addr & 3][addr >> 2];
+        }
+
+        let r0 = ref_mut.RAM[0][addr];
+        let r1 = ref_mut.RAM[1][addr];
+        let r2 = ref_mut.RAM[2][addr];
+        let r3 = ref_mut.RAM[3][addr];
+        ref_mut.latch[0] = r0;
+        ref_mut.latch[1] = r1;
+        ref_mut.latch[2] = r2;
+        ref_mut.latch[3] = r3;
+
+        let rmode = ref_mut.rmode;
+        if rmode == 0 {
+            let readmap = ref_mut.readmap as usize;
+            let rlen = ref_mut.RAM.len();
+            if readmap < rlen {
+                return ref_mut.RAM[readmap][addr];
+            }
+        }
+
+        let gfxd02 = ref_mut.gfxd[0x02];
+        let gfxd07 = ref_mut.gfxd[0x07];
+        let mut ret: u8 = 0;
+        for plane in 0..4 {
+            if (gfxd07 & (1 << plane)) != 0 {
+                //color don't care bit check
+                if (ref_mut.RAM[plane as usize][addr] & 0x0F) == (gfxd02 & 0x0F) {
+                    //compare RAM value with color compare register
+                    ret |= 1 << plane; //set bit if true
+                }
+            }
+        }
+        ret
+    }
+
+    pub fn blinkCallback(&mut self) {
+        self.0.borrow_mut().cursor_blink_state ^= 1;
+    }
+
+    pub fn hblankCallback(&mut self) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.status1 |= 0x01;
+        let curScanline1 = ref_mut.curScanline.wrapping_add(1);
+        ref_mut.curScanline = curScanline1;
+        let curScanline = ref_mut.curScanline as u64;
+        let vblankstart = ref_mut.vblankstart;
+        let vblankend = ref_mut.vblankend;
+        if curScanline == vblankstart {
+            ref_mut.status1 |= 0x08;
+        } else if curScanline == vblankend {
+            ref_mut.curScanline = 0;
+            ref_mut.status1 &= 0xF7;
+        }
+        let hblankEndTimer = ref_mut.hblankEndTimer;
+        Some(TimerRequest {
+            enabled: true,
+            id: hblankEndTimer,
+        })
+    }
+
+    pub fn hblankEndCallback(&mut self) -> Option<TimerRequest> {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.status1 &= 0xFE;
+        let hblankEndTimer = ref_mut.hblankEndTimer;
+        Some(TimerRequest {
+            enabled: false,
+            id: hblankEndTimer,
+        })
+    }
+
+    pub fn drawCallback(&mut self) {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.doRender = true;
+        ref_mut.doBlit = true;
+    }
+
     fn writecrtcd(&mut self, machine: &mut MACHINE_t, value: u8) {
         let crtci = self.0.borrow().crtci as usize;
         if crtci > 0x18 {
@@ -633,200 +817,6 @@ impl Vga {
             self.0.borrow_mut().w <<= 1;
         }
         self.updateScanlineTiming(machine);
-    }
-
-    fn writememory(&mut self) -> WriteB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr, value| {
-            let mut ref_mut = cloned.0.borrow_mut();
-            if (ref_mut.misc & 0x02) == 0 {
-                return; //RAM writes are disabled
-            }
-
-            let mut addr = addr as usize - 0xA0000;
-            let membase = ref_mut.membase as usize;
-            let memmask = ref_mut.memmask as usize;
-            addr = (addr - membase) & memmask;
-            let gfxd05 = ref_mut.gfxd[0x05];
-            if (gfxd05 & 0x10) != 0 {
-                //host odd/even mode (text)
-                ref_mut.RAM[addr & 1][addr >> 1] = value;
-                return;
-            }
-            let seqd04 = ref_mut.seqd[0x04];
-            if (seqd04 & 0x08) != 0 {
-                //chain-4
-                ref_mut.RAM[addr & 3][addr >> 2] = value;
-                return;
-            }
-
-            let wmode = ref_mut.wmode;
-            let enableplane = ref_mut.enableplane;
-            match wmode {
-                0 => {
-                    for plane in 0..4 {
-                        if (enableplane & (1 << plane)) != 0 {
-                            //are we allowed to write to this plane?
-                            let gfxd00 = ref_mut.gfxd[0x00];
-                            let gfxd01 = ref_mut.gfxd[0x01];
-                            let gfxd08 = ref_mut.gfxd[0x08];
-                            let temp = if (gfxd01 & (1 << plane)) != 0 {
-                                //test enable set/reset bit for plane
-                                if (gfxd00 & (1 << plane)) != 0 {
-                                    0xFF
-                                } else {
-                                    0x00
-                                } //set/reset expansion as source data
-                            } else {
-                                //host data as source
-                                ref_mut.dorotate(value)
-                            };
-
-                            let latch = ref_mut.latch[plane as usize];
-                            let temp = ref_mut.dologic(temp, latch);
-                            let temp = (temp & gfxd08) | (latch & (!gfxd08));
-                            ref_mut.RAM[plane as usize][addr] = temp;
-                        }
-                    }
-                }
-                1 => {
-                    for plane in 0..4 {
-                        if (enableplane & (1 << plane)) != 0 {
-                            let latch = ref_mut.latch[plane as usize];
-                            ref_mut.RAM[plane as usize][addr as usize] = latch;
-                        }
-                    }
-                }
-                2 => {
-                    for plane in 0..4 {
-                        if (enableplane & (1 << plane)) != 0 {
-                            let temp = if (value & (1 << plane)) != 0 {
-                                0xFF
-                            } else {
-                                0x00
-                            };
-                            let latch = ref_mut.latch[plane as usize];
-                            let gfxd08 = ref_mut.gfxd[0x08];
-                            let temp = ref_mut.dologic(temp, latch);
-                            let temp = (temp & gfxd08) | (latch & (!gfxd08));
-                            ref_mut.RAM[plane as usize][addr as usize] = temp;
-                        }
-                    }
-                }
-                3 => {
-                    for plane in 0..4 {
-                        if (enableplane & (1 << plane)) != 0 {
-                            let gfxd00 = ref_mut.gfxd[0x00];
-                            let gfxd08 = ref_mut.gfxd[0x08];
-                            let temp = if (gfxd00 & (1 << plane)) != 0 {
-                                0xFF
-                            } else {
-                                0x00
-                            };
-                            let temp = (ref_mut.dorotate(value) & gfxd08) | (temp & (!gfxd08)); //bit mask logic
-                            ref_mut.RAM[plane as usize][addr as usize] = temp;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }))
-    }
-
-    pub fn readmemory(&mut self) -> ReadB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr| {
-            let mut addr = addr as usize - 0xA0000;
-            let mut ref_mut = cloned.0.borrow_mut();
-            let membase = ref_mut.membase as usize;
-            let memmask = ref_mut.memmask as usize;
-            addr = (addr - membase) & memmask;
-
-            let gfxd05 = ref_mut.gfxd[0x05];
-            if (gfxd05 & 0x10) != 0 {
-                //host odd/even mode (text)
-                return ref_mut.RAM[addr & 1][addr >> 1];
-            }
-
-            let seqd04 = ref_mut.seqd[0x04];
-            if (seqd04 & 0x08) != 0 {
-                //chain-4
-                return ref_mut.RAM[addr & 3][addr >> 2];
-            }
-
-            let r0 = ref_mut.RAM[0][addr];
-            let r1 = ref_mut.RAM[1][addr];
-            let r2 = ref_mut.RAM[2][addr];
-            let r3 = ref_mut.RAM[3][addr];
-            ref_mut.latch[0] = r0;
-            ref_mut.latch[1] = r1;
-            ref_mut.latch[2] = r2;
-            ref_mut.latch[3] = r3;
-
-            let rmode = ref_mut.rmode;
-            if rmode == 0 {
-                let readmap = ref_mut.readmap as usize;
-                let rlen = ref_mut.RAM.len();
-                if readmap < rlen {
-                    return ref_mut.RAM[readmap][addr];
-                }
-            }
-
-            let gfxd02 = ref_mut.gfxd[0x02];
-            let gfxd07 = ref_mut.gfxd[0x07];
-            let mut ret: u8 = 0;
-            for plane in 0..4 {
-                if (gfxd07 & (1 << plane)) != 0 {
-                    //color don't care bit check
-                    if (ref_mut.RAM[plane as usize][addr] & 0x0F) == (gfxd02 & 0x0F) {
-                        //compare RAM value with color compare register
-                        ret |= 1 << plane; //set bit if true
-                    }
-                }
-            }
-            ret
-        }))
-    }
-
-    pub fn blinkCallback(&mut self) {
-        self.0.borrow_mut().cursor_blink_state ^= 1;
-    }
-
-    pub fn hblankCallback(&mut self) -> Option<TimerRequest> {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.status1 |= 0x01;
-        let curScanline1 = ref_mut.curScanline.wrapping_add(1);
-        ref_mut.curScanline = curScanline1;
-        let curScanline = ref_mut.curScanline as u64;
-        let vblankstart = ref_mut.vblankstart;
-        let vblankend = ref_mut.vblankend;
-        if curScanline == vblankstart {
-            ref_mut.status1 |= 0x08;
-        } else if curScanline == vblankend {
-            ref_mut.curScanline = 0;
-            ref_mut.status1 &= 0xF7;
-        }
-        let hblankEndTimer = ref_mut.hblankEndTimer;
-        Some(TimerRequest {
-            enabled: true,
-            id: hblankEndTimer,
-        })
-    }
-
-    pub fn hblankEndCallback(&mut self) -> Option<TimerRequest> {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.status1 &= 0xFE;
-        let hblankEndTimer = ref_mut.hblankEndTimer;
-        Some(TimerRequest {
-            enabled: false,
-            id: hblankEndTimer,
-        })
-    }
-
-    pub fn drawCallback(&mut self) {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.doRender = true;
-        ref_mut.doBlit = true;
     }
 }
 

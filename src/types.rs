@@ -3,12 +3,8 @@
 #![allow(non_upper_case_globals)]
 
 use std::{
-    cell::RefCell,
-    rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
-
-use crate::machine::MACHINE_t;
 
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
@@ -24,11 +20,6 @@ impl KEYSTATE_t {
         KEYSTATE_t { scancode: 0 }
     }
 }
-
-pub type ReadB = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32) -> u8>>;
-pub type ReadW = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32) -> u16>>;
-pub type WriteB = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32, u8)>>;
-pub type WriteW = Rc<RefCell<dyn FnMut(&mut MACHINE_t, u32, u16)>>;
 
 #[derive(Clone)]
 pub enum TimerCalleeId {
