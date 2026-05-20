@@ -63,13 +63,13 @@ impl I8237 {
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPort);
             let write8_pair: PortsPair = (range, PortsCalleeId::I8237WritePort);
-            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
 
             let start: u16 = 0x80;
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPage);
             let write8_pair: PortsPair = (range, PortsCalleeId::I8237WritePage);
-            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
         }
     }
 

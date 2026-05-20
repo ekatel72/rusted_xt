@@ -61,7 +61,7 @@ impl I8253 {
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8253Read);
             let write8_pair: PortsPair = (range, PortsCalleeId::I8253Write);
-            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
         }
     }
 

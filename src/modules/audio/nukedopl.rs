@@ -4,14 +4,13 @@ use core::cmp::{max, min};
 use core::ptr::write_bytes;
 use core::slice::from_raw_parts_mut;
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::ops::DerefMut;
 use std::rc::Rc;
 
+use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
-use crate::machine::MACHINE_t;
 use crate::modules::audio::envelope::Envelope;
-use crate::types::{ReadB, SAMPLE_RATE, WriteB};
+use crate::types::{SAMPLE_RATE};
 
 const NUM_SLOTS: usize = 36;
 pub(crate) const NUM_CHANNELS: usize = 18;
@@ -218,17 +217,55 @@ impl Opl3 {
         unsafe {
             self.reset(SAMPLE_RATE as u32);
 
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(self.read()));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(self.write()));
-                write_ws.push_back(None);
+            let start: u16 = 0x388;
+            let range = start..(start + NUM_PORTS as u16);
+            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Opl3Read);
+            let write8_pair: PortsPair = (range, PortsCalleeId::Opl3Write);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
+        }
+    }
+
+    pub fn write(&mut self, portnum: u16, value: u8) {
+        match portnum {
+            0x388 => self.0.borrow_mut().port = value as u16,
+            0x389 => {
+                if self.0.borrow().port == 0x04 {
+                    self.0.borrow_mut().data4 = value;
+                }
+                self.write_reg_buffered(value);
             }
-            (*cpu).register_ports_cbs(0x388, read_bs, read_ws, write_bs, write_ws);
+            _ => {}
+        }
+    }
+
+    pub fn read(&mut self, portnum: u16) -> u8 {
+        unsafe {
+            let chip = self.chip();
+            if (portnum & 1) != 0 {
+                return 0xFF;
+            }
+            //status port
+            let mut ret;
+            ret = if ((*chip).data4 & 0x01) != 0 {
+                0x40
+            } else {
+                0x00
+            };
+            ret |= if ((*chip).data4 & 0x02) != 0 {
+                0x20
+            } else {
+                0x00
+            };
+            ret | if ret != 0 { 0x80 } else { 0x00 }
+        }
+    }
+
+    pub fn generate_stream(&mut self, sndptr: *mut i16, len: u32, numsamples: u32) {
+        unsafe {
+            for _ in 0..numsamples {
+                self.generate_resampled(sndptr, len);
+                let _ = sndptr.add(2);
+            }
         }
     }
 
@@ -295,15 +332,6 @@ impl Opl3 {
                     }
                 }
                 _ => {}
-            }
-        }
-    }
-
-    pub fn generate_stream(&mut self, sndptr: *mut i16, len: u32, numsamples: u32) {
-        unsafe {
-            for _ in 0..numsamples {
-                self.generate_resampled(sndptr, len);
-                let _ = sndptr.add(2);
             }
         }
     }
@@ -860,28 +888,6 @@ impl Opl3 {
         }
     }
 
-    fn read(&mut self) -> ReadB {
-        let chip = self.chip();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum| unsafe {
-            if (portnum & 1) != 0 {
-                return 0xFF;
-            }
-            //status port
-            let mut ret;
-            ret = if ((*chip).data4 & 0x01) != 0 {
-                0x40
-            } else {
-                0x00
-            };
-            ret |= if ((*chip).data4 & 0x02) != 0 {
-                0x20
-            } else {
-                0x00
-            };
-            ret | if ret != 0 { 0x80 } else { 0x00 }
-        }))
-    }
-
     fn generate_phase(&mut self, slot_idx: usize) {
         unsafe {
             let chip = self.chip();
@@ -1199,21 +1205,5 @@ impl Opl3 {
             (*chip).writebuf_lasttime = time1;
             (*chip).writebuf_last = ((*chip).writebuf_last + 1) % OPL_WRITEBUF_SIZE;
         }
-    }
-
-    fn write(&mut self) -> WriteB {
-        let mut cloned = self.clone();
-        Rc::new(RefCell::new(
-            move |_: &mut MACHINE_t, portnum, value| match portnum {
-                0x388 => cloned.0.borrow_mut().port = value as u16,
-                0x389 => {
-                    if cloned.0.borrow().port == 0x04 {
-                        cloned.0.borrow_mut().data4 = value;
-                    }
-                    cloned.write_reg_buffered(value);
-                }
-                _ => {}
-            },
-        ))
     }
 }

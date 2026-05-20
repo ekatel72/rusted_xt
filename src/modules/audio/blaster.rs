@@ -2,12 +2,12 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::machine::{MACHINE_t, Machine};
-use crate::types::{ReadB, Timer, TimerCalleeId, TimerRequest, WriteB};
+use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::ffi::c_void;
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::ptr;
 use std::rc::Rc;
 
@@ -73,18 +73,13 @@ impl Blaster {
             self.0.borrow_mut().dmachan = dma;
             self.0.borrow_mut().irq = irq;
 
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(self.read()));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(self.write()));
-                write_ws.push_back(None);
-            }
+            let start: u16 = base;
+            let range = start..(start + NUM_PORTS as u16);
+            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::BlasterRead);
+            let write8_pair: PortsPair = (range, PortsCalleeId::BlasterWrite);
             let cpu = machine.0.lock().unwrap().cpu_ptr();
-            (*cpu).register_ports_cbs(base as u32, read_bs, read_ws, write_bs, write_ws);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
+
             let mut timing = machine.timing_clone();
             let timer = Timer {
                 interval: 22050,
@@ -145,6 +140,33 @@ impl Blaster {
             ref_mut.sample = 0;
         }
         response
+    }
+
+    pub fn write(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
+        match portnum & 0x0F {
+            0x06 => {
+                if value == 0 {
+                    self.reset();
+                }
+            }
+            0x0C => self.write_cmd(machine, value), //DSP write (command/data)
+            _ => {}
+        }
+    }
+
+    pub fn read(&mut self, portnum: u16) -> u8 {
+        match portnum & 0x0F {
+            0x0A => self.get_readbuf(),
+            0x0C => 0x00,
+            0x0E => {
+                if self.0.borrow().readlen > 0 {
+                    0x80
+                } else {
+                    0x00
+                }
+            }
+            _ => 0xFF,
+        }
     }
 
     fn put_readbuf(&mut self, value: u8) {
@@ -356,39 +378,6 @@ impl Blaster {
 
             return ret;
         }
-    }
-
-    fn write(&mut self) -> WriteB {
-        let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, addr, value| {
-            match addr & 0x0F {
-                0x06 => {
-                    if value == 0 {
-                        cloned.reset();
-                    }
-                }
-                0x0C => cloned.write_cmd(machine, value), //DSP write (command/data)
-                _ => {}
-            }
-        }))
-    }
-
-    fn read(&mut self) -> ReadB {
-        let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, addr| {
-            match addr & 0x0F {
-                0x0A => cloned.get_readbuf(),
-                0x0C => 0x00,
-                0x0E => {
-                    if cloned.0.borrow().readlen > 0 {
-                        0x80
-                    } else {
-                        0x00
-                    }
-                }
-                _ => 0xFF,
-            }
-        }))
     }
 
     // pub fn getSample(&self) -> i16 {

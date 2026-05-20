@@ -39,7 +39,7 @@ impl I8259 {
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8259Read);
             let write8_pair: PortsPair = (range, PortsCalleeId::I8259Write);
-            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
         }
     }
 

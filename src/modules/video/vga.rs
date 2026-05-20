@@ -2,6 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
+use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
 use crate::machine::{MACHINE_t, Machine};
 use crate::modules::video::sdlconsole::{SdlConsole, WIN_HEIGHT, WIN_WIDTH};
@@ -11,7 +12,6 @@ use core::cmp::{max, min};
 use core::mem::size_of;
 use core::ptr::null_mut;
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::fs;
 use std::rc::Rc;
 
@@ -232,17 +232,11 @@ impl Vga {
                 ref_mut.curScanline = 0;
             }
 
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(self.readport()));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(self.writeport()));
-                write_ws.push_back(None);
-            }
-            (*cpu).register_ports_cbs(0x3B4, read_bs, read_ws, write_bs, write_ws);
+            let start: u16 = 0x3B4;
+            let range = start..(start + NUM_PORTS as u16);
+            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::VgaReadPort);
+            let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
 
             let rdmem_fn = self.readmemory();
             let wtmem_fn = self.writememory();
@@ -373,6 +367,225 @@ impl Vga {
         None
     }
 
+    pub fn writeport(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
+        let misc = self.0.borrow_mut().misc;
+        match portnum {
+            0x3B4 => {
+                if (misc & 1) == 0 {
+                    self.0.borrow_mut().writecrtci(value);
+                }
+            }
+            0x3B5 => {
+                if (misc & 1) == 0 {
+                    self.writecrtcd(machine, value);
+                }
+            }
+            0x3C0 | 0x3C1 => {
+                let mut ref_mut = self.0.borrow_mut();
+                if ref_mut.attrflipflop == 0 {
+                    ref_mut.attri = value & 0x1F;
+                    ref_mut.attrpal = value & 0x20;
+                } else if ref_mut.attri < 0x15 {
+                    let attri = ref_mut.attri as usize;
+                    ref_mut.attrd[attri] = value;
+                }
+                ref_mut.attrflipflop ^= 1;
+            }
+            0x3C7 => {
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.DAC.state = VGA_DAC_MODE_READ as u8;
+                ref_mut.DAC.index = value;
+                ref_mut.DAC.step = 0;
+            }
+            0x3C8 => {
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.DAC.state = VGA_DAC_MODE_WRITE as u8;
+                ref_mut.DAC.index = value;
+                ref_mut.DAC.step = 0;
+            }
+            0x3C9 => {
+                let mut ref_mut = self.0.borrow_mut();
+                let a = ref_mut.DAC.index as usize;
+                let b = ref_mut.DAC.step as usize;
+                let p_len = ref_mut.DAC.pal.len();
+                let p0_len = ref_mut.DAC.pal[0].len();
+                if a < p_len && b < p0_len {
+                    ref_mut.DAC.pal[a][b] = value & 0x3F;
+                }
+                ref_mut.DAC.step += 1;
+                let step = ref_mut.DAC.step;
+                if step == 3 {
+                    let idx = ref_mut.DAC.index as usize;
+                    let p0 = ref_mut.DAC.pal[idx][0] << 2;
+                    let p1 = ref_mut.DAC.pal[idx][1] << 2;
+                    let p2 = ref_mut.DAC.pal[idx][2] << 2;
+                    ref_mut.palette[idx][0] = p0;
+                    ref_mut.palette[idx][1] = p1;
+                    ref_mut.palette[idx][2] = p2;
+                    ref_mut.DAC.step = 0;
+                    let idx1 = ref_mut.DAC.index.wrapping_add(1);
+                    ref_mut.DAC.index = idx1;
+                }
+            }
+            0x3C2 => {
+                self.0.borrow_mut().misc = value;
+            }
+            0x3C4 => {
+                self.0.borrow_mut().seqi = value & 0x1F;
+            }
+            0x3C5 => {
+                let seqi = self.0.borrow().seqi as usize;
+                if seqi < 0x05 {
+                    self.0.borrow_mut().seqd[seqi] = value;
+                    match seqi {
+                        0x01 => {
+                            self.0.borrow_mut().dots = if (value & 0x01) != 0 { 8 } else { 9 };
+                            self.0.borrow_mut().dbl = if (value & 0x08) != 0 { 1 } else { 0 };
+                            self.calcscreensize(machine);
+                        }
+                        0x02 => {
+                            self.0.borrow_mut().enableplane = value & 0x0F;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            0x3CE => {
+                self.0.borrow_mut().gfxi = value & 0x1F;
+            }
+            0x3CF => {
+                let mut ref_mut = self.0.borrow_mut();
+                let gfxi = ref_mut.gfxi as usize;
+                if gfxi < 0x09 {
+                    ref_mut.gfxd[gfxi] = value;
+                    match gfxi {
+                        0x03 => {
+                            ref_mut.rotate = value & 7;
+                            ref_mut.logicop = (value >> 3) & 3;
+                        }
+                        0x04 => {
+                            ref_mut.readmap = value & 3;
+                        }
+                        0x05 => {
+                            ref_mut.wmode = value & 3;
+                            ref_mut.rmode = (value >> 3) & 1;
+                            ref_mut.shiftmode = (value >> 5) & 3;
+                        }
+                        0x06 => {
+                            ref_mut.calcmemorymap();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            0x3D4 => {
+                if (misc & 1) == 1 {
+                    self.0.borrow_mut().writecrtci(value);
+                }
+            }
+            0x3D5 => {
+                if (misc & 1) == 1 {
+                    self.writecrtcd(machine, value);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn readport(&self, portnum: u16) -> u8 {
+        let misc = self.0.borrow().misc;
+        let ret = match portnum {
+            0x3B4 => {
+                if (misc & 1) == 0 {
+                    return self.0.borrow().readcrtci();
+                }
+                0xFF
+            }
+            0x3B5 => {
+                if (misc & 1) == 0 {
+                    return self.0.borrow().readcrtcd();
+                }
+                0xFF
+            }
+            0x3C0 => {
+                let ref_ = self.0.borrow();
+                let attrflipflop = ref_.attrflipflop;
+                let attri = ref_.attri;
+                let attrpal = ref_.attrpal;
+                if attrflipflop == 0 {
+                    attri | attrpal
+                } else if attri < 0x15 {
+                    ref_.attrd[attri as usize]
+                } else {
+                    0xFF
+                }
+            }
+            0x3C1 => {
+                let ref_ = self.0.borrow();
+                let attri = ref_.attri;
+                if attri < 0x15 {
+                    return ref_.attrd[attri as usize];
+                }
+                0xFF
+            }
+            0x3C4 => return self.0.borrow().seqi,
+            0x3C5 => {
+                let ref_ = self.0.borrow();
+                let seqi = ref_.seqi as usize;
+                if seqi < 0x05 {
+                    return ref_.seqd[seqi];
+                }
+                0xFF
+            }
+            0x3C7 => return self.0.borrow().DAC.state,
+            0x3C8 => return self.0.borrow().DAC.index,
+            0x3C9 => {
+                let mut ref_mut = self.0.borrow_mut();
+                let idx = min(255, ref_mut.DAC.index as usize);
+                let stp = min(2, ref_mut.DAC.step as usize);
+
+                let value = ref_mut.DAC.pal[idx][stp];
+                ref_mut.DAC.step += 1;
+                let step = ref_mut.DAC.step;
+                if step >= 3 {
+                    ref_mut.DAC.step = 0;
+                    let index1 = ref_mut.DAC.index.wrapping_add(1);
+                    ref_mut.DAC.index = index1;
+                }
+                value
+            }
+            0x3CC => return misc,
+            0x3CE => return self.0.borrow().gfxi,
+            0x3CF => {
+                let ref_ = self.0.borrow();
+                let gfxi = ref_.gfxi as usize;
+                if gfxi < 0x09 {
+                    return ref_.gfxd[gfxi];
+                }
+                0xFF
+            }
+            0x3D4 => {
+                if (misc & 1) == 1 {
+                    return self.0.borrow().readcrtci();
+                }
+                0xFF
+            }
+            0x3D5 => {
+                if (misc & 1) == 1 {
+                    return self.0.borrow().readcrtcd();
+                }
+                0xFF
+            }
+            0x3DA => {
+                let mut ref_mut = self.0.borrow_mut();
+                ref_mut.attrflipflop = 0; //because VGA is weird
+                ref_mut.status1
+            }
+            _ => 0xFF,
+        };
+        ret
+    }
+
     fn writecrtcd(&mut self, machine: &mut MACHINE_t, value: u8) {
         let crtci = self.0.borrow().crtci as usize;
         if crtci > 0x18 {
@@ -420,232 +633,6 @@ impl Vga {
             self.0.borrow_mut().w <<= 1;
         }
         self.updateScanlineTiming(machine);
-    }
-
-    fn writeport(&mut self) -> WriteB {
-        let mut cloned = self.clone();
-        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, port, value| {
-            let misc = cloned.0.borrow_mut().misc;
-            match port {
-                0x3B4 => {
-                    if (misc & 1) == 0 {
-                        cloned.0.borrow_mut().writecrtci(value);
-                    }
-                }
-                0x3B5 => {
-                    if (misc & 1) == 0 {
-                        cloned.writecrtcd(machine, value);
-                    }
-                }
-                0x3C0 | 0x3C1 => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    if ref_mut.attrflipflop == 0 {
-                        ref_mut.attri = value & 0x1F;
-                        ref_mut.attrpal = value & 0x20;
-                    } else if ref_mut.attri < 0x15 {
-                        let attri = ref_mut.attri as usize;
-                        ref_mut.attrd[attri] = value;
-                    }
-                    ref_mut.attrflipflop ^= 1;
-                }
-                0x3C7 => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    ref_mut.DAC.state = VGA_DAC_MODE_READ as u8;
-                    ref_mut.DAC.index = value;
-                    ref_mut.DAC.step = 0;
-                }
-                0x3C8 => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    ref_mut.DAC.state = VGA_DAC_MODE_WRITE as u8;
-                    ref_mut.DAC.index = value;
-                    ref_mut.DAC.step = 0;
-                }
-                0x3C9 => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    let a = ref_mut.DAC.index as usize;
-                    let b = ref_mut.DAC.step as usize;
-                    let p_len = ref_mut.DAC.pal.len();
-                    let p0_len = ref_mut.DAC.pal[0].len();
-                    if a < p_len && b < p0_len {
-                        ref_mut.DAC.pal[a][b] = value & 0x3F;
-                    }
-                    ref_mut.DAC.step += 1;
-                    let step = ref_mut.DAC.step;
-                    if step == 3 {
-                        let idx = ref_mut.DAC.index as usize;
-                        let p0 = ref_mut.DAC.pal[idx][0] << 2;
-                        let p1 = ref_mut.DAC.pal[idx][1] << 2;
-                        let p2 = ref_mut.DAC.pal[idx][2] << 2;
-                        ref_mut.palette[idx][0] = p0;
-                        ref_mut.palette[idx][1] = p1;
-                        ref_mut.palette[idx][2] = p2;
-                        ref_mut.DAC.step = 0;
-                        let idx1 = ref_mut.DAC.index.wrapping_add(1);
-                        ref_mut.DAC.index = idx1;
-                    }
-                }
-                0x3C2 => {
-                    cloned.0.borrow_mut().misc = value;
-                }
-                0x3C4 => {
-                    cloned.0.borrow_mut().seqi = value & 0x1F;
-                }
-                0x3C5 => {
-                    let seqi = cloned.0.borrow().seqi as usize;
-                    if seqi < 0x05 {
-                        cloned.0.borrow_mut().seqd[seqi] = value;
-                        match seqi {
-                            0x01 => {
-                                cloned.0.borrow_mut().dots =
-                                    if (value & 0x01) != 0 { 8 } else { 9 };
-                                cloned.0.borrow_mut().dbl = if (value & 0x08) != 0 { 1 } else { 0 };
-                                cloned.calcscreensize(machine);
-                            }
-                            0x02 => {
-                                cloned.0.borrow_mut().enableplane = value & 0x0F;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                0x3CE => {
-                    cloned.0.borrow_mut().gfxi = value & 0x1F;
-                }
-                0x3CF => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    let gfxi = ref_mut.gfxi as usize;
-                    if gfxi < 0x09 {
-                        ref_mut.gfxd[gfxi] = value;
-                        match gfxi {
-                            0x03 => {
-                                ref_mut.rotate = value & 7;
-                                ref_mut.logicop = (value >> 3) & 3;
-                            }
-                            0x04 => {
-                                ref_mut.readmap = value & 3;
-                            }
-                            0x05 => {
-                                ref_mut.wmode = value & 3;
-                                ref_mut.rmode = (value >> 3) & 1;
-                                ref_mut.shiftmode = (value >> 5) & 3;
-                            }
-                            0x06 => {
-                                ref_mut.calcmemorymap();
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                0x3D4 => {
-                    if (misc & 1) == 1 {
-                        cloned.0.borrow_mut().writecrtci(value);
-                    }
-                }
-                0x3D5 => {
-                    if (misc & 1) == 1 {
-                        cloned.writecrtcd(machine, value);
-                    }
-                }
-                _ => {}
-            }
-        }))
-    }
-
-    fn readport(&self) -> ReadB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, port| {
-            let misc = cloned.0.borrow().misc;
-            let ret = match port {
-                0x3B4 => {
-                    if (misc & 1) == 0 {
-                        return cloned.0.borrow().readcrtci();
-                    }
-                    0xFF
-                }
-                0x3B5 => {
-                    if (misc & 1) == 0 {
-                        return cloned.0.borrow().readcrtcd();
-                    }
-                    0xFF
-                }
-                0x3C0 => {
-                    let ref_ = cloned.0.borrow();
-                    let attrflipflop = ref_.attrflipflop;
-                    let attri = ref_.attri;
-                    let attrpal = ref_.attrpal;
-                    if attrflipflop == 0 {
-                        attri | attrpal
-                    } else if attri < 0x15 {
-                        ref_.attrd[attri as usize]
-                    } else {
-                        0xFF
-                    }
-                }
-                0x3C1 => {
-                    let ref_ = cloned.0.borrow();
-                    let attri = ref_.attri;
-                    if attri < 0x15 {
-                        return ref_.attrd[attri as usize];
-                    }
-                    0xFF
-                }
-                0x3C4 => return cloned.0.borrow().seqi,
-                0x3C5 => {
-                    let ref_ = cloned.0.borrow();
-                    let seqi = ref_.seqi as usize;
-                    if seqi < 0x05 {
-                        return ref_.seqd[seqi];
-                    }
-                    0xFF
-                }
-                0x3C7 => return cloned.0.borrow().DAC.state,
-                0x3C8 => return cloned.0.borrow().DAC.index,
-                0x3C9 => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    let idx = min(255, ref_mut.DAC.index as usize);
-                    let stp = min(2, ref_mut.DAC.step as usize);
-
-                    let value = ref_mut.DAC.pal[idx][stp];
-                    ref_mut.DAC.step += 1;
-                    let step = ref_mut.DAC.step;
-                    if step >= 3 {
-                        ref_mut.DAC.step = 0;
-                        let index1 = ref_mut.DAC.index.wrapping_add(1);
-                        ref_mut.DAC.index = index1;
-                    }
-                    value
-                }
-                0x3CC => return misc,
-                0x3CE => return cloned.0.borrow().gfxi,
-                0x3CF => {
-                    let ref_ = cloned.0.borrow();
-                    let gfxi = ref_.gfxi as usize;
-                    if gfxi < 0x09 {
-                        return ref_.gfxd[gfxi];
-                    }
-                    0xFF
-                }
-                0x3D4 => {
-                    if (misc & 1) == 1 {
-                        return cloned.0.borrow().readcrtci();
-                    }
-                    0xFF
-                }
-                0x3D5 => {
-                    if (misc & 1) == 1 {
-                        return cloned.0.borrow().readcrtcd();
-                    }
-                    0xFF
-                }
-                0x3DA => {
-                    let mut ref_mut = cloned.0.borrow_mut();
-                    ref_mut.attrflipflop = 0; //because VGA is weird
-                    ref_mut.status1
-                }
-                _ => 0xFF,
-            };
-            ret
-        }))
     }
 
     fn writememory(&mut self) -> WriteB {

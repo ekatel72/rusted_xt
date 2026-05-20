@@ -45,7 +45,7 @@ impl I8255 {
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8255ReadPort);
             let write8_pair: PortsPair = (range, PortsCalleeId::I8255WritePort);
-            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
 
             let timer = Timer {
                 interval: 66667,

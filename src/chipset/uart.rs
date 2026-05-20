@@ -93,7 +93,7 @@ impl UART {
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::UartReadPort);
             let write8_pair: PortsPair = (range, PortsCalleeId::UartWritePort);
-            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
         }
     }
 
