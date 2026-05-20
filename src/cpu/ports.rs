@@ -17,6 +17,14 @@ pub enum PortsCalleeId {
     I8237ReadPage,
     I8237WritePort,
     I8237WritePage,
+    I8253Read,
+    I8253Write,
+    I8255ReadPort,
+    I8255WritePort,
+    I8259Read,
+    I8259Write,
+    UartReadPort,
+    UartWritePort,
 }
 
 pub type PortsPair = (Range<u16>, PortsCalleeId);
@@ -86,12 +94,31 @@ impl Ports {
     pub fn write8(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
         if let Some(id) = self.callee_id_w8(portnum) {
             match id {
-                PortsCalleeId::I8237ReadPort => {
+                PortsCalleeId::I8237WritePort => {
                     machine.i8237.writeport(portnum, value);
                     return;
                 }
-                PortsCalleeId::I8237ReadPage => {
+                PortsCalleeId::I8237WritePage => {
                     machine.i8237.writepage(portnum, value);
+                    return;
+                }
+                PortsCalleeId::I8253Write => {
+                    machine.i8253.write(portnum, value);
+                    return;
+                }
+                PortsCalleeId::I8255WritePort => {
+                    let mut i8255 = machine.i8255.clone();
+                    i8255.writeport(machine, portnum, value);
+                    return;
+                }
+                PortsCalleeId::I8259Write => {
+                    machine.i8259.write(portnum, value);
+                    return;
+                }
+                PortsCalleeId::UartWritePort => {
+                    let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
+                    let mut uart = machine.UART[idx].clone();
+                    uart.writeport(machine, portnum, value);
                     return;
                 }
                 _ => {}
@@ -123,6 +150,18 @@ impl Ports {
             match id {
                 PortsCalleeId::I8237ReadPort => return machine.i8237.readport(portnum),
                 PortsCalleeId::I8237ReadPage => return machine.i8237.readpage(portnum),
+                PortsCalleeId::I8253Read => return machine.i8253.read(portnum),
+                PortsCalleeId::I8255ReadPort => {
+                    let mut i8255 = machine.i8255.clone();
+                    return i8255.readport(machine, portnum);
+                }
+                PortsCalleeId::I8259Read => return machine.i8259.read(portnum),
+                PortsCalleeId::UartReadPort => {
+                    let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
+                    let mut uart = machine.UART[idx].clone();
+                    return uart.readport(machine, portnum);
+                }
+
                 _ => {}
             };
         }

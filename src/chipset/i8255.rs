@@ -1,16 +1,16 @@
 #![allow(non_snake_case)]
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 
+use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
 use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
 };
 use crate::timing::Timing;
-use crate::types::{ReadB, Timer, TimerCalleeId, WriteB};
+use crate::types::{Timer, TimerCalleeId};
 
 const NUM_PORTS: usize = 6;
 
@@ -41,17 +41,12 @@ impl I8255 {
             let mut ref_mut = cloned.borrow_mut();
             ref_mut.sw2 = 0x46;
 
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(self.readport()));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(self.writeport()));
-                write_ws.push_back(None);
-            }
-            (*cpu).register_ports_cbs(0x60, read_bs, read_ws, write_bs, write_ws);
+            let start: u16 = 0x60;
+            let range = start..(start + NUM_PORTS as u16);
+            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8255ReadPort);
+            let write8_pair: PortsPair = (range, PortsCalleeId::I8255WritePort);
+            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
+
             let timer = Timer {
                 interval: 66667,
                 previous: 0,
@@ -67,50 +62,42 @@ impl I8255 {
         self.0.borrow_mut().portB ^= 0x10;
     }
 
-    fn readport(&mut self) -> ReadB {
-        let cloned = self.0.clone();
-        Rc::new(RefCell::new(move |machine: &mut MACHINE_t, portnum| {
-            let ref_mut = cloned.borrow_mut();
-            match portnum & 7 {
-                0 => return machine.scancode(),
-                1 => return ref_mut.portB,
-                2 => {
-                    if (ref_mut.portB & 8) != 0 {
-                        return ref_mut.sw2 >> 4;
-                    }
-                    return ref_mut.sw2 & 0x0F;
+    pub fn readport(&mut self, machine: &MACHINE_t, portnum: u16) -> u8 {
+        let ref_mut = self.0.borrow_mut();
+        match portnum & 7 {
+            0 => return machine.scancode(),
+            1 => return ref_mut.portB,
+            2 => {
+                if (ref_mut.portB & 8) != 0 {
+                    return ref_mut.sw2 >> 4;
                 }
-                _ => {}
+                return ref_mut.sw2 & 0x0F;
             }
-            0xFF
-        }))
+            _ => {}
+        }
+        0xFF
     }
 
-    fn writeport(&mut self) -> WriteB {
-        let cloned = self.0.clone();
-        Rc::new(RefCell::new(
-            move |machine: &mut MACHINE_t, portnum, value| {
-                let mut ref_mut = cloned.borrow_mut();
-                match portnum & 7 {
-                    0 => {
-                        machine.set_scancode(0xAA);
-                    }
-                    1 => {
-                        let mut spk = machine.pcspeaker.clone();
-                        if value & 0x01 != 0 {
-                            spk.selectGate(PC_SPEAKER_USE_TIMER2);
-                        } else {
-                            spk.selectGate(PC_SPEAKER_USE_DIRECT);
-                        }
-                        spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
-                        if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
-                            machine.set_scancode(0xAA);
-                        }
-                        ref_mut.portB = (value & 0xEF) | (ref_mut.portB & 0x10);
-                    }
-                    _ => {}
+    pub fn writeport(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        match portnum & 7 {
+            0 => {
+                machine.set_scancode(0xAA);
+            }
+            1 => {
+                let mut spk = machine.pcspeaker.clone();
+                if value & 0x01 != 0 {
+                    spk.selectGate(PC_SPEAKER_USE_TIMER2);
+                } else {
+                    spk.selectGate(PC_SPEAKER_USE_DIRECT);
                 }
-            },
-        ))
+                spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
+                if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
+                    machine.set_scancode(0xAA);
+                }
+                ref_mut.portB = (value & 0xEF) | (ref_mut.portB & 0x10);
+            }
+            _ => {}
+        }
     }
 }

@@ -1,13 +1,11 @@
 #![allow(non_snake_case)]
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 
-use crate::{
-    cpu::types::CPU_t,
-    machine::MACHINE_t,
-    types::{ReadB, WriteB},
+use crate::cpu::{
+    ports::{PortsCalleeId, PortsPair},
+    types::CPU_t,
 };
 
 const NUM_PORTS: usize = 2;
@@ -36,17 +34,12 @@ impl I8259 {
             let cloned = self.clone();
             let mut ref_mut = cloned.0.borrow_mut();
             ref_mut.intoffset = 8;
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(self.read()));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(self.write()));
-                write_ws.push_back(None);
-            }
-            (*cpu).register_ports_cbs(0x20, read_bs, read_ws, write_bs, write_ws);
+
+            let start: u16 = 0x20;
+            let range = start..(start + NUM_PORTS as u16);
+            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8259Read);
+            let write8_pair: PortsPair = (range, PortsCalleeId::I8259Write);
+            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
         }
     }
 
@@ -77,88 +70,82 @@ impl I8259 {
         self.0.borrow().imr
     }
 
-    fn write(&mut self) -> WriteB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum, value| {
-            let mut ref_mut = cloned.0.borrow_mut();
-            if (portnum & 1) == 0 {
-                if (value & 0x10) != 0 {
-                    //ICW1
-                    ref_mut.imr = 0x00;
-                    ref_mut.icw[1] = value;
-                    ref_mut.icwstep = 2;
-                    ref_mut.readmode = 0;
-                } else if (value & 0x08) == 0 {
-                    //OCW2
-                    ref_mut.ocw[2] = value;
-                    match value & 0xE0 {
-                        0x60 => {
-                            //specific EOI
-                            ref_mut.irr &= !(1 << (value & 0x03));
-                            ref_mut.isr &= !(1 << (value & 0x03));
-                        }
-                        0x20 => {
-                            //non-specific EOI
-                            ref_mut.irr &= !ref_mut.isr;
-                            ref_mut.isr = 0x00;
-                        }
-                        0x40 | _ => {} //other
+    pub fn write(&mut self, portnum: u16, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        if (portnum & 1) == 0 {
+            if (value & 0x10) != 0 {
+                //ICW1
+                ref_mut.imr = 0x00;
+                ref_mut.icw[1] = value;
+                ref_mut.icwstep = 2;
+                ref_mut.readmode = 0;
+            } else if (value & 0x08) == 0 {
+                //OCW2
+                ref_mut.ocw[2] = value;
+                match value & 0xE0 {
+                    0x60 => {
+                        //specific EOI
+                        ref_mut.irr &= !(1 << (value & 0x03));
+                        ref_mut.isr &= !(1 << (value & 0x03));
                     }
-                } else {
-                    //OCW3
-                    ref_mut.ocw[3] = value;
-                    if value & 0x02 != 0 {
-                        ref_mut.readmode = value & 1;
+                    0x20 => {
+                        //non-specific EOI
+                        ref_mut.irr &= !ref_mut.isr;
+                        ref_mut.isr = 0x00;
                     }
+                    0x40 | _ => {} //other
                 }
-                return;
+            } else {
+                //OCW3
+                ref_mut.ocw[3] = value;
+                if value & 0x02 != 0 {
+                    ref_mut.readmode = value & 1;
+                }
             }
-            match ref_mut.icwstep {
-                2 => {
-                    //ICW2
-                    ref_mut.icw[2] = value;
-                    ref_mut.intoffset = value & 0xF8;
-                    if ref_mut.icw[1] & 0x02 != 0 {
-                        ref_mut.icwstep = 4;
-                    } else {
-                        ref_mut.icwstep = 3;
-                    }
+            return;
+        }
+        match ref_mut.icwstep {
+            2 => {
+                //ICW2
+                ref_mut.icw[2] = value;
+                ref_mut.intoffset = value & 0xF8;
+                if ref_mut.icw[1] & 0x02 != 0 {
+                    ref_mut.icwstep = 4;
+                } else {
+                    ref_mut.icwstep = 3;
                 }
-                3 => {
-                    //ICW3
-                    ref_mut.icw[3] = value;
-                    if ref_mut.icw[1] & 0x01 != 0 {
-                        ref_mut.icwstep = 4;
-                    } else {
-                        ref_mut.icwstep = 5; //done with ICWs
-                    }
-                }
-                4 => {
-                    //ICW4
-                    ref_mut.icw[4] = value;
+            }
+            3 => {
+                //ICW3
+                ref_mut.icw[3] = value;
+                if ref_mut.icw[1] & 0x01 != 0 {
+                    ref_mut.icwstep = 4;
+                } else {
                     ref_mut.icwstep = 5; //done with ICWs
                 }
-                5 => {
-                    //just set IMR value now
-                    ref_mut.imr = value;
-                }
-                _ => {}
             }
-        }))
+            4 => {
+                //ICW4
+                ref_mut.icw[4] = value;
+                ref_mut.icwstep = 5; //done with ICWs
+            }
+            5 => {
+                //just set IMR value now
+                ref_mut.imr = value;
+            }
+            _ => {}
+        }
     }
 
-    fn read(&mut self) -> ReadB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum| {
-            let ref_mut = cloned.0.borrow_mut();
-            if (portnum & 1) == 0 {
-                if ref_mut.readmode == 0 {
-                    return ref_mut.irr;
-                } else {
-                    return ref_mut.isr;
-                }
+    pub fn read(&mut self, portnum: u16) -> u8 {
+        let ref_mut = self.0.borrow_mut();
+        if (portnum & 1) == 0 {
+            if ref_mut.readmode == 0 {
+                return ref_mut.irr;
+            } else {
+                return ref_mut.isr;
             }
-            ref_mut.imr
-        }))
+        }
+        ref_mut.imr
     }
 }

@@ -1,14 +1,13 @@
 #![allow(non_snake_case)]
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 
+use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
-use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
 use crate::timing::Timing;
-use crate::types::{ReadB, Timer, TimerCalleeId, WriteB};
+use crate::types::{Timer, TimerCalleeId};
 
 const NUM_PORTS: usize = 4;
 
@@ -58,17 +57,11 @@ impl I8253 {
             };
             timing.addTimer(timer); //79545.47
 
-            let mut read_bs = VecDeque::new();
-            let mut read_ws = VecDeque::new();
-            let mut write_bs = VecDeque::new();
-            let mut write_ws = VecDeque::new();
-            for _ in 0..NUM_PORTS {
-                read_bs.push_back(Some(self.read()));
-                read_ws.push_back(None);
-                write_bs.push_back(Some(self.write()));
-                write_ws.push_back(None);
-            }
-            (*cpu).register_ports_cbs(0x40, read_bs, read_ws, write_bs, write_ws);
+            let start: u16 = 0x40;
+            let range = start..(start + NUM_PORTS as u16);
+            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8253Read);
+            let write8_pair: PortsPair = (range, PortsCalleeId::I8253Write);
+            (*cpu).reqister_ranges(read8_pair, None, Some(write8_pair), None);
         }
     }
 
@@ -136,120 +129,113 @@ impl I8253 {
         response
     }
 
-    fn write(&mut self) -> WriteB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum, value| {
-            let mut ref_mut = cloned.0.borrow_mut();
-            let portnum = portnum as usize & 3;
-
-            match portnum {
-                0 | 1 | 2 => {
-                    //load counters
-                    let mut loaded = false;
-                    match ref_mut.rlmode[portnum] {
-                        1 => {
-                            //MSB only
-                            ref_mut.reload[portnum] = (value as i32) << 8;
-                            ref_mut.active[portnum] = 1;
-                            loaded = true;
-                        }
-                        2 => {
-                            //LSB only
-                            ref_mut.reload[portnum] = value as i32;
-                            ref_mut.active[portnum] = 1;
-                            loaded = true;
-                        }
-                        3 => {
-                            //LSB, then MSB
-                            if ref_mut.dataflipflop[portnum] == 0 {
-                                //LSB
-                                ref_mut.reload[portnum] =
-                                    (ref_mut.reload[portnum] & 0xFF00) | value as i32;
-                            } else {
-                                //MSB
-                                ref_mut.reload[portnum] =
-                                    (ref_mut.reload[portnum] & 0x00FF) | ((value as i32) << 8);
-                                ref_mut.counter[portnum] = ref_mut.reload[portnum];
-                                if ref_mut.reload[portnum] == 0 {
-                                    ref_mut.reload[portnum] = 65536;
-                                }
-                                ref_mut.active[portnum] = 1;
-                                loaded = true;
+    pub fn write(&mut self, portnum: u16, value: u8) {
+        let mut ref_mut = self.0.borrow_mut();
+        let portnum = portnum as usize & 3;
+        match portnum {
+            0 | 1 | 2 => {
+                //load counters
+                let mut loaded = false;
+                match ref_mut.rlmode[portnum] {
+                    1 => {
+                        //MSB only
+                        ref_mut.reload[portnum] = (value as i32) << 8;
+                        ref_mut.active[portnum] = 1;
+                        loaded = true;
+                    }
+                    2 => {
+                        //LSB only
+                        ref_mut.reload[portnum] = value as i32;
+                        ref_mut.active[portnum] = 1;
+                        loaded = true;
+                    }
+                    3 => {
+                        //LSB, then MSB
+                        if ref_mut.dataflipflop[portnum] == 0 {
+                            //LSB
+                            ref_mut.reload[portnum] =
+                                (ref_mut.reload[portnum] & 0xFF00) | value as i32;
+                        } else {
+                            //MSB
+                            ref_mut.reload[portnum] =
+                                (ref_mut.reload[portnum] & 0x00FF) | ((value as i32) << 8);
+                            ref_mut.counter[portnum] = ref_mut.reload[portnum];
+                            if ref_mut.reload[portnum] == 0 {
+                                ref_mut.reload[portnum] = 65536;
                             }
-                            ref_mut.dataflipflop[portnum] ^= 1;
+                            ref_mut.active[portnum] = 1;
+                            loaded = true;
+                        }
+                        ref_mut.dataflipflop[portnum] ^= 1;
+                    }
+                    _ => {}
+                }
+                if loaded {
+                    match ref_mut.mode[portnum] {
+                        0 | 1 => {
+                            ref_mut.out[portnum] = 0;
+                        }
+                        2 | 3 => {
+                            ref_mut.out[portnum] = 1;
                         }
                         _ => {}
                     }
-                    if loaded {
-                        match ref_mut.mode[portnum] {
-                            0 | 1 => {
-                                ref_mut.out[portnum] = 0;
-                            }
-                            2 | 3 => {
-                                ref_mut.out[portnum] = 1;
-                            }
-                            _ => {}
-                        }
-                    }
                 }
-                3 => {
-                    //control word
-                    let sel: usize = value as usize >> 6;
-                    if sel == 3 {
-                        return;
-                    } //illegal 
-
-                    let rl: u8 = (value >> 4) & 3 as u8; //read/load mode
-                    if rl == 0 {
-                        //counter latching operation
-                        ref_mut.latch[sel] = ref_mut.counter[sel] as u16;
-                    } else {
-                        //set mode
-                        ref_mut.rlmode[sel] = rl;
-                        ref_mut.mode[sel] = (value >> 1) & 7 as u8;
-                        if ref_mut.mode[sel] & 0x02 != 0 {
-                            ref_mut.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
-                        }
-                        ref_mut.bcd[sel] = value & 1;
-                    }
-                    ref_mut.dataflipflop[sel] = 0;
-                }
-                _ => {}
             }
-        }))
+            3 => {
+                //control word
+                let sel: usize = value as usize >> 6;
+                if sel == 3 {
+                    return;
+                } //illegal 
+
+                let rl: u8 = (value >> 4) & 3 as u8; //read/load mode
+                if rl == 0 {
+                    //counter latching operation
+                    ref_mut.latch[sel] = ref_mut.counter[sel] as u16;
+                } else {
+                    //set mode
+                    ref_mut.rlmode[sel] = rl;
+                    ref_mut.mode[sel] = (value >> 1) & 7 as u8;
+                    if ref_mut.mode[sel] & 0x02 != 0 {
+                        ref_mut.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
+                    }
+                    ref_mut.bcd[sel] = value & 1;
+                }
+                ref_mut.dataflipflop[sel] = 0;
+            }
+            _ => {}
+        }
     }
 
-    fn read(&mut self) -> ReadB {
-        let cloned = self.clone();
-        Rc::new(RefCell::new(move |_: &mut MACHINE_t, portnum| {
-            let mut ref_mut = cloned.0.borrow_mut();
-            let portnum = portnum as usize & 3;
+    pub fn read(&mut self, portnum: u16) -> u8 {
+        let mut ref_mut = self.0.borrow_mut();
+        let portnum = portnum as usize & 3;
 
-            if portnum == 3 {
-                return 0xFF; //no read of control word possible
+        if portnum == 3 {
+            return 0xFF; //no read of control word possible
+        }
+
+        match ref_mut.rlmode[portnum] {
+            1 => {
+                //MSB only
+                (ref_mut.latch[portnum] >> 8) as u8
             }
-
-            match ref_mut.rlmode[portnum] {
-                1 => {
-                    //MSB only
+            2 => {
+                //LSB only
+                ref_mut.latch[portnum] as u8
+            }
+            _ => {
+                //LSB, then MSB (case 3, but say default so MSVC stops warning me about control paths not all returning a value)
+                ref_mut.dataflipflop[portnum] ^= 1;
+                if ref_mut.dataflipflop[portnum] == 0 {
+                    //LSB
+                    ref_mut.latch[portnum] as u8
+                } else {
+                    //MSB
                     (ref_mut.latch[portnum] >> 8) as u8
                 }
-                2 => {
-                    //LSB only
-                    ref_mut.latch[portnum] as u8
-                }
-                _ => {
-                    //LSB, then MSB (case 3, but say default so MSVC stops warning me about control paths not all returning a value)
-                    ref_mut.dataflipflop[portnum] ^= 1;
-                    if ref_mut.dataflipflop[portnum] == 0 {
-                        //LSB
-                        ref_mut.latch[portnum] as u8
-                    } else {
-                        //MSB
-                        (ref_mut.latch[portnum] >> 8) as u8
-                    }
-                }
             }
-        }))
+        }
     }
 }
