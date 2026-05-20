@@ -2,12 +2,8 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
-use crate::machine::MACHINE_t;
 
 const NUM_PORTS: usize = 16;
 
@@ -41,10 +37,10 @@ pub struct I8237_t {
 }
 
 #[derive(Clone)]
-pub struct I8237(Rc<RefCell<I8237_t>>);
+pub struct I8237(I8237_t);
 impl I8237 {
     pub fn new() -> I8237 {
-        I8237(Rc::new(RefCell::new(I8237_t {
+        I8237(I8237_t {
             chan: [
                 I8237_s::new(),
                 I8237_s::new(),
@@ -53,7 +49,7 @@ impl I8237 {
             ],
             flipflop: 0,
             memtomem: 0,
-        })))
+        })
     }
 
     pub fn init(&mut self, cpu: *mut CPU_t) {
@@ -73,59 +69,54 @@ impl I8237 {
         }
     }
 
-    pub fn read(&self, machine: &mut MACHINE_t, ch: u8) -> u8 {
-        let mut ref_mut = self.0.borrow_mut();
+    pub fn next_address_r(&mut self, ch: u8) -> u32 {
         let ch = ch as usize;
-        //assert!(ch < (*i8237).chan.len());
-        if ch >= ref_mut.chan.len() {
-            return 0xFF;
+        if ch >= self.0.chan.len() {
+            panic!("Illigal channel feeded");
         }
 
-        let addr = ref_mut.chan[ch].page + ref_mut.chan[ch].addr;
-        let ret = machine.read_memmap(addr);
-        ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
-        ref_mut.chan[ch].count = ref_mut.chan[ch].count.wrapping_sub(1);
-        if ref_mut.chan[ch].count == 0xFFFF {
-            if ref_mut.chan[ch].autoinit != 0 {
-                ref_mut.chan[ch].count = ref_mut.chan[ch].reloadcount;
-                ref_mut.chan[ch].addr = ref_mut.chan[ch].reloadaddr;
+        let addr = self.0.chan[ch].page + self.0.chan[ch].addr;
+        self.0.chan[ch].addr += self.0.chan[ch].addrinc;
+        self.0.chan[ch].count = self.0.chan[ch].count.wrapping_sub(1);
+        if self.0.chan[ch].count == 0xFFFF {
+            if self.0.chan[ch].autoinit != 0 {
+                self.0.chan[ch].count = self.0.chan[ch].reloadcount;
+                self.0.chan[ch].addr = self.0.chan[ch].reloadaddr;
             } else {
-                ref_mut.chan[ch].terminal = 1;
+                self.0.chan[ch].terminal = 1;
             }
         }
-        ret
+        addr
     }
 
-    pub fn write(&mut self, machine: &mut MACHINE_t, ch: u8, value: u8) {
-        let mut ref_mut = self.0.borrow_mut();
+    pub fn next_address_w(&mut self, ch: u8) -> u32 {
         let ch = ch as usize;
-        if ch >= ref_mut.chan.len() {
-            return;
+        if ch >= self.0.chan.len() {
+            panic!("Illigal channel feeded");
         }
 
-        let addr = ref_mut.chan[ch].page + ref_mut.chan[ch].addr;
-        machine.write_memmap(addr, value);
-        ref_mut.chan[ch].addr += ref_mut.chan[ch].addrinc;
-        let v = ref_mut.chan[ch].count.saturating_sub(1); // caused sub overflow in PofP demo.
-        ref_mut.chan[ch].count = v;
-        if ref_mut.chan[ch].count == 0xFFFF {
-            if ref_mut.chan[ch].autoinit != 0 {
-                ref_mut.chan[ch].count = ref_mut.chan[ch].reloadcount;
-                ref_mut.chan[ch].addr = ref_mut.chan[ch].reloadaddr;
+        let addr = self.0.chan[ch].page + self.0.chan[ch].addr;
+        self.0.chan[ch].addr += self.0.chan[ch].addrinc;
+        let v = self.0.chan[ch].count.saturating_sub(1); // caused sub overflow in PofP demo.
+        self.0.chan[ch].count = v;
+        if self.0.chan[ch].count == 0xFFFF {
+            if self.0.chan[ch].autoinit != 0 {
+                self.0.chan[ch].count = self.0.chan[ch].reloadcount;
+                self.0.chan[ch].addr = self.0.chan[ch].reloadaddr;
             } else {
-                ref_mut.chan[ch].terminal = 1;
+                self.0.chan[ch].terminal = 1;
             }
         } else {
-            ref_mut.chan[ch].terminal = 1;
+            self.0.chan[ch].terminal = 1;
         }
+        addr
     }
 
     fn reset(&mut self) {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.chan[0].masked = 1;
-        ref_mut.chan[1].masked = 1;
-        ref_mut.chan[2].masked = 1;
-        ref_mut.chan[3].masked = 1;
+        self.0.chan[0].masked = 1;
+        self.0.chan[1].masked = 1;
+        self.0.chan[2].masked = 1;
+        self.0.chan[3].masked = 1;
     }
 
     pub fn readpage(&mut self, addr: u16) -> u8 {
@@ -136,7 +127,7 @@ impl I8237 {
             0x02 => 3,
             _ => return 0xFF,
         };
-        (self.0.borrow().chan[ch].page >> 16) as u8
+        (self.0.chan[ch].page >> 16) as u8
     }
 
     pub fn writepage(&mut self, addr: u16, value: u8) {
@@ -149,55 +140,53 @@ impl I8237 {
                 return;
             }
         };
-        self.0.borrow_mut().chan[ch].page = (value as u32) << 16;
+        self.0.chan[ch].page = (value as u32) << 16;
     }
 
     pub fn writeport(&mut self, addr: u16, value: u8) {
         let addr = addr & 0x0F;
         match addr {
             0..=7 => {
-                let mut ref_mut = self.0.borrow_mut();
                 let ch = ((addr >> 1) & 3) as usize;
                 if addr & 0x01 != 0 {
                     //write terminal count
-                    if ref_mut.flipflop != 0 {
-                        ref_mut.chan[ch].count =
-                            (ref_mut.chan[ch].count & 0x00FF) | (value as u16) << 8;
+                    if self.0.flipflop != 0 {
+                        self.0.chan[ch].count =
+                            (self.0.chan[ch].count & 0x00FF) | (value as u16) << 8;
                     } else {
-                        ref_mut.chan[ch].count = (ref_mut.chan[ch].count & 0xFF00) | value as u16;
+                        self.0.chan[ch].count = (self.0.chan[ch].count & 0xFF00) | value as u16;
                     }
-                    ref_mut.chan[ch].reloadcount = ref_mut.chan[ch].count;
+                    self.0.chan[ch].reloadcount = self.0.chan[ch].count;
                 } else {
-                    if ref_mut.flipflop != 0 {
-                        ref_mut.chan[ch].addr =
-                            (ref_mut.chan[ch].addr & 0x00FF) | (value as u32) << 8;
+                    if self.0.flipflop != 0 {
+                        self.0.chan[ch].addr =
+                            (self.0.chan[ch].addr & 0x00FF) | (value as u32) << 8;
                     } else {
-                        ref_mut.chan[ch].addr = (ref_mut.chan[ch].addr & 0xFF00) | value as u32;
+                        self.0.chan[ch].addr = (self.0.chan[ch].addr & 0xFF00) | value as u32;
                     }
-                    ref_mut.chan[ch].reloadaddr = ref_mut.chan[ch].addr;
+                    self.0.chan[ch].reloadaddr = self.0.chan[ch].addr;
                 }
-                ref_mut.flipflop ^= 1;
+                self.0.flipflop ^= 1;
             }
             0x08 => {
                 //DMA channel 0-3 command register
-                self.0.borrow_mut().memtomem = value & 1;
+                self.0.memtomem = value & 1;
             }
             0x09 => {
                 //DMA request register
-                self.0.borrow_mut().chan[(value & 3) as usize].dreq = (value >> 2) & 1 as u8;
+                self.0.chan[(value & 3) as usize].dreq = (value >> 2) & 1 as u8;
             }
             0x0A => {
                 //DMA channel 0-3 mask register
-                self.0.borrow_mut().chan[(value & 3) as usize].masked = (value >> 2) & 1 as u8;
+                self.0.chan[(value & 3) as usize].masked = (value >> 2) & 1 as u8;
             }
             0x0B => {
-                let mut ref_mut = self.0.borrow_mut();
                 //DMA channel 0-3 mode register
                 let idx = (value & 3) as usize;
-                ref_mut.chan[idx].operation = (value >> 2) & 3 as u8;
-                ref_mut.chan[idx].mode = (value >> 6) & 3 as u8;
-                ref_mut.chan[idx].autoinit = (value >> 4) & 1 as u8;
-                ref_mut.chan[idx].addrinc = if value & 0x20 != 0 {
+                self.0.chan[idx].operation = (value >> 2) & 3 as u8;
+                self.0.chan[idx].mode = (value >> 6) & 3 as u8;
+                self.0.chan[idx].autoinit = (value >> 4) & 1 as u8;
+                self.0.chan[idx].addrinc = if value & 0x20 != 0 {
                     0xFFFFFFFF
                 } else {
                     0x00000001
@@ -205,26 +194,24 @@ impl I8237 {
             }
             0x0C => {
                 //clear byte pointer flip flop
-                self.0.borrow_mut().flipflop = 0;
+                self.0.flipflop = 0;
             }
             0x0D => {
                 //DMA master clear
                 self.reset();
             }
             0x0F => {
-                let mut ref_mut = self.0.borrow_mut();
                 //DMA write mask register
-                ref_mut.chan[0].masked = value & 1;
-                ref_mut.chan[1].masked = (value >> 1) & 1 as u8;
-                ref_mut.chan[2].masked = (value >> 2) & 1 as u8;
-                ref_mut.chan[3].masked = (value >> 3) & 1 as u8;
+                self.0.chan[0].masked = value & 1;
+                self.0.chan[1].masked = (value >> 1) & 1 as u8;
+                self.0.chan[2].masked = (value >> 2) & 1 as u8;
+                self.0.chan[3].masked = (value >> 3) & 1 as u8;
             }
             _ => {}
         }
     }
 
     pub fn readport(&mut self, addr: u16) -> u8 {
-        let mut ref_mut = self.0.borrow_mut();
         let mut ret: u8 = 0xFF;
 
         let addr = addr & 0x0F;
@@ -233,20 +220,20 @@ impl I8237 {
                 let ch = ((addr >> 1) & 3) as usize;
                 ret = if addr & 1 != 0 {
                     //count
-                    if ref_mut.flipflop != 0 {
-                        (ref_mut.chan[ch].count >> 8) as u8
+                    if self.0.flipflop != 0 {
+                        (self.0.chan[ch].count >> 8) as u8
                     } else {
-                        ref_mut.chan[ch].count as u8
+                        self.0.chan[ch].count as u8
                     }
                 } else {
                     //address
-                    if ref_mut.flipflop != 0 {
-                        (ref_mut.chan[ch].addr >> 8) as u8
+                    if self.0.flipflop != 0 {
+                        (self.0.chan[ch].addr >> 8) as u8
                     } else {
-                        ref_mut.chan[ch].addr as u8
+                        self.0.chan[ch].addr as u8
                     }
                 };
-                ref_mut.flipflop ^= 1;
+                self.0.flipflop ^= 1;
             }
             0x08 => {
                 //status register

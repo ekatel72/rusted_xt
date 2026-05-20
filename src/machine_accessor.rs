@@ -1,13 +1,9 @@
+use crate::chipset::uart::UART;
 use crate::machine::*;
 use crate::types::TimerCalleeId;
 use crate::{
-    chipset::{i8237::I8237, i8259::I8259, uart::UART},
     cpu::types::CPU_t,
-    modules::{
-        audio::{nukedopl::Opl3, pcspeaker::PCSPEAKER, sdlaudio::SdlAudio},
-        disk::biosdisk::BootDrive,
-        input::mouse::MOUSE,
-    },
+    modules::{audio::sdlaudio::SdlAudio, disk::biosdisk::BootDrive, input::mouse::MOUSE},
     speed_control::SpeedControl,
     timing::Timing,
 };
@@ -18,14 +14,6 @@ impl Machine {
         self.0.lock().unwrap().timing.clone()
     }
 
-    pub fn i8259_clone(&mut self) -> I8259 {
-        self.0.lock().unwrap().i8259.clone()
-    }
-
-    pub fn i8237_clone(&mut self) -> I8237 {
-        self.0.lock().unwrap().i8237.clone()
-    }
-
     pub fn mouse_clone(&mut self) -> MOUSE {
         self.0.lock().unwrap().mouse.clone()
     }
@@ -34,16 +22,8 @@ impl Machine {
         self.0.lock().unwrap().UART.get_mut(index).unwrap().clone()
     }
 
-    pub fn pcspeaker_clone(&mut self) -> PCSPEAKER {
-        self.0.lock().unwrap().pcspeaker.clone()
-    }
-
     pub fn spd_ctrl_clone(&mut self) -> SpeedControl {
         self.0.lock().unwrap().spd_ctrl.clone()
-    }
-
-    pub fn opl3_clone(&mut self) -> Opl3 {
-        self.0.lock().unwrap().OPL3.clone()
     }
 
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {
@@ -64,8 +44,8 @@ impl MACHINE_t {
                     let mut blaster = self.blaster.clone();
                     let res = blaster.tick(self);
                     if let Some(chan) = res.i8237_write_chan {
-                        let mut i8237 = self.i8237.clone();
-                        i8237.write(self, chan, res.i8237_write_val); //silence
+                        let addr = self.i8237.next_address_w(chan); //silence
+                        self.write_memmap(addr, res.i8237_write_val);
                     }
                     if let Some(irq) = res.i8259_irq {
                         self.i8259.doirq(irq);
@@ -93,8 +73,9 @@ impl MACHINE_t {
                 TimerCalleeId::Mouse => {
                     let res = self.mouse.tick(&self.UART);
                     if let Some(idx) = res.rxdata_uart_index {
-                        let i8259 = self.i8259.clone();
-                        self.UART[idx].rxdata(i8259, res.rxdata_value);
+                        if let Some(i8259_irq) = self.UART[idx].rxdata(res.rxdata_value) {
+                            self.i8259.doirq(i8259_irq);
+                        }
                     }
                     None
                 }
@@ -166,12 +147,19 @@ impl MACHINE_t {
 
     pub fn read_memmap(&mut self, addr32: u32) -> u8 {
         let memmap = self.CPU.memmap.clone();
-        memmap.read(self, addr32)
+        if let Some(v) = memmap.read(addr32) {
+            return v;
+        }
+        // start:0xA0000, count:0x20000
+        self.vga.readmemory(addr32)
     }
 
     pub fn write_memmap(&mut self, addr32: u32, value: u8) {
         let mut memmap = self.CPU.memmap.clone();
-        memmap.write(self, addr32, value);
+        if !memmap.write(addr32, value) {
+            // start:0xA0000, count:0x20000
+            self.vga.writememory(addr32 as u32, value);
+        }
     }
 
     pub fn cpu_ptr(&mut self) -> *mut CPU_t {

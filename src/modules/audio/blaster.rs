@@ -106,8 +106,8 @@ impl Blaster {
         let dmachan = ref_mut.dmachan;
         if silencedsp == 0 {
             if dorecord == 0 {
-                let i8237 = machine.i8237.clone();
-                ref_mut.sample = i8237.read(machine, dmachan) as i16;
+                let addr = machine.i8237.next_address_r(dmachan);
+                ref_mut.sample = machine.read_memmap(addr) as i16;
                 ref_mut.sample -= 128;
                 ref_mut.sample *= 256;
             } else {
@@ -282,8 +282,8 @@ impl Blaster {
                 val += cmd_E2_table[8];
                 let mut ref_mut = self.0.borrow_mut();
                 let dmachan = ref_mut.dmachan;
-                let mut i8237 = machine.i8237.clone();
-                i8237.write(machine, dmachan, val as u8);
+                let addr = machine.i8237.next_address_w(dmachan);
+                machine.write_memmap(addr, val as u8);
                 ref_mut.lastcmd = 0;
                 return;
             }

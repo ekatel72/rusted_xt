@@ -78,8 +78,10 @@ impl Ports {
                 }
                 PortsCalleeId::UartWritePort => {
                     let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
-                    let mut uart = machine.UART[idx].clone();
-                    uart.writeport(machine, portnum, value);
+                    let i8259_irq = machine.UART[idx].writeport(portnum, value);
+                    if let Some(irq) = i8259_irq {
+                        machine.i8259.doirq(irq);
+                    }
                     return;
                 }
                 PortsCalleeId::BlasterWrite => {
@@ -114,8 +116,12 @@ impl Ports {
                 PortsCalleeId::I8259Read => return machine.i8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
                     let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
-                    let mut uart = machine.UART[idx].clone();
-                    return uart.readport(machine, portnum);
+                    let uart = machine.UART[idx].clone();
+                    let (val, irq) = uart.readport(portnum);
+                    if let Some(irq) = irq {
+                        machine.i8259.doirq(irq);
+                    }
+                    return val;
                 }
                 PortsCalleeId::BlasterRead => {
                     let mut blaster = machine.blaster.clone();

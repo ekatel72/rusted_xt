@@ -169,35 +169,27 @@ impl Machine {
     }
 
     fn init_generic_xt(&mut self, console: SdlConsole) {
-        let mut i8259 = self.i8259_clone();
-        let mut i8253 = self.0.lock().unwrap().i8253.clone();
-        let mut i8255 = self.0.lock().unwrap().i8255.clone();
-        let mut i8237 = self.i8237_clone();
-        let mut pcspeaker = self.pcspeaker_clone();
         let cpu: *mut CPU_t = self.0.lock().unwrap().cpu_ptr();
         let mut blaster = self.0.lock().unwrap().blaster.clone();
-        let mut opl3 = self.opl3_clone();
-        let mut uart0 = self.uart_clone(0);
-        let mut uart1 = self.uart_clone(1);
         let hwflags = self.0.lock().unwrap().hwflags;
         let mut timing = self.timing_clone();
         let mut vga = self.0.lock().unwrap().vga.clone();
         cpu_reset(cpu);
-        i8259.init(cpu);
-        i8253.init(cpu, timing.clone());
-        i8237.init(cpu);
-        i8255.init(cpu, timing.clone());
-        pcspeaker.init(timing.clone());
+        self.0.lock().unwrap().i8259.init(cpu);
+        self.0.lock().unwrap().i8253.init(cpu, timing.clone());
+        self.0.lock().unwrap().i8237.init(cpu);
+        self.0.lock().unwrap().i8255.init(cpu, timing.clone());
+        self.0.lock().unwrap().pcspeaker.init(timing.clone());
 
         //check machine HW flags and init devices accordingly
         if (hwflags & MACHINE_HW_BLASTER) != 0 && (hwflags & MACHINE_HW_SKIP_BLASTER) == 0 {
             blaster.init(self, 0x220, 1, 5);
-            opl3.init(cpu);
+            self.0.lock().unwrap().OPL3.init(cpu);
             self.0.lock().unwrap().mixBlaster = 1;
             self.0.lock().unwrap().mixOPL = 1;
         } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            opl3.init(cpu);
+            self.0.lock().unwrap().OPL3.init(cpu);
             self.0.lock().unwrap().mixOPL = 1;
         }
         if (hwflags & MACHINE_HW_RTC) != 0 && (hwflags & MACHINE_HW_SKIP_RTC) == 0 {
@@ -206,10 +198,10 @@ impl Machine {
 
         let mut mouse = self.mouse_clone();
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            uart0.init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
+            self.0.lock().unwrap().UART[0].init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
-            uart0.init(
+            self.0.lock().unwrap().UART[0].init(
                 cpu,
                 0x3F8,
                 4,
@@ -230,10 +222,10 @@ impl Machine {
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            uart1.init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
+            self.0.lock().unwrap().UART[1].init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
-            uart1.init(
+            self.0.lock().unwrap().UART[1].init(
                 cpu,
                 0x2F8,
                 3,

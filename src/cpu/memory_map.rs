@@ -2,7 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::machine::MACHINE_t;
 use core::ptr::null_mut;
 use std::cell::RefCell;
 use std::cmp::min;
@@ -28,29 +27,27 @@ impl MemoryMap {
         })))
     }
 
-    pub fn write(&mut self, machine: &mut MACHINE_t, addr32: u32, value: u8) {
+    pub fn write(&mut self, addr32: u32, value: u8) -> bool {
         unsafe {
             let addr32 = (addr32 & MEMORY_MASK) as usize;
             let mut ref_mut = self.0.borrow_mut();
             if ref_mut.write[addr32] != null_mut() {
                 *(ref_mut.write[addr32]) = value;
-            } else {
-                // start:0xA0000, count:0x20000
-                machine.vga.writememory(addr32 as u32, value);
+                return true;
             }
+            false
         }
     }
 
-    pub fn read(&self, machine: &mut MACHINE_t, addr32: u32) -> u8 {
+    pub fn read(&self, addr32: u32) -> Option<u8> {
         unsafe {
             let addr32 = addr32 & MEMORY_MASK;
             let ref_mut = self.0.borrow_mut();
             if ref_mut.read[addr32 as usize] != null_mut() {
                 let v = *ref_mut.read[addr32 as usize];
-                return v;
+                return Some(v);
             }
-            // start:0xA0000, count:0x20000
-            machine.vga.readmemory(addr32)
+            None
         }
     }
 

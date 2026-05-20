@@ -1,8 +1,5 @@
 #![allow(non_snake_case)]
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
@@ -31,10 +28,10 @@ pub struct I8253_t {
 }
 
 #[derive(Clone)]
-pub struct I8253(Rc<RefCell<I8253_t>>);
+pub struct I8253(I8253_t);
 impl I8253 {
     pub fn new() -> I8253 {
-        I8253(Rc::new(RefCell::new(I8253_t {
+        I8253(I8253_t {
             active: [0; 3usize],
             counter: [0; 3usize],
             reload: [0; 3usize],
@@ -44,7 +41,7 @@ impl I8253 {
             rlmode: [0; 3usize],
             latch: [0; 3usize],
             out: [0; 3usize],
-        })))
+        })
     }
 
     pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
@@ -66,7 +63,6 @@ impl I8253 {
     }
 
     pub fn tick(&mut self) -> I8253Response {
-        let mut ref_mut = self.0.borrow_mut();
         let mut response = I8253Response {
             speaker_gate: None,
             speaker_value: 0,
@@ -74,18 +70,18 @@ impl I8253 {
         };
 
         for i in 0..3 {
-            if (i == 2) && ref_mut.mode[2] != 3 {
+            if (i == 2) && self.0.mode[2] != 3 {
                 response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
                 response.speaker_value = 0;
             }
-            if ref_mut.active[i] != 0 {
-                match ref_mut.mode[i] {
+            if self.0.active[i] != 0 {
+                match self.0.mode[i] {
                     0 => {
                         //interrupt on terminal count
-                        ref_mut.counter[i] -= 25;
-                        if ref_mut.counter[i] <= 0 {
-                            ref_mut.counter[i] = 0;
-                            ref_mut.out[i] = 1;
+                        self.0.counter[i] -= 25;
+                        if self.0.counter[i] <= 0 {
+                            self.0.counter[i] = 0;
+                            self.0.out[i] = 1;
                             if i == 0 {
                                 response.i8259_irq = Some(0);
                             }
@@ -93,33 +89,33 @@ impl I8253 {
                     }
                     2 => {
                         //rate generator
-                        ref_mut.counter[i] -= 25;
-                        if ref_mut.counter[i] <= 0 {
-                            ref_mut.out[i] ^= 1;
+                        self.0.counter[i] -= 25;
+                        if self.0.counter[i] <= 0 {
+                            self.0.out[i] ^= 1;
                             if i == 0 {
                                 response.i8259_irq = Some(0);
                             }
-                            ref_mut.counter[i] += ref_mut.reload[i];
+                            self.0.counter[i] += self.0.reload[i];
                         }
                     }
                     3 => {
                         //square wave generator
-                        ref_mut.counter[i] -= 50;
-                        if ref_mut.counter[i] <= 0 {
-                            ref_mut.out[i] ^= 1;
-                            if ref_mut.out[i] == 0 && i == 0 {
+                        self.0.counter[i] -= 50;
+                        if self.0.counter[i] <= 0 {
+                            self.0.out[i] ^= 1;
+                            if self.0.out[i] == 0 && i == 0 {
                                 response.i8259_irq = Some(0);
                             }
                             if i == 2 {
-                                let val = if ref_mut.reload[i] < 50 {
+                                let val = if self.0.reload[i] < 50 {
                                     0
                                 } else {
-                                    ref_mut.out[i]
+                                    self.0.out[i]
                                 };
                                 response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
                                 response.speaker_value = val;
                             }
-                            ref_mut.counter[i] += ref_mut.reload[i];
+                            self.0.counter[i] += self.0.reload[i];
                         }
                     }
                     _ => {}
@@ -130,53 +126,52 @@ impl I8253 {
     }
 
     pub fn write(&mut self, portnum: u16, value: u8) {
-        let mut ref_mut = self.0.borrow_mut();
         let portnum = portnum as usize & 3;
         match portnum {
             0 | 1 | 2 => {
                 //load counters
                 let mut loaded = false;
-                match ref_mut.rlmode[portnum] {
+                match self.0.rlmode[portnum] {
                     1 => {
                         //MSB only
-                        ref_mut.reload[portnum] = (value as i32) << 8;
-                        ref_mut.active[portnum] = 1;
+                        self.0.reload[portnum] = (value as i32) << 8;
+                        self.0.active[portnum] = 1;
                         loaded = true;
                     }
                     2 => {
                         //LSB only
-                        ref_mut.reload[portnum] = value as i32;
-                        ref_mut.active[portnum] = 1;
+                        self.0.reload[portnum] = value as i32;
+                        self.0.active[portnum] = 1;
                         loaded = true;
                     }
                     3 => {
                         //LSB, then MSB
-                        if ref_mut.dataflipflop[portnum] == 0 {
+                        if self.0.dataflipflop[portnum] == 0 {
                             //LSB
-                            ref_mut.reload[portnum] =
-                                (ref_mut.reload[portnum] & 0xFF00) | value as i32;
+                            self.0.reload[portnum] =
+                                (self.0.reload[portnum] & 0xFF00) | value as i32;
                         } else {
                             //MSB
-                            ref_mut.reload[portnum] =
-                                (ref_mut.reload[portnum] & 0x00FF) | ((value as i32) << 8);
-                            ref_mut.counter[portnum] = ref_mut.reload[portnum];
-                            if ref_mut.reload[portnum] == 0 {
-                                ref_mut.reload[portnum] = 65536;
+                            self.0.reload[portnum] =
+                                (self.0.reload[portnum] & 0x00FF) | ((value as i32) << 8);
+                            self.0.counter[portnum] = self.0.reload[portnum];
+                            if self.0.reload[portnum] == 0 {
+                                self.0.reload[portnum] = 65536;
                             }
-                            ref_mut.active[portnum] = 1;
+                            self.0.active[portnum] = 1;
                             loaded = true;
                         }
-                        ref_mut.dataflipflop[portnum] ^= 1;
+                        self.0.dataflipflop[portnum] ^= 1;
                     }
                     _ => {}
                 }
                 if loaded {
-                    match ref_mut.mode[portnum] {
+                    match self.0.mode[portnum] {
                         0 | 1 => {
-                            ref_mut.out[portnum] = 0;
+                            self.0.out[portnum] = 0;
                         }
                         2 | 3 => {
-                            ref_mut.out[portnum] = 1;
+                            self.0.out[portnum] = 1;
                         }
                         _ => {}
                     }
@@ -192,48 +187,47 @@ impl I8253 {
                 let rl: u8 = (value >> 4) & 3 as u8; //read/load mode
                 if rl == 0 {
                     //counter latching operation
-                    ref_mut.latch[sel] = ref_mut.counter[sel] as u16;
+                    self.0.latch[sel] = self.0.counter[sel] as u16;
                 } else {
                     //set mode
-                    ref_mut.rlmode[sel] = rl;
-                    ref_mut.mode[sel] = (value >> 1) & 7 as u8;
-                    if ref_mut.mode[sel] & 0x02 != 0 {
-                        ref_mut.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
+                    self.0.rlmode[sel] = rl;
+                    self.0.mode[sel] = (value >> 1) & 7 as u8;
+                    if self.0.mode[sel] & 0x02 != 0 {
+                        self.0.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
                     }
-                    ref_mut.bcd[sel] = value & 1;
+                    self.0.bcd[sel] = value & 1;
                 }
-                ref_mut.dataflipflop[sel] = 0;
+                self.0.dataflipflop[sel] = 0;
             }
             _ => {}
         }
     }
 
     pub fn read(&mut self, portnum: u16) -> u8 {
-        let mut ref_mut = self.0.borrow_mut();
         let portnum = portnum as usize & 3;
 
         if portnum == 3 {
             return 0xFF; //no read of control word possible
         }
 
-        match ref_mut.rlmode[portnum] {
+        match self.0.rlmode[portnum] {
             1 => {
                 //MSB only
-                (ref_mut.latch[portnum] >> 8) as u8
+                (self.0.latch[portnum] >> 8) as u8
             }
             2 => {
                 //LSB only
-                ref_mut.latch[portnum] as u8
+                self.0.latch[portnum] as u8
             }
             _ => {
                 //LSB, then MSB (case 3, but say default so MSVC stops warning me about control paths not all returning a value)
-                ref_mut.dataflipflop[portnum] ^= 1;
-                if ref_mut.dataflipflop[portnum] == 0 {
+                self.0.dataflipflop[portnum] ^= 1;
+                if self.0.dataflipflop[portnum] == 0 {
                     //LSB
-                    ref_mut.latch[portnum] as u8
+                    self.0.latch[portnum] as u8
                 } else {
                     //MSB
-                    (ref_mut.latch[portnum] >> 8) as u8
+                    (self.0.latch[portnum] >> 8) as u8
                 }
             }
         }
