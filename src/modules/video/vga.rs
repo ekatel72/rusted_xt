@@ -5,7 +5,7 @@
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
 use crate::machine::{MACHINE_t, Machine};
-use crate::modules::video::sdlconsole::{SdlConsole, WIN_HEIGHT, WIN_WIDTH};
+use crate::modules::video::sdlconsole::{WIN_HEIGHT, WIN_WIDTH};
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::cmp::{max, min};
@@ -172,7 +172,7 @@ impl Vga {
         })))
     }
 
-    pub fn init(&mut self, machine: &mut Machine, mut console: SdlConsole) {
+    pub fn init(&mut self, machine: &mut Machine) {
         unsafe {
             let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
             let mut timing = machine.timing_clone();
@@ -186,10 +186,6 @@ impl Vga {
                     }
                 }
             }
-            console.blit(
-                self.0.borrow().framebuffer.clone(),
-                WIN_WIDTH as usize * size_of::<u32>(),
-            );
 
             let lockFPS = self.0.borrow().lockFPS;
             if lockFPS >= 1.0 {

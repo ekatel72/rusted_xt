@@ -27,7 +27,7 @@ use crate::modules::video::sdlconsole::{
     SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
 };
 use crate::sdl_timing::SdlTiming;
-use crate::types::{STR_TITLE, STR_VERSION, Timer, TimerCalleeId};
+use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
 use std::sync::{Arc, RwLock};
@@ -83,27 +83,17 @@ fn main() -> Result<()> {
         let mut console =
             SdlConsole::build(title, &mut machine, sdl_timing.clone(), context.clone());
         let mut sdl_audio = SdlAudio::new();
-        machine.init(console.clone());
+        machine.init();
         SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
 
         let mut timing = machine.timing_clone();
-        let mut spd_ctrl = machine.spd_ctrl_clone();
-        let timer = Timer {
-            interval: 10,
-            previous: 0,
-            callee_id: TimerCalleeId::SpeedControlOpTimer,
-            enabled: true,
-        };
-        timing.addTimer(timer);
-        let timer = Timer {
-            interval: 10000,
-            previous: 0,
-            callee_id: TimerCalleeId::SpeedControlCpuTimer,
-            enabled: false,
-        };
-        let cpuLimitTimer = timing.addTimer(timer);
-        spd_ctrl.set_cpuLimitTimer(cpuLimitTimer);
-        let limitCPU: bool = spd_ctrl.set_speed(&mut machine.0.lock().unwrap());
+        machine.0.lock().unwrap().spd_ctrl.init(&mut timing);
+        let speed = machine.0.lock().unwrap().speed;
+        let (limitCPU, timer) = machine.0.lock().unwrap().spd_ctrl.set_speed(speed);
+        if let Some(timer_id) = timer {
+            timing.timerEnable(timer_id);
+        }
+
         thread::spawn(machine_loop(
             running.clone(),
             interrupt.clone(),

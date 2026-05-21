@@ -10,7 +10,6 @@ use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::PCSPEAKER;
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::input::mouse::MOUSE;
-use crate::modules::video::sdlconsole::SdlConsole;
 use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga::Vga};
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
@@ -107,7 +106,7 @@ impl Machine {
         })))
     }
 
-    pub fn init(&mut self, console: SdlConsole) {
+    pub fn init(&mut self) {
         //description: "Generic XT clone with VGA, speed unlimited",
         let def = MACHINEDEF_t {
             speed: -1.0,
@@ -167,10 +166,10 @@ impl Machine {
         } else if speed < 0.0 {
             self.0.lock().unwrap().set_speed(-1.0);
         }
-        self.init_generic_xt(console);
+        self.init_generic_xt();
     }
 
-    fn init_generic_xt(&mut self, console: SdlConsole) {
+    fn init_generic_xt(&mut self) {
         let cpu: *mut CPU_t = self.0.lock().unwrap().cpu_ptr();
         let mut blaster = self.0.lock().unwrap().blaster.clone();
         let hwflags = self.0.lock().unwrap().hwflags;
@@ -250,6 +249,6 @@ impl Machine {
         let mut bios_disk = self.0.lock().unwrap().bios_disk.clone();
         bios_disk.init(self);
 
-        vga.init(self, console);
+        vga.init(self);
     }
 }
