@@ -31,14 +31,23 @@ impl MACHINE_t {
         for callee in callees {
             let req = match callee {
                 TimerCalleeId::Blaster => {
-                    let mut blaster = self.blaster.clone();
-                    let res = blaster.tick(self);
-                    if let Some(chan) = res.i8237_write_chan {
-                        let addr = self.i8237.next_address_w(chan); //silence
-                        self.write_memmap(addr, res.i8237_write_val);
-                    }
-                    if let Some(irq) = res.i8259_irq {
+                    let res = self.blaster.tick();
+                    if res.do_irq {
+                        let irq = self.blaster.irq();
                         self.pic8259.doirq(irq);
+                    }
+                    if res.needs_memory_fill {
+                        let dmachan = self.blaster.dmachan();
+                        let addr = self.i8237.next_address_w(dmachan); //silence
+                        self.write_memmap(addr, res.write_value);
+                    }
+                    if res.needs_sample_fill {
+                        let dmachan = self.blaster.dmachan();
+                        let addr = self.i8237.next_address_r(dmachan);
+                        let mut sample = self.read_memmap(addr) as i16;
+                        sample -= 128;
+                        sample *= 256;
+                        self.blaster.set_sample(sample);
                     }
                     res.timer_request
                 }
@@ -136,8 +145,7 @@ impl MACHINE_t {
     }
 
     pub fn read_memmap(&mut self, addr32: u32) -> u8 {
-        let memmap = self.CPU.memmap.clone();
-        if let Some(v) = memmap.read(addr32) {
+        if let Some(v) = self.CPU.memmap.read(addr32) {
             return v;
         }
         // start:0xA0000, count:0x20000
@@ -145,8 +153,7 @@ impl MACHINE_t {
     }
 
     pub fn write_memmap(&mut self, addr32: u32, value: u8) {
-        let mut memmap = self.CPU.memmap.clone();
-        if !memmap.write(addr32, value) {
+        if !self.CPU.memmap.write(addr32, value) {
             // start:0xA0000, count:0x20000
             self.vga.writememory(addr32 as u32, value);
         }

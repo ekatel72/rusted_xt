@@ -1,27 +1,26 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::machine::{MACHINE_t, Machine};
+use crate::cpu::types::CPU_t;
+use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::ffi::c_void;
-use std::cell::RefCell;
 use std::ptr;
-use std::rc::Rc;
 
 const cmd_E2_table: [i16; 9] = [0x01, -0x02, -0x04, 0x08, -0x10, 0x20, 0x40, -0x80, -106];
 const NUM_PORTS: usize = 16;
 
+#[derive(Default)]
 pub struct BlasterResponse {
-    pub i8259_irq: Option<u8>,
-    pub i8237_write_chan: Option<u8>,
-    pub i8237_write_val: u8,
     pub timer_request: Option<TimerRequest>,
+    pub write_value: u8,
+    pub do_irq: bool,
+    pub needs_sample_fill: bool,
+    pub needs_memory_fill: bool,
+    pub needs_interval_update: bool,
+    pub interval_timer_id: u32,
 }
 
-struct BLASTER_t {
+pub struct Blaster {
     dspenable: u8,
     sample: i16,
     readbuf: [u8; 16usize],
@@ -38,15 +37,13 @@ struct BLASTER_t {
     autoinit: u8,
     testreg: u8,
     silencedsp: u8,
-    dorecord: u8,
+    dorecord: bool,
     activedma: u8,
 }
 
-#[derive(Clone)]
-pub struct Blaster(Rc<RefCell<BLASTER_t>>);
 impl Blaster {
     pub fn new() -> Blaster {
-        Blaster(Rc::new(RefCell::new(BLASTER_t {
+        Blaster {
             dspenable: 0,
             sample: 0,
             readbuf: [0; 16usize],
@@ -63,24 +60,22 @@ impl Blaster {
             autoinit: 0,
             testreg: 0,
             silencedsp: 0,
-            dorecord: 0,
+            dorecord: false,
             activedma: 0,
-        })))
+        }
     }
 
-    pub fn init(&mut self, machine: &mut Machine, base: u16, dma: u8, irq: u8) {
+    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing, base: u16, dma: u8, irq: u8) {
         unsafe {
-            self.0.borrow_mut().dmachan = dma;
-            self.0.borrow_mut().irq = irq;
+            self.dmachan = dma;
+            self.irq = irq;
 
             let start: u16 = base;
             let range = start..(start + NUM_PORTS as u16);
             let read8_pair: PortsPair = (range.clone(), PortsCalleeId::BlasterRead);
             let write8_pair: PortsPair = (range, PortsCalleeId::BlasterWrite);
-            let cpu = machine.0.lock().unwrap().cpu_ptr();
             (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
 
-            let mut timing = machine.timing_clone();
             let timer = Timer {
                 interval: 22050,
                 previous: 0,
@@ -88,70 +83,61 @@ impl Blaster {
                 enabled: false,
             };
             let timer_id = timing.addTimer(timer);
-            self.0.borrow_mut().timer = timer_id;
+            self.timer = timer_id;
         }
     }
 
-    pub fn tick(&mut self, machine: &mut MACHINE_t) -> BlasterResponse {
+    pub fn tick(&mut self) -> BlasterResponse {
         //for DMA mode
-        let mut response = BlasterResponse {
-            i8237_write_chan: None,
-            i8237_write_val: 0,
-            i8259_irq: None,
-            timer_request: None,
-        };
-        let mut ref_mut = self.0.borrow_mut();
-        let silencedsp = ref_mut.silencedsp;
-        let dorecord = ref_mut.dorecord;
-        let dmachan = ref_mut.dmachan;
+        let mut response = BlasterResponse::default();
+        let silencedsp = self.silencedsp;
+        let dorecord = self.dorecord;
         if silencedsp == 0 {
-            if dorecord == 0 {
-                let addr = machine.i8237.next_address_r(dmachan);
-                ref_mut.sample = machine.read_memmap(addr) as i16;
-                ref_mut.sample -= 128;
-                ref_mut.sample *= 256;
+            if !dorecord {
+                response.needs_sample_fill = true;
             } else {
-                response.i8237_write_chan = Some(dmachan);
-                response.i8237_write_val = 128;
+                response.needs_memory_fill = true;
+                response.write_value = 128;
             }
         } else {
-            ref_mut.sample = 0;
+            self.sample = 0;
         }
 
-        ref_mut.dmacount += 1;
-        let dmacount = ref_mut.dmacount;
-        let dmalen = ref_mut.dmalen;
+        self.dmacount += 1;
+        let dmacount = self.dmacount;
+        let dmalen = self.dmalen;
         if dmacount == dmalen {
-            ref_mut.dmacount = 0;
-            let irq = ref_mut.irq;
-            response.i8259_irq = Some(irq);
-            let autoinit = ref_mut.autoinit;
+            self.dmacount = 0;
+            response.do_irq = true;
+            let autoinit = self.autoinit;
             if autoinit == 0 {
-                ref_mut.activedma = 0;
-                let timer_id = ref_mut.timer;
+                self.activedma = 0;
+                let timer_id = self.timer;
                 response.timer_request = Some(TimerRequest {
                     enabled: false,
                     id: timer_id,
                 });
             }
         }
-        let dspenable = ref_mut.dspenable;
+        let dspenable = self.dspenable;
         if dspenable == 0 {
-            ref_mut.sample = 0;
+            self.sample = 0;
         }
         response
     }
 
-    pub fn write(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
+    pub fn write(&mut self, portnum: u16, value: u8) -> BlasterResponse {
+        let mut res = BlasterResponse::default();
         match portnum & 0x0F {
             0x06 => {
                 if value == 0 {
                     self.reset();
                 }
             }
-            0x0C => self.write_cmd(machine, value), //DSP write (command/data)
+            0x0C => self.write_cmd(value, &mut res), //DSP write (command/data)
             _ => {}
         }
+        res
     }
 
     pub fn read(&mut self, portnum: u16) -> u8 {
@@ -159,7 +145,7 @@ impl Blaster {
             0x0A => self.get_readbuf(),
             0x0C => 0x00,
             0x0E => {
-                if self.0.borrow().readlen > 0 {
+                if self.readlen > 0 {
                     0x80
                 } else {
                     0x00
@@ -169,106 +155,120 @@ impl Blaster {
         }
     }
 
+    pub fn set_sample(&mut self, value: i16) {
+        self.sample = value;
+    }
+
+    pub fn dmachan(&self) -> u8 {
+        self.dmachan
+    }
+
+    pub fn irq(&self) -> u8 {
+        self.irq
+    }
+
+    pub fn samplerate(&self) -> f64 {
+        self.samplerate
+    }
+
     fn put_readbuf(&mut self, value: u8) {
-        let mut ref_mut = self.0.borrow_mut();
-        if ref_mut.readlen >= 16 {
+        if self.readlen >= 16 {
             return;
         }
 
-        let idx = ref_mut.readlen as usize;
-        ref_mut.readlen += 1;
-        ref_mut.readbuf[idx] = value;
+        let idx = self.readlen as usize;
+        self.readlen += 1;
+        self.readbuf[idx] = value;
     }
 
     fn reset(&mut self) {
         {
-            let mut ref_mut = self.0.borrow_mut();
-            ref_mut.dspenable = 0;
-            ref_mut.sample = 0;
-            ref_mut.readlen = 0;
+            self.dspenable = 0;
+            self.sample = 0;
+            self.readlen = 0;
         }
         self.put_readbuf(0xAA);
     }
 
-    fn write_cmd(&mut self, machine: &mut MACHINE_t, value: u8) {
-        let lastcmd = self.0.borrow().lastcmd;
+    fn write_cmd(&mut self, value: u8, response: &mut BlasterResponse) {
+        let lastcmd = self.lastcmd;
         match lastcmd {
             0x10 => {
                 //direct DAC, 8-bit
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.sample = value as i16;
-                ref_mut.sample -= 128;
-                ref_mut.sample *= 256;
-                ref_mut.lastcmd = 0;
+                self.sample = value as i16;
+                self.sample -= 128;
+                self.sample *= 256;
+                self.lastcmd = 0;
                 return;
             }
             0x14 | 0x24 => {
                 //DMA DAC, 8-bit
-                let mut ref_mut = self.0.borrow_mut();
-                if ref_mut.writehilo == 0 {
-                    ref_mut.dmalen = value as u32;
-                    ref_mut.writehilo = 1;
+                if self.writehilo == 0 {
+                    self.dmalen = value as u32;
+                    self.writehilo = 1;
                 } else {
-                    ref_mut.dmalen |= (value as u32) << 8;
-                    ref_mut.dmalen += 1;
-                    ref_mut.lastcmd = 0;
-                    ref_mut.dmacount = 0;
-                    ref_mut.silencedsp = 0;
-                    ref_mut.autoinit = 0;
-                    ref_mut.dorecord = 1;
-                    ref_mut.activedma = 1;
-                    let timer_id = ref_mut.timer;
-                    machine.timing.timerEnable(timer_id);
+                    self.dmalen |= (value as u32) << 8;
+                    self.dmalen += 1;
+                    self.lastcmd = 0;
+                    self.dmacount = 0;
+                    self.silencedsp = 0;
+                    self.autoinit = 0;
+                    self.dorecord = true;
+                    self.activedma = 1;
+                    let timer_id = self.timer;
+                    response.timer_request = Some(TimerRequest {
+                        id: timer_id,
+                        enabled: true,
+                    });
                 }
                 return;
             }
             0x40 => {
                 //set time constant
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.timeconst = value;
-                ref_mut.samplerate = 1000000.0 / (256.0 - value as f64);
+                self.timeconst = value;
+                self.samplerate = 1000000.0 / (256.0 - value as f64);
 
-                let timer_id = ref_mut.timer;
-                let samplerate = ref_mut.samplerate;
-                machine.timing.updateIntervalFreq(timer_id, samplerate);
-                ref_mut.lastcmd = 0;
+                response.needs_interval_update = true;
+                response.interval_timer_id = self.timer;
+                self.lastcmd = 0;
                 return;
             }
             0x48 => {
                 //set DMA block size
-                let mut ref_mut = self.0.borrow_mut();
-                if ref_mut.writehilo == 0 {
-                    ref_mut.dmalen = value as u32;
-                    ref_mut.writehilo = 1;
+                if self.writehilo == 0 {
+                    self.dmalen = value as u32;
+                    self.writehilo = 1;
                 } else {
-                    ref_mut.dmalen |= (value as u32) << 8;
-                    ref_mut.dmalen += 1;
-                    ref_mut.lastcmd = 0;
+                    self.dmalen |= (value as u32) << 8;
+                    self.dmalen += 1;
+                    self.lastcmd = 0;
                 }
                 return;
             }
             0x80 => {
                 //silence DAC
-                let mut ref_mut = self.0.borrow_mut();
-                if ref_mut.writehilo == 0 {
-                    ref_mut.dmalen = value as u32;
-                    ref_mut.writehilo = 1;
+                if self.writehilo == 0 {
+                    self.dmalen = value as u32;
+                    self.writehilo = 1;
                 } else {
-                    ref_mut.dmalen |= (value as u32) << 8;
-                    ref_mut.dmalen += 1;
-                    ref_mut.lastcmd = 0;
-                    ref_mut.dmacount = 0;
-                    ref_mut.silencedsp = 1;
-                    ref_mut.autoinit = 0;
-                    let timer_id = ref_mut.timer;
-                    machine.timing.timerEnable(timer_id);
+                    self.dmalen |= (value as u32) << 8;
+                    self.dmalen += 1;
+                    self.lastcmd = 0;
+                    self.dmacount = 0;
+                    self.silencedsp = 1;
+                    self.autoinit = 0;
+                    let timer_id = self.timer;
+                    response.timer_request = Some(TimerRequest {
+                        enabled: true,
+                        id: timer_id,
+                    });
                 }
                 return;
             }
             0xE0 => {
                 //DSP identification (returns bitwise NOT of data byte)
                 self.put_readbuf(!value);
-                self.0.borrow_mut().lastcmd = 0;
+                self.lastcmd = 0;
                 return;
             }
             0xE2 => {
@@ -280,68 +280,70 @@ impl Blaster {
                     }
                 }
                 val += cmd_E2_table[8];
-                let mut ref_mut = self.0.borrow_mut();
-                let dmachan = ref_mut.dmachan;
-                let addr = machine.i8237.next_address_w(dmachan);
-                machine.write_memmap(addr, val as u8);
-                ref_mut.lastcmd = 0;
+                response.needs_memory_fill = true;
+                response.write_value = val as u8;
+                self.lastcmd = 0;
                 return;
             }
             0xE4 => {
                 //write test register
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.testreg = value;
-                ref_mut.lastcmd = 0;
+                self.testreg = value;
+                self.lastcmd = 0;
                 return;
             }
             _ => {}
         }
 
         match value {
-            0x10 => {}                                        //direct DAC, 8-bit
-            0x14 | 0x24 => self.0.borrow_mut().writehilo = 0, //DMA DAC, 8-bit
+            0x10 => {}                         //direct DAC, 8-bit
+            0x14 | 0x24 => self.writehilo = 0, //DMA DAC, 8-bit
             0x1C | 0x2C => {
                 //auto-initialize DMA DAC, 8-bit
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.dmacount = 0;
-                ref_mut.silencedsp = 0;
-                ref_mut.autoinit = 1;
-                ref_mut.dorecord = if value == 0x2C { 1 } else { 0 };
-                ref_mut.activedma = 1;
-                let timer_id = ref_mut.timer;
-                machine.timing.timerEnable(timer_id);
+                self.dmacount = 0;
+                self.silencedsp = 0;
+                self.autoinit = 1;
+                self.dorecord = value == 0x2C;
+                self.activedma = 1;
+                let timer_id = self.timer;
+                response.timer_request = Some(TimerRequest {
+                    enabled: true,
+                    id: timer_id,
+                });
             }
             0x20 => self.put_readbuf(128), //direct DAC, 8-bit record
             0x40 => {}                     //set time constant
             0x48 => {
                 //set DMA block size
-                self.0.borrow_mut().writehilo = 0;
+                self.writehilo = 0;
             }
-            0x80 => self.0.borrow_mut().writehilo = 0, //silence DAC
+            0x80 => self.writehilo = 0, //silence DAC
             0xD0 => {
                 //halt DMA operation, 8-bit
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.activedma = 0;
-                let timer_id = ref_mut.timer;
-                machine.timing.timerDisable(timer_id);
+                self.activedma = 0;
+                let timer_id = self.timer;
+                response.timer_request = Some(TimerRequest {
+                    enabled: false,
+                    id: timer_id,
+                });
             }
             0xD1 => {
                 //speaker on
-                self.0.borrow_mut().dspenable = 1;
+                self.dspenable = 1;
             }
-            0xD3 => self.0.borrow_mut().dspenable = 0, //speaker off
+            0xD3 => self.dspenable = 0, //speaker off
             0xD4 => {
                 //continue DMA operation, 8-bit
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.activedma = 1;
-                let timer_id = ref_mut.timer;
-                machine.timing.timerEnable(timer_id);
+                self.activedma = 1;
+                let timer_id = self.timer;
+                response.timer_request = Some(TimerRequest {
+                    enabled: true,
+                    id: timer_id,
+                });
             }
             0xDA => {
                 //exit auto-initialize DMA operation, 8-bit
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.activedma = 0;
-                ref_mut.autoinit = 0;
+                self.activedma = 0;
+                self.autoinit = 0;
             }
             0xE0 => {} //DSP identification (returns bitwise NOT of data byte)
             0xE1 => {
@@ -352,28 +354,26 @@ impl Blaster {
             0xE2 => {} //DMA identification write
             0xE4 => {} //write test register
             0xE8 => {
-                let testreg = self.0.borrow().testreg;
+                let testreg = self.testreg;
                 self.put_readbuf(testreg);
             } //read test register
             0xF2 => {
-                let irq = self.0.borrow().irq;
-                machine.pic8259.doirq(irq)
+                response.do_irq = true;
             } //trigger 8-bit IRQ
             0xF8 => self.put_readbuf(0), //Undocumented
             _ => {}
         }
-        self.0.borrow_mut().lastcmd = value;
+        self.lastcmd = value;
     }
 
     fn get_readbuf(&mut self) -> u8 {
         unsafe {
-            let mut ref_mut = self.0.borrow_mut();
-            let ret = ref_mut.readbuf[0];
-            if ref_mut.readlen > 0 {
-                ref_mut.readlen -= 1;
+            let ret = self.readbuf[0];
+            if self.readlen > 0 {
+                self.readlen -= 1;
             }
-            let dst = ref_mut.readbuf.as_mut_ptr() as *mut c_void;
-            let src = (ref_mut.readbuf.as_ptr() as *const c_void).add(1);
+            let dst = self.readbuf.as_mut_ptr() as *mut c_void;
+            let src = (self.readbuf.as_ptr() as *const c_void).add(1);
             ptr::copy(src, dst, 15);
 
             return ret;

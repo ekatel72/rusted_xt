@@ -1,8 +1,3 @@
-#![allow(non_snake_case)]
-
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use crate::timing::Timing;
 use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId};
 
@@ -12,26 +7,20 @@ pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
 pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
 const PC_SPEAKER_MOVEMENT: i16 = 800;
 
-#[derive(Debug, Copy, Clone)]
-pub struct PCSPEAKER_t {
+#[derive(Debug, Default)]
+pub struct PcSpeaker {
     gateSelect: u8,
     gate: [u8; 2usize],
     amplitude: i16,
 }
 
-#[derive(Clone)]
-pub struct PCSPEAKER(Rc<RefCell<PCSPEAKER_t>>);
-impl PCSPEAKER {
-    pub fn new() -> PCSPEAKER {
-        PCSPEAKER(Rc::new(RefCell::new(PCSPEAKER_t {
-            gateSelect: 0,
-            gate: [0; 2usize],
-            amplitude: 0,
-        })))
+impl PcSpeaker {
+    pub fn new() -> PcSpeaker {
+        PcSpeaker::default()
     }
 
     pub fn init(&mut self, mut timing: Timing) {
-        self.0.borrow_mut().gateSelect = PC_SPEAKER_GATE_DIRECT;
+        self.gateSelect = PC_SPEAKER_GATE_DIRECT;
         let timer = Timer {
             interval: SAMPLE_RATE as u64,
             previous: 0,
@@ -46,39 +35,38 @@ impl PCSPEAKER {
         if gate >= 2 {
             return;
         }
-        self.0.borrow_mut().gate[gate as usize] = value;
+        self.gate[gate as usize] = value;
     }
 
     pub fn selectGate(&mut self, value: u8) {
-        self.0.borrow_mut().gateSelect = value;
+        self.gateSelect = value;
     }
 
     pub fn tick(&mut self) {
-        let mut ref_mut = self.0.borrow_mut();
-        if ref_mut.gateSelect == PC_SPEAKER_USE_TIMER2 {
-            if ref_mut.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
-                && ref_mut.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
+        if self.gateSelect == PC_SPEAKER_USE_TIMER2 {
+            if self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
+                && self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
             {
-                if ref_mut.amplitude < 15000 {
-                    ref_mut.amplitude += PC_SPEAKER_MOVEMENT;
+                if self.amplitude < 15000 {
+                    self.amplitude += PC_SPEAKER_MOVEMENT;
                 }
-            } else if ref_mut.amplitude > 0 {
-                ref_mut.amplitude -= PC_SPEAKER_MOVEMENT;
+            } else if self.amplitude > 0 {
+                self.amplitude -= PC_SPEAKER_MOVEMENT;
             }
         } else {
-            if ref_mut.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
-                if ref_mut.amplitude < 15000 {
-                    ref_mut.amplitude += PC_SPEAKER_MOVEMENT;
+            if self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
+                if self.amplitude < 15000 {
+                    self.amplitude += PC_SPEAKER_MOVEMENT;
                 }
-            } else if ref_mut.amplitude > 0 {
-                ref_mut.amplitude -= PC_SPEAKER_MOVEMENT;
+            } else if self.amplitude > 0 {
+                self.amplitude -= PC_SPEAKER_MOVEMENT;
             }
         }
-        if ref_mut.amplitude > 15000 {
-            ref_mut.amplitude = 15000;
+        if self.amplitude > 15000 {
+            self.amplitude = 15000;
         }
-        if ref_mut.amplitude < 0 {
-            ref_mut.amplitude = 0;
+        if self.amplitude < 0 {
+            self.amplitude = 0;
         }
     }
 

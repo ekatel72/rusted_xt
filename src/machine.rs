@@ -7,7 +7,7 @@ use crate::chipset::{
 };
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
-use crate::modules::audio::pcspeaker::PCSPEAKER;
+use crate::modules::audio::pcspeaker::PcSpeaker;
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::input::mouse::MOUSE;
 use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga::Vga};
@@ -67,7 +67,7 @@ pub struct MACHINE_t {
     pub uart: [Uart; 2usize],
     pub OPL3: Opl3,
     pub blaster: Blaster,
-    pub pcspeaker: PCSPEAKER,
+    pub pcspeaker: PcSpeaker,
     pub KeyState: KEYSTATE_t,
     pub bios_disk: BiosDisk,
     pub mouse: MOUSE,
@@ -96,7 +96,7 @@ impl Machine {
             uart: [Uart::new(), Uart::new()],
             OPL3: Opl3::new(),
             blaster: Blaster::new(),
-            pcspeaker: PCSPEAKER::new(),
+            pcspeaker: PcSpeaker::new(),
             KeyState: KEYSTATE_t::new(),
             bios_disk: BiosDisk::new(),
             mouse: MOUSE::new(),
@@ -139,11 +139,15 @@ impl Machine {
             },
         ];
         //Initialize machine memory map
-        let mut memmap = self.0.lock().unwrap().CPU.memmap.clone();
         for mem in arr.iter() {
             let mut temp: Vec<u8> = vec![0; mem.size as usize];
             if mem.memtype == MACHINE_MEM_RAM {
-                memmap.register_memories(mem.start, mem.size, temp.as_mut_ptr(), temp.as_mut_ptr());
+                self.0.lock().unwrap().CPU.memmap.register_memories(
+                    mem.start,
+                    mem.size,
+                    temp.as_mut_ptr(),
+                    temp.as_mut_ptr(),
+                );
             } else if mem.memtype == MACHINE_MEM_ROM {
                 if let Ok(buf) = fs::read(mem.filename) {
                     if buf.len() != mem.size as usize {
@@ -153,7 +157,12 @@ impl Machine {
                 } else if mem.required == MACHINE_ROM_REQUIRED {
                     panic!("Reading ROM failed");
                 }
-                memmap.register_memories(mem.start, mem.size, temp.as_mut_ptr(), null_mut());
+                self.0.lock().unwrap().CPU.memmap.register_memories(
+                    mem.start,
+                    mem.size,
+                    temp.as_mut_ptr(),
+                    null_mut(),
+                );
             }
             self.0.lock().unwrap().memory.push(temp);
         }
@@ -171,7 +180,6 @@ impl Machine {
 
     fn init_generic_xt(&mut self) {
         let cpu: *mut CPU_t = self.0.lock().unwrap().cpu_ptr();
-        let mut blaster = self.0.lock().unwrap().blaster.clone();
         let hwflags = self.0.lock().unwrap().hwflags;
         let mut timing = self.timing_clone();
         let mut vga = self.0.lock().unwrap().vga.clone();
@@ -184,7 +192,11 @@ impl Machine {
 
         //check machine HW flags and init devices accordingly
         if (hwflags & MACHINE_HW_BLASTER) != 0 && (hwflags & MACHINE_HW_SKIP_BLASTER) == 0 {
-            blaster.init(self, 0x220, 1, 5);
+            self.0
+                .lock()
+                .unwrap()
+                .blaster
+                .init(cpu, timing.clone(), 0x220, 1, 5);
             self.0.lock().unwrap().OPL3.init(cpu);
             self.0.lock().unwrap().mixBlaster = 1;
             self.0.lock().unwrap().mixOPL = 1;

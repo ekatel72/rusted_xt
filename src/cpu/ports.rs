@@ -107,8 +107,29 @@ impl Ports {
                     return;
                 }
                 PortsCalleeId::BlasterWrite => {
-                    let mut blaster = machine.blaster.clone();
-                    blaster.write(machine, portnum, value);
+                    let res = machine.blaster.write(portnum, value);
+                    if res.needs_interval_update {
+                        let samplerate = machine.blaster.samplerate();
+                        machine
+                            .timing
+                            .updateIntervalFreq(res.interval_timer_id, samplerate);
+                    }
+                    if res.do_irq {
+                        let irq = machine.blaster.irq();
+                        machine.pic8259.doirq(irq);
+                    }
+                    if res.needs_memory_fill {
+                        let dmachan = machine.blaster.dmachan();
+                        let addr = machine.i8237.next_address_w(dmachan);
+                        machine.write_memmap(addr, res.write_value);
+                    }
+                    if let Some(t_req) = res.timer_request {
+                        if t_req.enabled {
+                            machine.timing.timerEnable(t_req.id);
+                        } else {
+                            machine.timing.timerDisable(t_req.id);
+                        }
+                    }
                     return;
                 }
                 PortsCalleeId::Opl3Write => {
@@ -147,8 +168,7 @@ impl Ports {
                     return val;
                 }
                 PortsCalleeId::BlasterRead => {
-                    let mut blaster = machine.blaster.clone();
-                    return blaster.read(portnum);
+                    return machine.blaster.read(portnum);
                 }
                 PortsCalleeId::Opl3Read => return machine.OPL3.read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
