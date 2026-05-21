@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::uart::{McrCb, UART};
+use crate::chipset::uart::{McrCb, Uart};
 use core::ffi::c_void;
 use core::ptr;
 use std::cell::RefCell;
@@ -86,7 +86,7 @@ impl MOUSE {
         self.addbuf(yrel as u8 & 0x3F);
     }
 
-    pub fn tick(&mut self, uart: &[UART; 2usize]) -> MouseResponse {
+    pub fn tick(&mut self, uart: &[Uart; 2usize]) -> MouseResponse {
         unsafe {
             let mut response = MouseResponse {
                 rxdata_uart_index: None,

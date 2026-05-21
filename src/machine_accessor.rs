@@ -1,4 +1,3 @@
-use crate::chipset::uart::UART;
 use crate::machine::*;
 use crate::types::TimerCalleeId;
 use crate::{
@@ -16,10 +15,6 @@ impl Machine {
 
     pub fn mouse_clone(&mut self) -> MOUSE {
         self.0.lock().unwrap().mouse.clone()
-    }
-
-    pub fn uart_clone(&mut self, index: usize) -> UART {
-        self.0.lock().unwrap().UART.get_mut(index).unwrap().clone()
     }
 
     pub fn spd_ctrl_clone(&mut self) -> SpeedControl {
@@ -48,17 +43,17 @@ impl MACHINE_t {
                         self.write_memmap(addr, res.i8237_write_val);
                     }
                     if let Some(irq) = res.i8259_irq {
-                        self.i8259.doirq(irq);
+                        self.pic8259.doirq(irq);
                     }
                     res.timer_request
                 }
                 TimerCalleeId::I8253 => {
-                    let res = self.i8253.tick();
+                    let res = self.pit8253.tick();
                     if let Some(gate) = res.speaker_gate {
                         self.pcspeaker.setGateState(gate, res.speaker_value);
                     }
                     if let Some(irq) = res.i8259_irq {
-                        self.i8259.doirq(irq);
+                        self.pic8259.doirq(irq);
                     }
                     None
                 }
@@ -71,10 +66,10 @@ impl MACHINE_t {
                     None
                 }
                 TimerCalleeId::Mouse => {
-                    let res = self.mouse.tick(&self.UART);
+                    let res = self.mouse.tick(&self.uart);
                     if let Some(idx) = res.rxdata_uart_index {
-                        if let Some(i8259_irq) = self.UART[idx].rxdata(res.rxdata_value) {
-                            self.i8259.doirq(i8259_irq);
+                        if let Some(i8259_irq) = self.uart[idx].rxdata(res.rxdata_value) {
+                            self.pic8259.doirq(i8259_irq);
                         }
                     }
                     None
@@ -118,7 +113,7 @@ impl MACHINE_t {
     }
 
     pub fn do_irq_i8259(&mut self, val: u8) {
-        self.i8259.doirq(val);
+        self.pic8259.doirq(val);
     }
 
     pub fn speed(&mut self) -> f64 {

@@ -1,45 +1,27 @@
-#![allow(non_snake_case)]
-
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
-use crate::machine::MACHINE_t;
-use crate::modules::audio::pcspeaker::{
-    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
-};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId};
 
 const NUM_PORTS: usize = 6;
 
 #[allow(unused)]
-#[derive(Clone)]
-pub struct I8255_t {
+#[derive(Debug, Default)]
+pub struct I8255 {
     sw2: u8,
     portA: u8,
     portB: u8,
     portC: u8,
 }
 
-#[derive(Clone)]
-pub struct I8255(Rc<RefCell<I8255_t>>);
 impl I8255 {
     pub fn new() -> I8255 {
-        I8255(Rc::new(RefCell::new(I8255_t {
-            sw2: 0,
-            portA: 0,
-            portB: 0,
-            portC: 0,
-        })))
+        I8255::default()
     }
 
     pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
         unsafe {
-            let cloned = self.0.clone();
-            let mut ref_mut = cloned.borrow_mut();
-            ref_mut.sw2 = 0x46;
+            self.sw2 = 0x46;
 
             let start: u16 = 0x60;
             let range = start..(start + NUM_PORTS as u16);
@@ -59,45 +41,29 @@ impl I8255 {
 
     pub fn tick(&mut self) {
         //simulate DRAM refresh toggle, many BIOSes require this...
-        self.0.borrow_mut().portB ^= 0x10;
+        self.portB ^= 0x10;
     }
 
-    pub fn readport(&mut self, machine: &MACHINE_t, portnum: u16) -> u8 {
-        let ref_mut = self.0.borrow_mut();
+    pub fn readport(&mut self, portnum: u16) -> Option<u8> {
         match portnum & 7 {
-            0 => return machine.scancode(),
-            1 => return ref_mut.portB,
+            0 => return None,
+            1 => return Some(self.portB),
             2 => {
-                if (ref_mut.portB & 8) != 0 {
-                    return ref_mut.sw2 >> 4;
+                if (self.portB & 8) != 0 {
+                    return Some(self.sw2 >> 4);
                 }
-                return ref_mut.sw2 & 0x0F;
+                return Some(self.sw2 & 0x0F);
             }
             _ => {}
         }
-        0xFF
+        Some(0xFF)
     }
 
-    pub fn writeport(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
-        let mut ref_mut = self.0.borrow_mut();
-        match portnum & 7 {
-            0 => {
-                machine.set_scancode(0xAA);
-            }
-            1 => {
-                let mut spk = machine.pcspeaker.clone();
-                if value & 0x01 != 0 {
-                    spk.selectGate(PC_SPEAKER_USE_TIMER2);
-                } else {
-                    spk.selectGate(PC_SPEAKER_USE_DIRECT);
-                }
-                spk.setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
-                if (value & 0x40 != 0) && (ref_mut.portB & 0x40) == 0 {
-                    machine.set_scancode(0xAA);
-                }
-                ref_mut.portB = (value & 0xEF) | (ref_mut.portB & 0x10);
-            }
-            _ => {}
-        }
+    pub fn portB(&self) -> u8 {
+        self.portB
+    }
+
+    pub fn set_portB(&mut self, value: u8) {
+        self.portB = value;
     }
 }

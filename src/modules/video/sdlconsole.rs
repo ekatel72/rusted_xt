@@ -132,7 +132,7 @@ impl SdlConsole {
             let s = {
                 let mut ref_mut = self.0.borrow_mut();
                 let idx = min(ref_mut.frameIdx as usize, ref_mut.frameTime.len() - 1);
-                ref_mut.frameTime[idx] = curtime - lasttime;
+                ref_mut.frameTime[idx] = curtime.saturating_sub(lasttime);
                 ref_mut.frameIdx += 1;
                 if ref_mut.frameIdx >= 30 {
                     ref_mut.frameIdx = 0;

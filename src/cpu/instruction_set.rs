@@ -693,7 +693,7 @@ pub fn cpu_interruptCheck(machine: &mut MACHINE_t) {
     unsafe {
         let cpu: *mut CPU_t = machine.cpu_ptr();
         /* get next interrupt from the i8259, if any */
-        let i8259 = &mut machine.i8259;
+        let i8259 = &mut machine.pic8259;
         if (*cpu).trap_toggle == 0 && ((*cpu).ifl != 0 && (i8259.irr() & !i8259.imr()) != 0) {
             (*cpu).hltstate = 0;
             let nextintr = i8259.nextintr();

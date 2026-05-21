@@ -3,6 +3,9 @@
 #![allow(non_upper_case_globals)]
 
 use crate::machine::MACHINE_t;
+use crate::modules::audio::pcspeaker::{
+    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
+};
 use crate::rtc::rtc_read;
 use std::ops::Range;
 
@@ -14,12 +17,12 @@ pub enum PortsCalleeId {
     I8237ReadPage,
     I8237WritePort,
     I8237WritePage,
-    I8253Read,
-    I8253Write,
+    Pit8253Read,
+    Pit8253Write,
     I8255ReadPort,
     I8255WritePort,
-    I8259Read,
-    I8259Write,
+    Pic8259Read,
+    Pic8259Write,
     UartReadPort,
     UartWritePort,
     BlasterRead,
@@ -63,24 +66,43 @@ impl Ports {
                     machine.i8237.writepage(portnum, value);
                     return;
                 }
-                PortsCalleeId::I8253Write => {
-                    machine.i8253.write(portnum, value);
+                PortsCalleeId::Pit8253Write => {
+                    machine.pit8253.write(portnum, value);
                     return;
                 }
                 PortsCalleeId::I8255WritePort => {
-                    let mut i8255 = machine.i8255.clone();
-                    i8255.writeport(machine, portnum, value);
+                    match portnum & 7 {
+                        0 => {
+                            machine.set_scancode(0xAA);
+                        }
+                        1 => {
+                            let portB = machine.i8255.portB();
+                            if value & 0x01 != 0 {
+                                machine.pcspeaker.selectGate(PC_SPEAKER_USE_TIMER2);
+                            } else {
+                                machine.pcspeaker.selectGate(PC_SPEAKER_USE_DIRECT);
+                            }
+                            machine
+                                .pcspeaker
+                                .setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
+                            if (value & 0x40 != 0) && (portB & 0x40) == 0 {
+                                machine.set_scancode(0xAA);
+                            }
+                            machine.i8255.set_portB((value & 0xEF) | (portB & 0x10));
+                        }
+                        _ => {}
+                    }
                     return;
                 }
-                PortsCalleeId::I8259Write => {
-                    machine.i8259.write(portnum, value);
+                PortsCalleeId::Pic8259Write => {
+                    machine.pic8259.write(portnum, value);
                     return;
                 }
                 PortsCalleeId::UartWritePort => {
                     let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
-                    let i8259_irq = machine.UART[idx].writeport(portnum, value);
+                    let i8259_irq = machine.uart[idx].writeport(portnum, value);
                     if let Some(irq) = i8259_irq {
-                        machine.i8259.doirq(irq);
+                        machine.pic8259.doirq(irq);
                     }
                     return;
                 }
@@ -108,18 +130,19 @@ impl Ports {
             match id {
                 PortsCalleeId::I8237ReadPort => return machine.i8237.readport(portnum),
                 PortsCalleeId::I8237ReadPage => return machine.i8237.readpage(portnum),
-                PortsCalleeId::I8253Read => return machine.i8253.read(portnum),
+                PortsCalleeId::Pit8253Read => return machine.pit8253.read(portnum),
                 PortsCalleeId::I8255ReadPort => {
-                    let mut i8255 = machine.i8255.clone();
-                    return i8255.readport(machine, portnum);
+                    if let Some(v) = machine.i8255.readport(portnum) {
+                        return v;
+                    }
+                    return machine.scancode();
                 }
-                PortsCalleeId::I8259Read => return machine.i8259.read(portnum),
+                PortsCalleeId::Pic8259Read => return machine.pic8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
                     let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
-                    let uart = machine.UART[idx].clone();
-                    let (val, irq) = uart.readport(portnum);
+                    let (val, irq) = machine.uart[idx].readport(portnum);
                     if let Some(irq) = irq {
-                        machine.i8259.doirq(irq);
+                        machine.pic8259.doirq(irq);
                     }
                     return val;
                 }

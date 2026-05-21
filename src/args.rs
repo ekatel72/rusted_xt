@@ -111,12 +111,11 @@ fn init_uart(
     type_: &UartType,
 ) {
     let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
-    let mut uart = machine.uart_clone(idx);
     let mut mouse = machine.mouse_clone();
     let mut timing = machine.timing_clone();
     match type_ {
         UartType::Mouse => {
-            uart.init(
+            machine.0.lock().unwrap().uart[idx].init(
                 cpu,
                 base,
                 irq,
@@ -135,7 +134,15 @@ fn init_uart(
             timing.addTimer(timer);
         }
         UartType::None => {
-            uart.init(cpu, base, irq, None, null_mut(), None, null_mut());
+            machine.0.lock().unwrap().uart[idx].init(
+                cpu,
+                base,
+                irq,
+                None,
+                null_mut(),
+                None,
+                null_mut(),
+            );
         }
     }
 }

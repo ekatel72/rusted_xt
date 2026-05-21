@@ -357,7 +357,7 @@ impl Blaster {
             } //read test register
             0xF2 => {
                 let irq = self.0.borrow().irq;
-                machine.i8259.doirq(irq)
+                machine.pic8259.doirq(irq)
             } //trigger 8-bit IRQ
             0xF8 => self.put_readbuf(0), //Undocumented
             _ => {}

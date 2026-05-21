@@ -2,7 +2,9 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use crate::chipset::{i8237::I8237, i8253::I8253, i8255::I8255, i8259::I8259, uart::UART};
+use crate::chipset::{
+    i8237::I8237A, i8255::I8255, pic8259::Pic8259A, pit8253::Pit8253, uart::Uart,
+};
 use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::PCSPEAKER;
@@ -59,11 +61,11 @@ pub struct MACHINE_t {
     pub speed: f64,
     pub memory: Vec<Vec<u8>>,
     pub CPU: CPU_t,
-    pub i8259: I8259,
-    pub i8253: I8253,
-    pub i8237: I8237,
+    pub pic8259: Pic8259A,
+    pub pit8253: Pit8253,
+    pub i8237: I8237A,
     pub i8255: I8255,
-    pub UART: [UART; 2usize],
+    pub uart: [Uart; 2usize],
     pub OPL3: Opl3,
     pub blaster: Blaster,
     pub pcspeaker: PCSPEAKER,
@@ -88,11 +90,11 @@ impl Machine {
             speed: 0.0,
             memory: Vec::new(),
             CPU: CPU_t::new(),
-            i8259: I8259::new(),
-            i8253: I8253::new(),
-            i8237: I8237::new(),
+            pic8259: Pic8259A::new(),
+            pit8253: Pit8253::new(),
+            i8237: I8237A::new(),
             i8255: I8255::new(),
-            UART: [UART::new(), UART::new()],
+            uart: [Uart::new(), Uart::new()],
             OPL3: Opl3::new(),
             blaster: Blaster::new(),
             pcspeaker: PCSPEAKER::new(),
@@ -175,8 +177,8 @@ impl Machine {
         let mut timing = self.timing_clone();
         let mut vga = self.0.lock().unwrap().vga.clone();
         cpu_reset(cpu);
-        self.0.lock().unwrap().i8259.init(cpu);
-        self.0.lock().unwrap().i8253.init(cpu, timing.clone());
+        self.0.lock().unwrap().pic8259.init(cpu);
+        self.0.lock().unwrap().pit8253.init(cpu, timing.clone());
         self.0.lock().unwrap().i8237.init(cpu);
         self.0.lock().unwrap().i8255.init(cpu, timing.clone());
         self.0.lock().unwrap().pcspeaker.init(timing.clone());
@@ -198,10 +200,10 @@ impl Machine {
 
         let mut mouse = self.mouse_clone();
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            self.0.lock().unwrap().UART[0].init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
+            self.0.lock().unwrap().uart[0].init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
-            self.0.lock().unwrap().UART[0].init(
+            self.0.lock().unwrap().uart[0].init(
                 cpu,
                 0x3F8,
                 4,
@@ -222,10 +224,10 @@ impl Machine {
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            self.0.lock().unwrap().UART[1].init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
+            self.0.lock().unwrap().uart[1].init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
-            self.0.lock().unwrap().UART[1].init(
+            self.0.lock().unwrap().uart[1].init(
                 cpu,
                 0x2F8,
                 3,
