@@ -4,16 +4,14 @@
 
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
-use crate::machine::{MACHINE_t, Machine};
 use crate::modules::video::sdlconsole::{WIN_HEIGHT, WIN_WIDTH};
+use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::cmp::{max, min};
 use core::mem::size_of;
 use core::ptr::null_mut;
-use std::cell::RefCell;
 use std::fs;
-use std::rc::Rc;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum VgaMode {
@@ -35,7 +33,14 @@ const VGA_FONTBASES: [u32; 8] = [
     0x0000, 0x4000, 0x8000, 0xC000, 0x2000, 0x6000, 0xA000, 0xE000,
 ];
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug)]
+pub struct VgaTimingRequest {
+    pub interval_update_vals: [(u32, u64); 2usize],
+    pub timer_requests: [TimerRequest; 2usize],
+    pub intervalfreq_update_val: Option<(u32, f64)>,
+}
+
+#[derive(Debug)]
 struct VGADAC_t {
     state: u8,
     index: u8,
@@ -43,12 +48,12 @@ struct VGADAC_t {
     pal: [[u8; 3usize]; 256usize],
 }
 
-struct _Vga {
+pub struct Vga {
     lockFPS: f64,
     palette: [[u8; 3usize]; 256usize],
     VBIOS: Vec<u8>,
     DAC: VGADAC_t,
-    framebuffer: Rc<RefCell<&'static mut [u32]>>,
+    framebuffer: &'static mut [u32],
     dots: u32,
     w: u32,
     h: u32,
@@ -101,14 +106,12 @@ struct _Vga {
     lastFPS: f64,
 }
 
-#[derive(Clone)]
-pub struct Vga(Rc<RefCell<_Vga>>);
 impl Vga {
     pub fn new() -> Vga {
         let framebuffer = vec![0u32; BUFFER_SIZE_Y * BUFFER_SIZE_X];
         let framebuffer: &'static mut [u32] = Box::leak(framebuffer.into_boxed_slice());
         let RAM: &mut [[u8; 65536]; 4] = Box::leak(Box::new([[0; 65536]; 4])); //4 planes
-        Vga(Rc::new(RefCell::new(_Vga {
+        Vga {
             lockFPS: 0.0,
             palette: [[0; 3usize]; 256usize],
             VBIOS: Vec::new(),
@@ -118,7 +121,7 @@ impl Vga {
                 step: 0,
                 pal: [[0; 3]; 256],
             },
-            framebuffer: Rc::new(RefCell::new(framebuffer)),
+            framebuffer: framebuffer,
             dots: 8,
             w: WIN_WIDTH,
             h: WIN_HEIGHT,
@@ -169,29 +172,26 @@ impl Vga {
             lastw: 0,
             lasth: 0,
             lastFPS: 0.0,
-        })))
+        }
     }
 
-    pub fn init(&mut self, machine: &mut Machine) {
+    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
         unsafe {
-            let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
-            let mut timing = machine.timing_clone();
             {
-                let ref_ = self.0.borrow();
-                let color = ref_.color(0);
+                let color = self.color(0);
                 for y in 0..WIN_HEIGHT as usize {
                     for x in 0..WIN_WIDTH as usize {
                         let idx = y * BUFFER_SIZE_X + x;
-                        ref_.framebuffer.borrow_mut()[idx] = color;
+                        self.framebuffer[idx] = color;
                     }
                 }
             }
 
-            let lockFPS = self.0.borrow().lockFPS;
+            let lockFPS = self.lockFPS;
             if lockFPS >= 1.0 {
-                self.0.borrow_mut().targetFPS = lockFPS;
+                self.targetFPS = lockFPS;
             }
-            let targetFPS = self.0.borrow().targetFPS;
+            let targetFPS = self.targetFPS;
             let timer = Timer {
                 interval: 4,
                 previous: 0,
@@ -221,11 +221,10 @@ impl Vga {
             }; //same here
             let hblankEndTimer = timing.addTimer(timer);
             {
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.drawTimer = drawTimer;
-                ref_mut.hblankTimer = hblankTimer;
-                ref_mut.hblankEndTimer = hblankEndTimer;
-                ref_mut.curScanline = 0;
+                self.drawTimer = drawTimer;
+                self.hblankTimer = hblankTimer;
+                self.hblankEndTimer = hblankEndTimer;
+                self.curScanline = 0;
             }
 
             let start: u16 = 0x3B4;
@@ -236,12 +235,11 @@ impl Vga {
 
             if let Ok(buf) = fs::read("roms/video/et4000.bin") {
                 if buf.len() == 32768 {
-                    let mut ref_mut = self.0.borrow_mut();
-                    ref_mut.VBIOS = buf;
+                    self.VBIOS = buf;
                     (*cpu).memmap.register_memories(
                         0xC0000,
                         32768,
-                        ref_mut.VBIOS.as_mut_ptr(),
+                        self.VBIOS.as_mut_ptr(),
                         null_mut(),
                     );
                     return;
@@ -253,218 +251,136 @@ impl Vga {
     }
 
     pub fn set_lockFPS(&mut self, fps: f64) {
-        self.0.borrow_mut().lockFPS = fps;
-    }
-
-    pub fn updateScanlineTiming(&mut self, machine: &mut MACHINE_t) {
-        let pixelclock: f64;
-        let (misc, crtcd00, crtcd02, crtcd03, crtcd06, crtcd07, crtcd10, dots) = {
-            let ref_ = self.0.borrow();
-            let misc = ref_.misc;
-            let crtcd00 = ref_.crtcd[0x00] as u64;
-            let crtcd02 = ref_.crtcd[0x02] as u64;
-            let crtcd03 = ref_.crtcd[0x03] as u64;
-            let crtcd06 = ref_.crtcd[0x06] as u64;
-            let crtcd07 = ref_.crtcd[0x07] as u64;
-            let crtcd10 = ref_.crtcd[0x10] as u64;
-            let dots = ref_.dots as u64;
-            (
-                misc, crtcd00, crtcd02, crtcd03, crtcd06, crtcd07, crtcd10, dots,
-            )
-        };
-        if (misc & 0x04) != 0 {
-            //pixel clock select
-            pixelclock = 28322000.0;
-        } else {
-            pixelclock = 25175000.0;
-        }
-        let (hblankstart, hblankend) = {
-            let mut ref_mut = self.0.borrow_mut();
-            ref_mut.hblankstart = crtcd02 * dots;
-            ref_mut.hblankend = (crtcd02 * dots) + (((crtcd03 & 0x1F) + 1) * dots);
-            let hblankstart = ref_mut.hblankstart;
-            let hblankend = ref_mut.hblankend;
-            (hblankstart, hblankend)
-        };
-        let (vblankend, vblankstart) = {
-            let mut ref_mut = self.0.borrow_mut();
-            ref_mut.hblanklen = hblankend - hblankstart;
-            ref_mut.vblankstart = crtcd10 | (crtcd07 & 0x04) << 6 | (crtcd07 & 0x80) << 2;
-            ref_mut.vblankend = crtcd06 | (crtcd07 & 0x01) << 8 | (crtcd07 & 0x20) << 4;
-            let vblankstart = ref_mut.vblankstart;
-            let vblankend = ref_mut.vblankend;
-            (vblankend, vblankstart)
-        };
-        let (vblanklen, hblanklen, htotal) = {
-            let mut ref_mut = self.0.borrow_mut();
-            ref_mut.vblanklen = vblankend - vblankstart;
-            ref_mut.htotal = crtcd00;
-            ref_mut.targetFPS =
-                pixelclock / ((crtcd00 as f64 + 5.0) * dots as f64 * vblankend as f64);
-            let hblanklen = ref_mut.hblanklen;
-            (vblankend - vblankstart, hblanklen, crtcd00)
-        };
-
-        let timing = &mut machine.timing;
-        let pixelclock_ratio = timing.freq() as f64 / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
-        {
-            let mut ref_mut = self.0.borrow_mut();
-            ref_mut.dispinterval = ((htotal as f64 + 5.0) * dots as f64 * pixelclock_ratio) as u64;
-            ref_mut.hblankinterval = (hblanklen as f64 * pixelclock_ratio) as u64;
-            ref_mut.vblankinterval =
-                (hblankend as f64 * vblanklen as f64 * pixelclock_ratio) as u64;
-            ref_mut.frameinterval = (hblankend as f64 * vblankend as f64 * pixelclock_ratio) as u64;
-
-            let lastw = ref_mut.lastw;
-            let w = ref_mut.w;
-            let lasth = ref_mut.lasth;
-            let h = ref_mut.h;
-            let lastFPS = ref_mut.lastFPS;
-            let targetFPS = ref_mut.targetFPS;
-            if (lastw != w) || (lasth != h) || (lastFPS != targetFPS) {
-                ref_mut.lastw = w;
-                ref_mut.lasth = h;
-                ref_mut.lastFPS = targetFPS;
-            }
-        }
-        let ref_ = self.0.borrow();
-        timing.updateInterval(ref_.hblankTimer, ref_.dispinterval);
-        timing.updateInterval(ref_.hblankEndTimer, ref_.hblankinterval);
-        timing.timerEnable(ref_.hblankTimer);
-        timing.timerDisable(ref_.hblankEndTimer);
-        if ref_.lockFPS == 0.0 {
-            timing.updateIntervalFreq(ref_.drawTimer, ref_.targetFPS);
-        }
+        self.lockFPS = fps;
     }
 
     pub fn render(&mut self) {
-        let mut ref_mut = self.0.borrow_mut();
-        let doRender = ref_mut.doRender;
-        let w = ref_mut.w;
-        let h = ref_mut.h;
+        let doRender = self.doRender;
+        let w = self.w;
+        let h = self.h;
         if doRender {
-            ref_mut.update(0, 0, w - 1, h - 1);
-            ref_mut.doRender = false;
+            self.update(0, 0, w - 1, h - 1);
+            self.doRender = false;
         }
     }
 
-    pub fn texture_data(&mut self) -> Option<(Rc<RefCell<&'static mut [u32]>>, usize)> {
-        let mut ref_mut = self.0.borrow_mut();
-        let doBlit = ref_mut.doBlit;
+    pub fn texture_data(&mut self) -> Option<(&[u32], usize)> {
+        let doBlit = self.doBlit;
         if doBlit {
-            ref_mut.doBlit = false;
-            let pixels = ref_mut.framebuffer.clone();
+            self.doBlit = false;
+            let pixels = &self.framebuffer;
             return Some((pixels, (BUFFER_SIZE_X * size_of::<u32>()) as usize));
         }
         None
     }
 
-    pub fn writeport(&mut self, machine: &mut MACHINE_t, portnum: u16, value: u8) {
-        let misc = self.0.borrow_mut().misc;
+    pub fn writeport(
+        &mut self,
+        timing_freq: f64,
+        portnum: u16,
+        value: u8,
+    ) -> Option<VgaTimingRequest> {
+        let misc = self.misc;
+        let mut req: Option<VgaTimingRequest> = None;
         match portnum {
             0x3B4 => {
                 if (misc & 1) == 0 {
-                    self.0.borrow_mut().writecrtci(value);
+                    self.writecrtci(value);
                 }
             }
             0x3B5 => {
                 if (misc & 1) == 0 {
-                    self.writecrtcd(machine, value);
+                    req = self.writecrtcd(timing_freq, value);
                 }
             }
             0x3C0 | 0x3C1 => {
-                let mut ref_mut = self.0.borrow_mut();
-                if ref_mut.attrflipflop == 0 {
-                    ref_mut.attri = value & 0x1F;
-                    ref_mut.attrpal = value & 0x20;
-                } else if ref_mut.attri < 0x15 {
-                    let attri = ref_mut.attri as usize;
-                    ref_mut.attrd[attri] = value;
+                if self.attrflipflop == 0 {
+                    self.attri = value & 0x1F;
+                    self.attrpal = value & 0x20;
+                } else if self.attri < 0x15 {
+                    let attri = self.attri as usize;
+                    self.attrd[attri] = value;
                 }
-                ref_mut.attrflipflop ^= 1;
+                self.attrflipflop ^= 1;
             }
             0x3C7 => {
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.DAC.state = VGA_DAC_MODE_READ as u8;
-                ref_mut.DAC.index = value;
-                ref_mut.DAC.step = 0;
+                self.DAC.state = VGA_DAC_MODE_READ as u8;
+                self.DAC.index = value;
+                self.DAC.step = 0;
             }
             0x3C8 => {
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.DAC.state = VGA_DAC_MODE_WRITE as u8;
-                ref_mut.DAC.index = value;
-                ref_mut.DAC.step = 0;
+                self.DAC.state = VGA_DAC_MODE_WRITE as u8;
+                self.DAC.index = value;
+                self.DAC.step = 0;
             }
             0x3C9 => {
-                let mut ref_mut = self.0.borrow_mut();
-                let a = ref_mut.DAC.index as usize;
-                let b = ref_mut.DAC.step as usize;
-                let p_len = ref_mut.DAC.pal.len();
-                let p0_len = ref_mut.DAC.pal[0].len();
+                let a = self.DAC.index as usize;
+                let b = self.DAC.step as usize;
+                let p_len = self.DAC.pal.len();
+                let p0_len = self.DAC.pal[0].len();
                 if a < p_len && b < p0_len {
-                    ref_mut.DAC.pal[a][b] = value & 0x3F;
+                    self.DAC.pal[a][b] = value & 0x3F;
                 }
-                ref_mut.DAC.step += 1;
-                let step = ref_mut.DAC.step;
+                self.DAC.step += 1;
+                let step = self.DAC.step;
                 if step == 3 {
-                    let idx = ref_mut.DAC.index as usize;
-                    let p0 = ref_mut.DAC.pal[idx][0] << 2;
-                    let p1 = ref_mut.DAC.pal[idx][1] << 2;
-                    let p2 = ref_mut.DAC.pal[idx][2] << 2;
-                    ref_mut.palette[idx][0] = p0;
-                    ref_mut.palette[idx][1] = p1;
-                    ref_mut.palette[idx][2] = p2;
-                    ref_mut.DAC.step = 0;
-                    let idx1 = ref_mut.DAC.index.wrapping_add(1);
-                    ref_mut.DAC.index = idx1;
+                    let idx = self.DAC.index as usize;
+                    let p0 = self.DAC.pal[idx][0] << 2;
+                    let p1 = self.DAC.pal[idx][1] << 2;
+                    let p2 = self.DAC.pal[idx][2] << 2;
+                    self.palette[idx][0] = p0;
+                    self.palette[idx][1] = p1;
+                    self.palette[idx][2] = p2;
+                    self.DAC.step = 0;
+                    let idx1 = self.DAC.index.wrapping_add(1);
+                    self.DAC.index = idx1;
                 }
             }
             0x3C2 => {
-                self.0.borrow_mut().misc = value;
+                self.misc = value;
             }
             0x3C4 => {
-                self.0.borrow_mut().seqi = value & 0x1F;
+                self.seqi = value & 0x1F;
             }
             0x3C5 => {
-                let seqi = self.0.borrow().seqi as usize;
+                let seqi = self.seqi as usize;
                 if seqi < 0x05 {
-                    self.0.borrow_mut().seqd[seqi] = value;
+                    self.seqd[seqi] = value;
                     match seqi {
                         0x01 => {
-                            self.0.borrow_mut().dots = if (value & 0x01) != 0 { 8 } else { 9 };
-                            self.0.borrow_mut().dbl = if (value & 0x08) != 0 { 1 } else { 0 };
-                            self.calcscreensize(machine);
+                            self.dots = if (value & 0x01) != 0 { 8 } else { 9 };
+                            self.dbl = if (value & 0x08) != 0 { 1 } else { 0 };
+                            req = Some(self.calcscreensize(timing_freq));
                         }
                         0x02 => {
-                            self.0.borrow_mut().enableplane = value & 0x0F;
+                            self.enableplane = value & 0x0F;
                         }
                         _ => {}
                     }
                 }
             }
             0x3CE => {
-                self.0.borrow_mut().gfxi = value & 0x1F;
+                self.gfxi = value & 0x1F;
             }
             0x3CF => {
-                let mut ref_mut = self.0.borrow_mut();
-                let gfxi = ref_mut.gfxi as usize;
+                let gfxi = self.gfxi as usize;
                 if gfxi < 0x09 {
-                    ref_mut.gfxd[gfxi] = value;
+                    self.gfxd[gfxi] = value;
                     match gfxi {
                         0x03 => {
-                            ref_mut.rotate = value & 7;
-                            ref_mut.logicop = (value >> 3) & 3;
+                            self.rotate = value & 7;
+                            self.logicop = (value >> 3) & 3;
                         }
                         0x04 => {
-                            ref_mut.readmap = value & 3;
+                            self.readmap = value & 3;
                         }
                         0x05 => {
-                            ref_mut.wmode = value & 3;
-                            ref_mut.rmode = (value >> 3) & 1;
-                            ref_mut.shiftmode = (value >> 5) & 3;
+                            self.wmode = value & 3;
+                            self.rmode = (value >> 3) & 1;
+                            self.shiftmode = (value >> 5) & 3;
                         }
                         0x06 => {
-                            ref_mut.calcmemorymap();
+                            self.calcmemorymap();
                         }
                         _ => {}
                     }
@@ -472,106 +388,101 @@ impl Vga {
             }
             0x3D4 => {
                 if (misc & 1) == 1 {
-                    self.0.borrow_mut().writecrtci(value);
+                    self.writecrtci(value);
                 }
             }
             0x3D5 => {
                 if (misc & 1) == 1 {
-                    self.writecrtcd(machine, value);
+                    req = self.writecrtcd(timing_freq, value);
                 }
             }
             _ => {}
         }
+        req
     }
 
-    pub fn readport(&self, portnum: u16) -> u8 {
-        let misc = self.0.borrow().misc;
+    pub fn readport(&mut self, portnum: u16) -> u8 {
+        let misc = self.misc;
         let ret = match portnum {
             0x3B4 => {
                 if (misc & 1) == 0 {
-                    return self.0.borrow().readcrtci();
+                    return self.readcrtci();
                 }
                 0xFF
             }
             0x3B5 => {
                 if (misc & 1) == 0 {
-                    return self.0.borrow().readcrtcd();
+                    return self.readcrtcd();
                 }
                 0xFF
             }
             0x3C0 => {
-                let ref_ = self.0.borrow();
-                let attrflipflop = ref_.attrflipflop;
-                let attri = ref_.attri;
-                let attrpal = ref_.attrpal;
+                let attrflipflop = self.attrflipflop;
+                let attri = self.attri;
+                let attrpal = self.attrpal;
                 if attrflipflop == 0 {
                     attri | attrpal
                 } else if attri < 0x15 {
-                    ref_.attrd[attri as usize]
+                    self.attrd[attri as usize]
                 } else {
                     0xFF
                 }
             }
             0x3C1 => {
-                let ref_ = self.0.borrow();
-                let attri = ref_.attri;
+                let attri = self.attri;
                 if attri < 0x15 {
-                    return ref_.attrd[attri as usize];
+                    return self.attrd[attri as usize];
                 }
                 0xFF
             }
-            0x3C4 => return self.0.borrow().seqi,
+            0x3C4 => return self.seqi,
             0x3C5 => {
-                let ref_ = self.0.borrow();
-                let seqi = ref_.seqi as usize;
+                let seqi = self.seqi as usize;
                 if seqi < 0x05 {
-                    return ref_.seqd[seqi];
+                    return self.seqd[seqi];
                 }
                 0xFF
             }
-            0x3C7 => return self.0.borrow().DAC.state,
-            0x3C8 => return self.0.borrow().DAC.index,
+            0x3C7 => return self.DAC.state,
+            0x3C8 => return self.DAC.index,
             0x3C9 => {
-                let mut ref_mut = self.0.borrow_mut();
-                let idx = min(255, ref_mut.DAC.index as usize);
-                let stp = min(2, ref_mut.DAC.step as usize);
+                let idx = min(255, self.DAC.index as usize);
+                let stp = min(2, self.DAC.step as usize);
 
-                let value = ref_mut.DAC.pal[idx][stp];
-                ref_mut.DAC.step += 1;
-                let step = ref_mut.DAC.step;
+                let value = self.DAC.pal[idx][stp];
+                self.DAC.step += 1;
+                let step = self.DAC.step;
                 if step >= 3 {
-                    ref_mut.DAC.step = 0;
-                    let index1 = ref_mut.DAC.index.wrapping_add(1);
-                    ref_mut.DAC.index = index1;
+                    self.DAC.step = 0;
+                    let index1 = self.DAC.index.wrapping_add(1);
+                    self.DAC.index = index1;
                 }
                 value
             }
             0x3CC => return misc,
-            0x3CE => return self.0.borrow().gfxi,
+            0x3CE => return self.gfxi,
             0x3CF => {
-                let ref_ = self.0.borrow();
-                let gfxi = ref_.gfxi as usize;
+                let gfxi = self.gfxi as usize;
                 if gfxi < 0x09 {
-                    return ref_.gfxd[gfxi];
+                    return self.gfxd[gfxi];
                 }
                 0xFF
             }
             0x3D4 => {
                 if (misc & 1) == 1 {
-                    return self.0.borrow().readcrtci();
+                    return self.readcrtci();
                 }
                 0xFF
             }
             0x3D5 => {
                 if (misc & 1) == 1 {
-                    return self.0.borrow().readcrtcd();
+                    return self.readcrtcd();
                 }
                 0xFF
             }
             0x3DA => {
-                let mut ref_mut = self.0.borrow_mut();
-                ref_mut.attrflipflop = 0; //because VGA is weird
-                ref_mut.status1
+                self.attrflipflop = 0; //because VGA is weird
+                self.status1
             }
             _ => 0xFF,
         };
@@ -579,38 +490,37 @@ impl Vga {
     }
 
     pub fn writememory(&mut self, addr: u32, value: u8) {
-        let mut ref_mut = self.0.borrow_mut();
-        if (ref_mut.misc & 0x02) == 0 {
+        if (self.misc & 0x02) == 0 {
             return; //RAM writes are disabled
         }
 
         let mut addr = addr as usize - 0xA0000;
-        let membase = ref_mut.membase as usize;
-        let memmask = ref_mut.memmask as usize;
+        let membase = self.membase as usize;
+        let memmask = self.memmask as usize;
         addr = (addr - membase) & memmask;
-        let gfxd05 = ref_mut.gfxd[0x05];
+        let gfxd05 = self.gfxd[0x05];
         if (gfxd05 & 0x10) != 0 {
             //host odd/even mode (text)
-            ref_mut.RAM[addr & 1][addr >> 1] = value;
+            self.RAM[addr & 1][addr >> 1] = value;
             return;
         }
-        let seqd04 = ref_mut.seqd[0x04];
+        let seqd04 = self.seqd[0x04];
         if (seqd04 & 0x08) != 0 {
             //chain-4
-            ref_mut.RAM[addr & 3][addr >> 2] = value;
+            self.RAM[addr & 3][addr >> 2] = value;
             return;
         }
 
-        let wmode = ref_mut.wmode;
-        let enableplane = ref_mut.enableplane;
+        let wmode = self.wmode;
+        let enableplane = self.enableplane;
         match wmode {
             0 => {
                 for plane in 0..4 {
                     if (enableplane & (1 << plane)) != 0 {
                         //are we allowed to write to this plane?
-                        let gfxd00 = ref_mut.gfxd[0x00];
-                        let gfxd01 = ref_mut.gfxd[0x01];
-                        let gfxd08 = ref_mut.gfxd[0x08];
+                        let gfxd00 = self.gfxd[0x00];
+                        let gfxd01 = self.gfxd[0x01];
+                        let gfxd08 = self.gfxd[0x08];
                         let temp = if (gfxd01 & (1 << plane)) != 0 {
                             //test enable set/reset bit for plane
                             if (gfxd00 & (1 << plane)) != 0 {
@@ -620,21 +530,21 @@ impl Vga {
                             } //set/reset expansion as source data
                         } else {
                             //host data as source
-                            ref_mut.dorotate(value)
+                            self.dorotate(value)
                         };
 
-                        let latch = ref_mut.latch[plane as usize];
-                        let temp = ref_mut.dologic(temp, latch);
+                        let latch = self.latch[plane as usize];
+                        let temp = self.dologic(temp, latch);
                         let temp = (temp & gfxd08) | (latch & (!gfxd08));
-                        ref_mut.RAM[plane as usize][addr] = temp;
+                        self.RAM[plane as usize][addr] = temp;
                     }
                 }
             }
             1 => {
                 for plane in 0..4 {
                     if (enableplane & (1 << plane)) != 0 {
-                        let latch = ref_mut.latch[plane as usize];
-                        ref_mut.RAM[plane as usize][addr as usize] = latch;
+                        let latch = self.latch[plane as usize];
+                        self.RAM[plane as usize][addr as usize] = latch;
                     }
                 }
             }
@@ -646,26 +556,26 @@ impl Vga {
                         } else {
                             0x00
                         };
-                        let latch = ref_mut.latch[plane as usize];
-                        let gfxd08 = ref_mut.gfxd[0x08];
-                        let temp = ref_mut.dologic(temp, latch);
+                        let latch = self.latch[plane as usize];
+                        let gfxd08 = self.gfxd[0x08];
+                        let temp = self.dologic(temp, latch);
                         let temp = (temp & gfxd08) | (latch & (!gfxd08));
-                        ref_mut.RAM[plane as usize][addr as usize] = temp;
+                        self.RAM[plane as usize][addr as usize] = temp;
                     }
                 }
             }
             3 => {
                 for plane in 0..4 {
                     if (enableplane & (1 << plane)) != 0 {
-                        let gfxd00 = ref_mut.gfxd[0x00];
-                        let gfxd08 = ref_mut.gfxd[0x08];
+                        let gfxd00 = self.gfxd[0x00];
+                        let gfxd08 = self.gfxd[0x08];
                         let temp = if (gfxd00 & (1 << plane)) != 0 {
                             0xFF
                         } else {
                             0x00
                         };
-                        let temp = (ref_mut.dorotate(value) & gfxd08) | (temp & (!gfxd08)); //bit mask logic
-                        ref_mut.RAM[plane as usize][addr as usize] = temp;
+                        let temp = (self.dorotate(value) & gfxd08) | (temp & (!gfxd08)); //bit mask logic
+                        self.RAM[plane as usize][addr as usize] = temp;
                     }
                 }
             }
@@ -675,48 +585,47 @@ impl Vga {
 
     pub fn readmemory(&mut self, addr: u32) -> u8 {
         let mut addr = addr as usize - 0xA0000;
-        let mut ref_mut = self.0.borrow_mut();
-        let membase = ref_mut.membase as usize;
-        let memmask = ref_mut.memmask as usize;
+        let membase = self.membase as usize;
+        let memmask = self.memmask as usize;
         addr = (addr - membase) & memmask;
 
-        let gfxd05 = ref_mut.gfxd[0x05];
+        let gfxd05 = self.gfxd[0x05];
         if (gfxd05 & 0x10) != 0 {
             //host odd/even mode (text)
-            return ref_mut.RAM[addr & 1][addr >> 1];
+            return self.RAM[addr & 1][addr >> 1];
         }
 
-        let seqd04 = ref_mut.seqd[0x04];
+        let seqd04 = self.seqd[0x04];
         if (seqd04 & 0x08) != 0 {
             //chain-4
-            return ref_mut.RAM[addr & 3][addr >> 2];
+            return self.RAM[addr & 3][addr >> 2];
         }
 
-        let r0 = ref_mut.RAM[0][addr];
-        let r1 = ref_mut.RAM[1][addr];
-        let r2 = ref_mut.RAM[2][addr];
-        let r3 = ref_mut.RAM[3][addr];
-        ref_mut.latch[0] = r0;
-        ref_mut.latch[1] = r1;
-        ref_mut.latch[2] = r2;
-        ref_mut.latch[3] = r3;
+        let r0 = self.RAM[0][addr];
+        let r1 = self.RAM[1][addr];
+        let r2 = self.RAM[2][addr];
+        let r3 = self.RAM[3][addr];
+        self.latch[0] = r0;
+        self.latch[1] = r1;
+        self.latch[2] = r2;
+        self.latch[3] = r3;
 
-        let rmode = ref_mut.rmode;
+        let rmode = self.rmode;
         if rmode == 0 {
-            let readmap = ref_mut.readmap as usize;
-            let rlen = ref_mut.RAM.len();
+            let readmap = self.readmap as usize;
+            let rlen = self.RAM.len();
             if readmap < rlen {
-                return ref_mut.RAM[readmap][addr];
+                return self.RAM[readmap][addr];
             }
         }
 
-        let gfxd02 = ref_mut.gfxd[0x02];
-        let gfxd07 = ref_mut.gfxd[0x07];
+        let gfxd02 = self.gfxd[0x02];
+        let gfxd07 = self.gfxd[0x07];
         let mut ret: u8 = 0;
         for plane in 0..4 {
             if (gfxd07 & (1 << plane)) != 0 {
                 //color don't care bit check
-                if (ref_mut.RAM[plane as usize][addr] & 0x0F) == (gfxd02 & 0x0F) {
+                if (self.RAM[plane as usize][addr] & 0x0F) == (gfxd02 & 0x0F) {
                     //compare RAM value with color compare register
                     ret |= 1 << plane; //set bit if true
                 }
@@ -726,24 +635,23 @@ impl Vga {
     }
 
     pub fn blinkCallback(&mut self) {
-        self.0.borrow_mut().cursor_blink_state ^= 1;
+        self.cursor_blink_state ^= 1;
     }
 
     pub fn hblankCallback(&mut self) -> Option<TimerRequest> {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.status1 |= 0x01;
-        let curScanline1 = ref_mut.curScanline.wrapping_add(1);
-        ref_mut.curScanline = curScanline1;
-        let curScanline = ref_mut.curScanline as u64;
-        let vblankstart = ref_mut.vblankstart;
-        let vblankend = ref_mut.vblankend;
+        self.status1 |= 0x01;
+        let curScanline1 = self.curScanline.wrapping_add(1);
+        self.curScanline = curScanline1;
+        let curScanline = self.curScanline as u64;
+        let vblankstart = self.vblankstart;
+        let vblankend = self.vblankend;
         if curScanline == vblankstart {
-            ref_mut.status1 |= 0x08;
+            self.status1 |= 0x08;
         } else if curScanline == vblankend {
-            ref_mut.curScanline = 0;
-            ref_mut.status1 &= 0xF7;
+            self.curScanline = 0;
+            self.status1 &= 0xF7;
         }
-        let hblankEndTimer = ref_mut.hblankEndTimer;
+        let hblankEndTimer = self.hblankEndTimer;
         Some(TimerRequest {
             enabled: true,
             id: hblankEndTimer,
@@ -751,9 +659,8 @@ impl Vga {
     }
 
     pub fn hblankEndCallback(&mut self) -> Option<TimerRequest> {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.status1 &= 0xFE;
-        let hblankEndTimer = ref_mut.hblankEndTimer;
+        self.status1 &= 0xFE;
+        let hblankEndTimer = self.hblankEndTimer;
         Some(TimerRequest {
             enabled: false,
             id: hblankEndTimer,
@@ -761,21 +668,108 @@ impl Vga {
     }
 
     pub fn drawCallback(&mut self) {
-        let mut ref_mut = self.0.borrow_mut();
-        ref_mut.doRender = true;
-        ref_mut.doBlit = true;
+        self.doRender = true;
+        self.doBlit = true;
     }
 
-    fn writecrtcd(&mut self, machine: &mut MACHINE_t, value: u8) {
-        let crtci = self.0.borrow().crtci as usize;
-        if crtci > 0x18 {
-            return;
+    fn updateScanlineTiming(&mut self, timing_freq: f64) -> VgaTimingRequest {
+        let pixelclock: f64;
+        let (misc, crtcd00, crtcd02, crtcd03, crtcd06, crtcd07, crtcd10, dots) = {
+            let misc = self.misc;
+            let crtcd00 = self.crtcd[0x00] as u64;
+            let crtcd02 = self.crtcd[0x02] as u64;
+            let crtcd03 = self.crtcd[0x03] as u64;
+            let crtcd06 = self.crtcd[0x06] as u64;
+            let crtcd07 = self.crtcd[0x07] as u64;
+            let crtcd10 = self.crtcd[0x10] as u64;
+            let dots = self.dots as u64;
+            (
+                misc, crtcd00, crtcd02, crtcd03, crtcd06, crtcd07, crtcd10, dots,
+            )
+        };
+        if (misc & 0x04) != 0 {
+            //pixel clock select
+            pixelclock = 28322000.0;
+        } else {
+            pixelclock = 25175000.0;
         }
-        self.0.borrow_mut().crtcd[crtci] = value;
+        let (hblankstart, hblankend) = {
+            self.hblankstart = crtcd02 * dots;
+            self.hblankend = (crtcd02 * dots) + (((crtcd03 & 0x1F) + 1) * dots);
+            let hblankstart = self.hblankstart;
+            let hblankend = self.hblankend;
+            (hblankstart, hblankend)
+        };
+        let (vblankend, vblankstart) = {
+            self.hblanklen = hblankend - hblankstart;
+            self.vblankstart = crtcd10 | (crtcd07 & 0x04) << 6 | (crtcd07 & 0x80) << 2;
+            self.vblankend = crtcd06 | (crtcd07 & 0x01) << 8 | (crtcd07 & 0x20) << 4;
+            let vblankstart = self.vblankstart;
+            let vblankend = self.vblankend;
+            (vblankend, vblankstart)
+        };
+        let (vblanklen, hblanklen, htotal) = {
+            self.vblanklen = vblankend - vblankstart;
+            self.htotal = crtcd00;
+            self.targetFPS = pixelclock / ((crtcd00 as f64 + 5.0) * dots as f64 * vblankend as f64);
+            let hblanklen = self.hblanklen;
+            (vblankend - vblankstart, hblanklen, crtcd00)
+        };
+
+        let pixelclock_ratio = timing_freq / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
+        {
+            self.dispinterval = ((htotal as f64 + 5.0) * dots as f64 * pixelclock_ratio) as u64;
+            self.hblankinterval = (hblanklen as f64 * pixelclock_ratio) as u64;
+            self.vblankinterval = (hblankend as f64 * vblanklen as f64 * pixelclock_ratio) as u64;
+            self.frameinterval = (hblankend as f64 * vblankend as f64 * pixelclock_ratio) as u64;
+
+            let lastw = self.lastw;
+            let w = self.w;
+            let lasth = self.lasth;
+            let h = self.h;
+            let lastFPS = self.lastFPS;
+            let targetFPS = self.targetFPS;
+            if (lastw != w) || (lasth != h) || (lastFPS != targetFPS) {
+                self.lastw = w;
+                self.lasth = h;
+                self.lastFPS = targetFPS;
+            }
+        }
+
+        let mut req = VgaTimingRequest {
+            interval_update_vals: [
+                (self.hblankTimer, self.dispinterval),
+                (self.hblankEndTimer, self.hblankinterval),
+            ],
+            intervalfreq_update_val: None,
+            timer_requests: [
+                TimerRequest {
+                    enabled: true,
+                    id: self.hblankTimer,
+                },
+                TimerRequest {
+                    enabled: false,
+                    id: self.hblankEndTimer,
+                },
+            ],
+        };
+        if self.lockFPS == 0.0 {
+            req.intervalfreq_update_val = Some((self.drawTimer, self.targetFPS));
+        }
+        req
+    }
+
+    fn writecrtcd(&mut self, timing_freq: f64, value: u8) -> Option<VgaTimingRequest> {
+        let crtci = self.crtci as usize;
+        let mut req: Option<VgaTimingRequest> = None;
+        if crtci > 0x18 {
+            return req;
+        }
+        self.crtcd[crtci] = value;
 
         match crtci {
             0x01 | 0x12 | 0x07 => {
-                self.calcscreensize(machine);
+                req = Some(self.calcscreensize(timing_freq));
             }
             //0x09 => {
             //    vga_scandbl = value & 0x1F; //(value & 0x80) ? 1 : 0;
@@ -783,40 +777,36 @@ impl Vga {
             //},
             _ => {}
         }
+        req
     }
 
-    fn calcscreensize(&mut self, machine: &mut MACHINE_t) {
+    fn calcscreensize(&mut self, timing_freq: f64) -> VgaTimingRequest {
         let (crtcd01, crtcd05, crtcd07, crtcd12, dots) = {
-            let ref_ = self.0.borrow();
-            let crtcd01 = ref_.crtcd[0x01] as u32;
-            let crtcd05 = ref_.crtcd[0x05] as u32;
-            let crtcd07 = ref_.crtcd[0x07] as u32;
-            let crtcd12 = ref_.crtcd[0x12] as u32;
-            let dots = ref_.dots;
+            let crtcd01 = self.crtcd[0x01] as u32;
+            let crtcd05 = self.crtcd[0x05] as u32;
+            let crtcd07 = self.crtcd[0x07] as u32;
+            let crtcd12 = self.crtcd[0x12] as u32;
+            let dots = self.dots;
             (crtcd01, crtcd05, crtcd07, crtcd12, dots)
         };
         {
-            let mut ref_mut = self.0.borrow_mut();
-            ref_mut.w = (1 + crtcd01 - ((crtcd05 & 0x60) >> 5)) * dots;
-            ref_mut.h = (1 + crtcd12)
+            self.w = (1 + crtcd01 - ((crtcd05 & 0x60) >> 5)) * dots;
+            self.h = (1 + crtcd12)
                 | (if (crtcd07 & 2) != 0 { 0x100 } else { 0 })
                 | (if (crtcd07 & 64) != 0 { 0x200 } else { 0 });
         }
 
         let (shiftmode, seqd01) = {
-            let ref_ = self.0.borrow();
-            let shiftmode = ref_.shiftmode;
-            let seqd01 = ref_.seqd[0x01];
+            let shiftmode = self.shiftmode;
+            let seqd01 = self.seqd[0x01];
             (shiftmode, seqd01)
         };
         if ((shiftmode & 0x20) == 0) && (seqd01 & 0x08) != 0 {
-            self.0.borrow_mut().w <<= 1;
+            self.w <<= 1;
         }
-        self.updateScanlineTiming(machine);
+        self.updateScanlineTiming(timing_freq)
     }
-}
 
-impl _Vga {
     fn color(&self, c: u32) -> u32 {
         if c >= 256 {
             return 0;
@@ -910,7 +900,6 @@ impl _Vga {
         let crtcd09 = self.crtcd[0x09] as u32;
         let cursor_x = cursorloc % hchars;
         let cursor_y = cursorloc / hchars;
-        let mut buf_mut = self.framebuffer.borrow_mut();
         for scy in start_y..=end_y {
             let maxscan: u32 = (crtcd09 & 0x1F) + 1;
             let y = scy / maxscan;
@@ -951,7 +940,7 @@ impl _Vga {
                     let b = scx as usize;
                     if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
                         let idx = a * BUFFER_SIZE_X + b;
-                        buf_mut[idx] = color32;
+                        self.framebuffer[idx] = color32;
                     }
                 } else {
                     if blink && self.cursor_blink_state == 0 {
@@ -978,7 +967,7 @@ impl _Vga {
                     let b = scx as usize;
                     if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
                         let idx = a * BUFFER_SIZE_X + b;
-                        buf_mut[idx] = color32;
+                        self.framebuffer[idx] = color32;
                     }
                 }
             }
@@ -1020,7 +1009,6 @@ impl _Vga {
         let startaddr = (crtcd0C << 8) | crtcd0D;
         match mode {
             VgaMode::Graphics_8bpp => {
-                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let y = scy / yscanpixels;
                     for scx in (start_x..=end_x).step_by(xscanpixels as usize) {
@@ -1036,7 +1024,7 @@ impl _Vga {
                                 let b = (scx + xadd) as usize;
                                 if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
                                     let idx = a * BUFFER_SIZE_X + b;
-                                    buf_mut[idx] = color32;
+                                    self.framebuffer[idx] = color32;
                                 }
                             }
                         }
@@ -1044,7 +1032,6 @@ impl _Vga {
                 }
             }
             VgaMode::Graphics_4bpp => {
-                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let y = scy / yscanpixels;
                     for scx in (start_x..=end_x).step_by(xscanpixels as usize) {
@@ -1073,7 +1060,7 @@ impl _Vga {
                                 let b = (scx + xadd) as usize;
                                 if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
                                     let idx = a * BUFFER_SIZE_X + b;
-                                    buf_mut[idx] = color32;
+                                    self.framebuffer[idx] = color32;
                                 }
                             }
                         }
@@ -1081,7 +1068,6 @@ impl _Vga {
                 }
             }
             VgaMode::Graphics_2bpp => {
-                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let mut y = scy / yscanpixels;
                     let isodd = y & 1;
@@ -1109,7 +1095,7 @@ impl _Vga {
                                 let b = (scx + xadd) as usize;
                                 if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
                                     let idx = a * BUFFER_SIZE_X + b;
-                                    buf_mut[idx] = color32;
+                                    self.framebuffer[idx] = color32;
                                 }
                             }
                         }
@@ -1117,7 +1103,6 @@ impl _Vga {
                 }
             }
             VgaMode::Graphics_1bpp => {
-                let mut buf_mut = self.framebuffer.borrow_mut();
                 for scy in (start_y..=end_y).step_by(yscanpixels as usize) {
                     let mut y = scy / yscanpixels;
                     let isodd = y & 1;
@@ -1136,7 +1121,7 @@ impl _Vga {
                                 let b = (scx + xadd) as usize;
                                 if a < BUFFER_SIZE_Y && b < BUFFER_SIZE_X {
                                     let idx = a * BUFFER_SIZE_X + b;
-                                    buf_mut[idx] = color32;
+                                    self.framebuffer[idx] = color32;
                                 }
                             }
                         }

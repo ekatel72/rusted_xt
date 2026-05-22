@@ -100,7 +100,7 @@ impl SdlConsole {
         self.0.borrow().curkey
     }
 
-    pub fn blit(&mut self, pixels: Rc<RefCell<&'static mut [u32]>>, stride: usize) {
+    pub fn blit(&mut self, pixels: &[u32], stride: usize) {
         let curtime = now_us_from_epoch();
 
         let win = self.0.borrow_mut().window.clone();
@@ -116,8 +116,7 @@ impl SdlConsole {
             panic!("Cannot make SdlTexture");
         }
         let mut tex = tex.unwrap();
-        let ref_ = pixels.borrow();
-        let v8 = bytemuck::cast_slice(*ref_);
+        let v8 = bytemuck::cast_slice(*&pixels);
         if let Err(_) = tex.update(None, v8, stride) {
             panic!("texture.update() failed");
         }

@@ -137,8 +137,24 @@ impl Ports {
                     return;
                 }
                 PortsCalleeId::VgaWritePort => {
-                    let mut vga = machine.vga.clone();
-                    vga.writeport(machine, portnum, value);
+                    let timing_freq = machine.timing.freq() as f64;
+                    if let Some(req) = machine.vga.writeport(timing_freq, portnum, value) {
+                        machine.timing.updateInterval(
+                            req.interval_update_vals[0].0,
+                            req.interval_update_vals[0].1,
+                        );
+                        machine.timing.updateInterval(
+                            req.interval_update_vals[1].0,
+                            req.interval_update_vals[1].1,
+                        );
+                        assert!(req.timer_requests[0].enabled == true);
+                        machine.timing.timerEnable(req.timer_requests[0].id);
+                        assert!(req.timer_requests[1].enabled == false);
+                        machine.timing.timerDisable(req.timer_requests[1].id);
+                        if let Some((tnum, freq)) = req.intervalfreq_update_val {
+                            machine.timing.updateIntervalFreq(tnum, freq);
+                        }
+                    }
                     return;
                 }
                 _ => {}
@@ -173,8 +189,7 @@ impl Ports {
                 PortsCalleeId::Opl3Read => return machine.OPL3.read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
                 PortsCalleeId::VgaReadPort => {
-                    let vga = machine.vga.clone();
-                    return vga.readport(portnum);
+                    return machine.vga.readport(portnum);
                 }
                 _ => {}
             };

@@ -25,7 +25,7 @@ pub struct Timer {
     pub callee_id: TimerCalleeId,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct TimerRequest {
     pub enabled: bool,
     pub id: u32,

@@ -138,72 +138,76 @@ impl Machine {
                 filename: "roms/machine/generic_xt/pcxtbios.bin",
             },
         ];
-        //Initialize machine memory map
-        for mem in arr.iter() {
-            let mut temp: Vec<u8> = vec![0; mem.size as usize];
-            if mem.memtype == MACHINE_MEM_RAM {
-                self.0.lock().unwrap().CPU.memmap.register_memories(
-                    mem.start,
-                    mem.size,
-                    temp.as_mut_ptr(),
-                    temp.as_mut_ptr(),
-                );
-            } else if mem.memtype == MACHINE_MEM_ROM {
-                if let Ok(buf) = fs::read(mem.filename) {
-                    if buf.len() != mem.size as usize {
-                        panic!("Mismatch! readed size:{} memsize: {}", buf.len(), mem.size);
+        {
+            //Initialize machine memory map
+            let mut ref_mut = self.0.lock().unwrap();
+            for mem in arr.iter() {
+                let mut temp: Vec<u8> = vec![0; mem.size as usize];
+                if mem.memtype == MACHINE_MEM_RAM {
+                    ref_mut.CPU.memmap.register_memories(
+                        mem.start,
+                        mem.size,
+                        temp.as_mut_ptr(),
+                        temp.as_mut_ptr(),
+                    );
+                } else if mem.memtype == MACHINE_MEM_ROM {
+                    if let Ok(buf) = fs::read(mem.filename) {
+                        if buf.len() != mem.size as usize {
+                            panic!("Mismatch! readed size:{} memsize: {}", buf.len(), mem.size);
+                        }
+                        temp = buf;
+                    } else if mem.required == MACHINE_ROM_REQUIRED {
+                        panic!("Reading ROM failed");
                     }
-                    temp = buf;
-                } else if mem.required == MACHINE_ROM_REQUIRED {
-                    panic!("Reading ROM failed");
+                    ref_mut.CPU.memmap.register_memories(
+                        mem.start,
+                        mem.size,
+                        temp.as_mut_ptr(),
+                        null_mut(),
+                    );
                 }
-                self.0.lock().unwrap().CPU.memmap.register_memories(
-                    mem.start,
-                    mem.size,
-                    temp.as_mut_ptr(),
-                    null_mut(),
-                );
+                ref_mut.memory.push(temp);
             }
-            self.0.lock().unwrap().memory.push(temp);
-        }
 
-        self.0.lock().unwrap().set_hwflags_or(def.hwflags);
+            ref_mut.set_hwflags_or(def.hwflags);
 
-        let speed = self.0.lock().unwrap().speed();
-        if speed == 0.0 {
-            self.0.lock().unwrap().set_speed(def.speed);
-        } else if speed < 0.0 {
-            self.0.lock().unwrap().set_speed(-1.0);
+            let speed = ref_mut.speed();
+            if speed == 0.0 {
+                ref_mut.set_speed(def.speed);
+            } else if speed < 0.0 {
+                ref_mut.set_speed(-1.0);
+            }
         }
         self.init_generic_xt();
     }
 
     fn init_generic_xt(&mut self) {
-        let cpu: *mut CPU_t = self.0.lock().unwrap().cpu_ptr();
-        let hwflags = self.0.lock().unwrap().hwflags;
-        let mut timing = self.timing_clone();
-        let mut vga = self.0.lock().unwrap().vga.clone();
-        cpu_reset(cpu);
-        self.0.lock().unwrap().pic8259.init(cpu);
-        self.0.lock().unwrap().pit8253.init(cpu, timing.clone());
-        self.0.lock().unwrap().i8237.init(cpu);
-        self.0.lock().unwrap().i8255.init(cpu, timing.clone());
-        self.0.lock().unwrap().pcspeaker.init(timing.clone());
+        let (cpu, hwflags, mut timing) = {
+            let mut ref_mut = self.0.lock().unwrap();
+            let cpu: *mut CPU_t = ref_mut.cpu_ptr();
+            let hwflags = ref_mut.hwflags;
+            let timing = ref_mut.timing.clone();
+            cpu_reset(cpu);
+            ref_mut.pic8259.init(cpu);
+            ref_mut.pit8253.init(cpu, timing.clone());
+            ref_mut.i8237.init(cpu);
+            ref_mut.i8255.init(cpu, timing.clone());
+            ref_mut.pcspeaker.init(timing.clone());
+            (cpu, hwflags, timing)
+        };
 
         //check machine HW flags and init devices accordingly
         if (hwflags & MACHINE_HW_BLASTER) != 0 && (hwflags & MACHINE_HW_SKIP_BLASTER) == 0 {
-            self.0
-                .lock()
-                .unwrap()
-                .blaster
-                .init(cpu, timing.clone(), 0x220, 1, 5);
-            self.0.lock().unwrap().OPL3.init(cpu);
-            self.0.lock().unwrap().mixBlaster = 1;
-            self.0.lock().unwrap().mixOPL = 1;
+            let mut ref_mut = self.0.lock().unwrap();
+            ref_mut.blaster.init(cpu, timing.clone(), 0x220, 1, 5);
+            ref_mut.OPL3.init(cpu);
+            ref_mut.mixBlaster = 1;
+            ref_mut.mixOPL = 1;
         } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            self.0.lock().unwrap().OPL3.init(cpu);
-            self.0.lock().unwrap().mixOPL = 1;
+            let mut ref_mut = self.0.lock().unwrap();
+            ref_mut.OPL3.init(cpu);
+            ref_mut.mixOPL = 1;
         }
         if (hwflags & MACHINE_HW_RTC) != 0 && (hwflags & MACHINE_HW_SKIP_RTC) == 0 {
             rtc_init(cpu);
@@ -214,7 +218,8 @@ impl Machine {
             self.0.lock().unwrap().uart[0].init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
-            self.0.lock().unwrap().uart[0].init(
+            let mut ref_mut = self.0.lock().unwrap();
+            ref_mut.uart[0].init(
                 cpu,
                 0x3F8,
                 4,
@@ -224,7 +229,7 @@ impl Machine {
                 null_mut(),
             );
             mouse.init(0);
-            let baudrate = self.0.lock().unwrap().baudrate;
+            let baudrate = ref_mut.baudrate;
             let timer = Timer {
                 interval: (baudrate as f64 / 9.0) as u64,
                 previous: 0,
@@ -238,7 +243,8 @@ impl Machine {
             self.0.lock().unwrap().uart[1].init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
-            self.0.lock().unwrap().uart[1].init(
+            let mut ref_mut = self.0.lock().unwrap();
+            ref_mut.uart[1].init(
                 cpu,
                 0x2F8,
                 3,
@@ -248,7 +254,7 @@ impl Machine {
                 null_mut(),
             );
             mouse.init(1);
-            let baudrate = self.0.lock().unwrap().baudrate;
+            let baudrate = ref_mut.baudrate;
             let timer = Timer {
                 interval: (baudrate as f64 / 9.0) as u64,
                 previous: 0,
@@ -258,6 +264,6 @@ impl Machine {
             timing.addTimer(timer);
         }
 
-        vga.init(self);
+        self.0.lock().unwrap().vga.init(cpu, timing);
     }
 }
