@@ -144,7 +144,7 @@ impl MACHINE_t {
     // }
 
     pub fn scancode(&self) -> u8 {
-        self.KeyState.scancode
+        self.scancode
     }
 
     pub fn read_memmap(&mut self, addr32: u32) -> u8 {
@@ -189,7 +189,7 @@ impl MACHINE_t {
     }
 
     pub fn set_scancode(&mut self, code: u8) {
-        self.KeyState.scancode = code;
+        self.scancode = code;
     }
 
     pub fn set_showMIPS(&mut self, b: bool) {

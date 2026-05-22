@@ -1,6 +1,4 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cpu::{
     ports::{PortsCalleeId, PortsPair},
@@ -37,4 +35,13 @@ pub fn rtc_init(cpu: *mut CPU_t) {
         let read8_pair: PortsPair = (range, PortsCalleeId::RtcRead);
         (*cpu).reqister_ranges(read8_pair, None);
     }
+}
+
+pub fn now_us_from_epoch() -> u64 {
+    let now = SystemTime::now();
+    let dur = now
+        .duration_since(UNIX_EPOCH)
+        .expect("SystemTime before UNIX EPOCH!");
+
+    dur.as_secs() * 1000000 + dur.subsec_micros() as u64
 }

@@ -7,7 +7,8 @@ use std::{cell::RefCell, rc::Rc};
 use crate::{
     machine::MACHINE_t,
     modules::{audio::sdlaudio::SdlAudio, video::sdlconsole::SdlConsole},
-    types::{Timer, TimerCalleeId, TimerRequest, now_us_from_epoch},
+    rtc::now_us_from_epoch,
+    types::{Timer, TimerCalleeId, TimerRequest},
 };
 
 pub struct _SdlTiming {

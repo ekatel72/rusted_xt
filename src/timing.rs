@@ -2,12 +2,12 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::{
-    cell::RefCell,
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
-use crate::{types::{Timer, TimerCalleeId, now_us_from_epoch}};
+use crate::{
+    rtc::now_us_from_epoch,
+    types::{Timer, TimerCalleeId},
+};
 
 pub struct _Timing {
     pub cur: u64,
@@ -117,5 +117,4 @@ impl Timing {
     pub fn freq(&self) -> u64 {
         self.0.borrow().freq
     }
-
 }

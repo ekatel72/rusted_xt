@@ -12,8 +12,9 @@ use crate::modules::input::mouse::{
     MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_NEITHER, MOUSE_PRESSED,
     MOUSE_UNPRESSED,
 };
+use crate::rtc::now_us_from_epoch;
 use crate::sdl_timing::SdlTiming;
-use crate::types::{Timer, TimerCalleeId, now_us_from_epoch};
+use crate::types::{Timer, TimerCalleeId};
 
 use bytemuck;
 use core::cmp::{max, min};

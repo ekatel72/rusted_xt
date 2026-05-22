@@ -14,7 +14,7 @@ use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga:
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
-use crate::types::{KEYSTATE_t, Timer, TimerCalleeId};
+use crate::types::{Timer, TimerCalleeId};
 use core::ptr::null_mut;
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -58,6 +58,7 @@ pub struct MACHINE_t {
     pub hwflags: u64,
     pub baudrate: u32,
     pub speed: f64,
+    pub scancode: u8,
     pub memory: Vec<Vec<u8>>,
     pub CPU: CPU_t,
     pub pic8259: Pic8259A,
@@ -68,7 +69,6 @@ pub struct MACHINE_t {
     pub OPL3: Opl3,
     pub blaster: Blaster,
     pub pcspeaker: PcSpeaker,
-    pub KeyState: KEYSTATE_t,
     pub bios_disk: BiosDisk,
     pub mouse: MOUSE,
     pub timing: Timing,
@@ -87,6 +87,7 @@ impl Machine {
             hwflags: 0,
             baudrate: 0,
             speed: 0.0,
+            scancode: 0,
             memory: Vec::new(),
             CPU: CPU_t::new(),
             pic8259: Pic8259A::new(),
@@ -97,7 +98,6 @@ impl Machine {
             OPL3: Opl3::new(),
             blaster: Blaster::new(),
             pcspeaker: PcSpeaker::new(),
-            KeyState: KEYSTATE_t::new(),
             bios_disk: BiosDisk::new(),
             mouse: MOUSE::new(),
             timing: Timing::new(),
