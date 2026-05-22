@@ -1,20 +1,10 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
-use crate::{
-    cpu::{
-        instruction_set::cpu_registerIntCallback,
-        types::{CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges},
-    },
-    machine::{MACHINE_t, Machine},
+use crate::cpu::types::{
+    CPU_t, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges,
 };
 use anyhow::{Result, bail};
 use clap::ValueEnum;
-use std::cell::RefCell;
 use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
-use std::rc::Rc;
 
 pub const NUM_DISKS: usize = 4;
 pub const SECTOR_SIZE: u16 = 512;
@@ -31,7 +21,7 @@ pub enum BootDrive {
     Hd1 = 0x81,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct DISK_t {
     diskfile: Cursor<Vec<u8>>,
     filesize: usize,
@@ -42,14 +32,13 @@ pub struct DISK_t {
     is_hdd: bool,
 }
 
-#[derive(Clone)]
-pub struct _BiosDisk {
+pub struct BiosDisk {
     bootdrive: BootDrive,
     disks: Vec<DISK_t>,
+    lastah: u8,
+    lastcf: u8,
 }
 
-#[derive(Clone)]
-pub struct BiosDisk(Rc<RefCell<_BiosDisk>>);
 impl BiosDisk {
     pub fn new() -> BiosDisk {
         let mut ds: Vec<DISK_t> = Vec::new();
@@ -64,38 +53,17 @@ impl BiosDisk {
                 is_hdd: false,
             });
         }
-        BiosDisk(Rc::new(RefCell::new(_BiosDisk {
+        BiosDisk {
             bootdrive: BootDrive::Hd0,
             disks: ds,
-        })))
+            lastah: 0,
+            lastcf: 0,
+        }
     }
 
-    pub fn init(&mut self, machine: &mut Machine) {
-        let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
-        let mut lastah: u8 = 0;
-        let mut lastcf: u8 = 0;
-        let mut bd13 = self.clone();
-        let cb13 = Rc::new(RefCell::new(move |machine: &mut MACHINE_t, intnum| {
-            (lastah, lastcf) = bd13.int13h(machine, intnum, lastah, lastcf);
-        }));
-        cpu_registerIntCallback(cpu, 0x13, cb13);
-
-        let mut bd19 = self.clone();
-        let cb19 = Rc::new(RefCell::new(move |machine: &mut MACHINE_t, intnum| {
-            bd19.int19h(machine, intnum);
-        }));
-        cpu_registerIntCallback(cpu, 0x19, cb19);
-    }
-
-    pub fn insert(
-        &mut self,
-        machine: &mut MACHINE_t,
-        drivenum: usize,
-        filename: &str,
-    ) -> Result<()> {
-        let cloned = self.clone();
-        let mut ref_mut = cloned.0.borrow_mut();
-        let disk = ref_mut.disks.get_mut(drivenum).unwrap();
+    pub fn insert(&mut self, drivenum: usize, filename: &str) -> Result<Option<(u32, u8)>> {
+        let disk = self.disks.get_mut(drivenum).unwrap();
+        let mut hd_count_params: Option<(u32, u8)> = None;
         let res = fs::read(filename);
         if res.is_err() {
             disk.inserted = false;
@@ -117,7 +85,7 @@ impl BiosDisk {
                 / (HDD_SECTORS as u32 * HDD_HEADS as u32 * SECTOR_SIZE as u32))
                 as u16;
             let cnt = self.gethdcount();
-            machine.write_memmap(0x475, cnt);
+            hd_count_params = Some((0x475, cnt));
         } else {
             //it's a floppy image
             disk.cyls = 80;
@@ -138,16 +106,168 @@ impl BiosDisk {
                 _ => {}
             }
         }
-        Ok(())
+        Ok(hd_count_params)
     }
 
     pub fn set_boot(&mut self, drive: BootDrive) {
-        self.0.borrow_mut().bootdrive = drive;
+        self.bootdrive = drive;
     }
 
-    pub fn read(
+    pub fn int13h(&mut self, cpu: *mut CPU_t, intnum: u8) {
+        unsafe {
+            if intnum != 0x13 {
+                return;
+            }
+            let mut curdisk: u8;
+
+            curdisk = (*cpu).regs.byteregs[regdl];
+            if (curdisk & 0x80) != 0 {
+                curdisk = curdisk - 126;
+            }
+            if curdisk > 3 {
+                (*cpu).cf = 1;
+                (*cpu).regs.byteregs[regah] = 1;
+                return;
+            }
+
+            match (*cpu).regs.byteregs[regah] {
+                0 => {
+                    //reset disk system
+                    (*cpu).regs.byteregs[regah] = 0;
+                    (*cpu).cf = 0; //useless function in an emulator. say success and return.
+                }
+                1 => {
+                    //return last status
+                    (*cpu).regs.byteregs[regah] = self.lastah;
+                    (*cpu).cf = self.lastcf;
+                    return;
+                }
+                2 => {
+                    //read sector(s) into memory
+                    let inserted = self.disks[curdisk as usize].inserted;
+                    if inserted {
+                        let cyl = ((*cpu).regs.byteregs[regch] as u16)
+                            + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
+
+                        let sect = ((*cpu).regs.byteregs[regcl] as u16) & 63;
+                        let head = (*cpu).regs.byteregs[regdh] as u16;
+                        let sectcount = (*cpu).regs.byteregs[regal] as u16;
+
+                        self.read(
+                            cpu,
+                            curdisk,
+                            (*cpu).segregs[reges],
+                            (*cpu).regs.wordregs[regbx],
+                            cyl,
+                            sect,
+                            head,
+                            sectcount,
+                        );
+                        (*cpu).cf = 0;
+                        (*cpu).regs.byteregs[regah] = 0;
+                    } else {
+                        (*cpu).cf = 1;
+                        (*cpu).regs.byteregs[regah] = 1;
+                    }
+                }
+                3 => {
+                    //write sector(s) from memory
+                    let inserted = self.disks[curdisk as usize].inserted;
+                    if inserted {
+                        let cyl = ((*cpu).regs.byteregs[regch] as u16)
+                            + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
+
+                        let sect = ((*cpu).regs.byteregs[regcl] as u16) & 63;
+
+                        let head = (*cpu).regs.byteregs[regdh] as u16;
+
+                        let sectcount = (*cpu).regs.byteregs[regal] as u16;
+
+                        self.write(
+                            cpu,
+                            curdisk,
+                            (*cpu).segregs[reges],
+                            (*cpu).regs.wordregs[regbx],
+                            cyl,
+                            sect,
+                            head,
+                            sectcount,
+                        );
+                        (*cpu).cf = 0;
+                        (*cpu).regs.byteregs[regah] = 0;
+                    } else {
+                        (*cpu).cf = 1;
+                        (*cpu).regs.byteregs[regah] = 1;
+                    }
+                }
+                4 | 5 => {
+                    //format track
+                    (*cpu).cf = 0;
+                    (*cpu).regs.byteregs[regah] = 0;
+                }
+                8 => {
+                    //get drive parameters
+                    let disk = self.disks.get(curdisk as usize).unwrap();
+                    if disk.inserted {
+                        (*cpu).cf = 0;
+                        (*cpu).regs.byteregs[regah] = 0;
+                        (*cpu).regs.byteregs[regch] = (disk.cyls - 1) as u8;
+                        (*cpu).regs.byteregs[regcl] = (disk.sects & 63) as u8;
+                        (*cpu).regs.byteregs[regcl] =
+                            (*cpu).regs.byteregs[2] as u8 + ((disk.cyls / 256) * 64) as u8;
+                        (*cpu).regs.byteregs[regdh] = (disk.heads - 1) as u8;
+                        if curdisk < 2 {
+                            (*cpu).regs.byteregs[regbl] = 4;
+                            (*cpu).regs.byteregs[regdl] = 2;
+                        } else {
+                            (*cpu).regs.byteregs[regdl] = self.gethdcount();
+                        }
+                    } else {
+                        (*cpu).cf = 1;
+                        (*cpu).regs.byteregs[regah] = 0xAA;
+                    }
+                }
+                _ => {
+                    (*cpu).cf = 1;
+                }
+            }
+
+            self.lastah = (*cpu).regs.byteregs[regah];
+            self.lastcf = (*cpu).cf;
+
+            if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
+                (*cpu).memmap.write(0x474, (*cpu).regs.byteregs[regah]);
+            }
+        }
+    }
+
+    pub fn int19h(&mut self, cpu: *mut CPU_t, intnum: u8) {
+        unsafe {
+            if intnum != 0x19 {
+                return;
+            }
+            let cnt = self.gethdcount();
+            (*cpu).memmap.write(0x475, cnt);
+
+            //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
+            (*cpu).memmap.write(0x07C00, 0xFB);
+            (*cpu).memmap.write(0x07C01, 0xEB);
+            (*cpu).memmap.write(0x07C02, 0xFE);
+            (*cpu).regs.byteregs[regdl] = self.bootdrive.clone() as u8;
+            let drive_num = if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
+                (*cpu).regs.byteregs[regdl] - 126
+            } else {
+                (*cpu).regs.byteregs[regdl]
+            };
+            self.read(cpu, drive_num, 0x0000, 0x7C00, 0, 1, 0, 1);
+            (*cpu).segregs[regcs] = 0x0000;
+            (*cpu).ip = 0x7C00;
+        }
+    }
+
+    fn read(
         &mut self,
-        machine: &mut MACHINE_t,
+        cpu: *mut CPU_t,
         drivenum: u8,
         dstseg: u16,
         dstoff: u16,
@@ -157,10 +277,7 @@ impl BiosDisk {
         sectcount: u16,
     ) {
         unsafe {
-            let cpu: *mut CPU_t = machine.cpu_ptr();
-            let cloned = self.clone();
-            let mut ref_mut = cloned.0.borrow_mut();
-            let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
+            let disk = self.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
             }
@@ -189,7 +306,7 @@ impl BiosDisk {
                     Err(_) => panic!("Cannot read the diskfile."),
                 }
                 for i in 0..SECTOR_SIZE as usize {
-                    machine.write_memmap(memdest, buf[i]);
+                    (*cpu).memmap.write(memdest, buf[i]);
                     memdest += 1;
                 }
                 cursect += 1;
@@ -200,9 +317,9 @@ impl BiosDisk {
         }
     }
 
-    pub fn write(
+    fn write(
         &mut self,
-        machine: &mut MACHINE_t,
+        cpu: *mut CPU_t,
         drivenum: u8,
         dstseg: u16,
         dstoff: u16,
@@ -212,10 +329,7 @@ impl BiosDisk {
         sectcount: u16,
     ) {
         unsafe {
-            let cpu: *mut CPU_t = machine.cpu_ptr();
-            let cloned = self.clone();
-            let mut ref_mut = cloned.0.borrow_mut();
-            let disk = ref_mut.disks.get_mut(drivenum as usize).unwrap();
+            let disk = self.disks.get_mut(drivenum as usize).unwrap();
             if sect == 0 || !disk.inserted {
                 return;
             }
@@ -236,7 +350,9 @@ impl BiosDisk {
             for _ in 0..sectcount {
                 let mut buf = [0u8; SECTOR_SIZE as usize];
                 for i in 0..SECTOR_SIZE as usize {
-                    buf[i] = machine.read_memmap(memdest);
+                    if let Some(v) = (*cpu).memmap.read(memdest) {
+                        buf[i] = v;
+                    }
                     memdest += 1;
                 }
                 if let Err(_) = disk.diskfile.write(&buf) {
@@ -250,173 +366,8 @@ impl BiosDisk {
         }
     }
 
-    fn int13h(
-        &mut self,
-        machine: &mut MACHINE_t,
-        intnum: u8,
-        mut lastah: u8,
-        mut lastcf: u8,
-    ) -> (u8, u8) {
-        unsafe {
-            let cpu: *mut CPU_t = machine.cpu_ptr();
-            if intnum != 0x13 {
-                return (lastah, lastcf);
-            }
-            let mut curdisk: u8;
-
-            curdisk = (*cpu).regs.byteregs[regdl];
-            if (curdisk & 0x80) != 0 {
-                curdisk = curdisk - 126;
-            }
-            if curdisk > 3 {
-                (*cpu).cf = 1;
-                (*cpu).regs.byteregs[regah] = 1;
-                return (lastah, lastcf);
-            }
-
-            let cloned = self.clone();
-            match (*cpu).regs.byteregs[regah] {
-                0 => {
-                    //reset disk system
-                    (*cpu).regs.byteregs[regah] = 0;
-                    (*cpu).cf = 0; //useless function in an emulator. say success and return.
-                }
-                1 => {
-                    //return last status
-                    (*cpu).regs.byteregs[regah] = lastah;
-                    (*cpu).cf = lastcf;
-                    return (lastah, lastcf);
-                }
-                2 => {
-                    //read sector(s) into memory
-                    let inserted = cloned.0.borrow_mut().disks[curdisk as usize].inserted;
-                    if inserted {
-                        let cyl = ((*cpu).regs.byteregs[regch] as u16)
-                            + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
-
-                        let sect = ((*cpu).regs.byteregs[regcl] as u16) & 63;
-                        let head = (*cpu).regs.byteregs[regdh] as u16;
-                        let sectcount = (*cpu).regs.byteregs[regal] as u16;
-
-                        self.read(
-                            machine,
-                            curdisk,
-                            (*cpu).segregs[reges],
-                            (*cpu).regs.wordregs[regbx],
-                            cyl,
-                            sect,
-                            head,
-                            sectcount,
-                        );
-                        (*cpu).cf = 0;
-                        (*cpu).regs.byteregs[regah] = 0;
-                    } else {
-                        (*cpu).cf = 1;
-                        (*cpu).regs.byteregs[regah] = 1;
-                    }
-                }
-                3 => {
-                    //write sector(s) from memory
-                    let inserted = cloned.0.borrow_mut().disks[curdisk as usize].inserted;
-                    if inserted {
-                        let cyl = ((*cpu).regs.byteregs[regch] as u16)
-                            + (((*cpu).regs.byteregs[regcl] as u16) / 64) * 256;
-
-                        let sect = ((*cpu).regs.byteregs[regcl] as u16) & 63;
-
-                        let head = (*cpu).regs.byteregs[regdh] as u16;
-
-                        let sectcount = (*cpu).regs.byteregs[regal] as u16;
-
-                        self.write(
-                            machine,
-                            curdisk,
-                            (*cpu).segregs[reges],
-                            (*cpu).regs.wordregs[regbx],
-                            cyl,
-                            sect,
-                            head,
-                            sectcount,
-                        );
-                        (*cpu).cf = 0;
-                        (*cpu).regs.byteregs[regah] = 0;
-                    } else {
-                        (*cpu).cf = 1;
-                        (*cpu).regs.byteregs[regah] = 1;
-                    }
-                }
-                4 | 5 => {
-                    //format track
-                    (*cpu).cf = 0;
-                    (*cpu).regs.byteregs[regah] = 0;
-                }
-                8 => {
-                    //get drive parameters
-                    let ref_mut = cloned.0.borrow_mut();
-                    let disk = ref_mut.disks.get(curdisk as usize).unwrap();
-                    if disk.inserted {
-                        (*cpu).cf = 0;
-                        (*cpu).regs.byteregs[regah] = 0;
-                        (*cpu).regs.byteregs[regch] = (disk.cyls - 1) as u8;
-                        (*cpu).regs.byteregs[regcl] = (disk.sects & 63) as u8;
-                        (*cpu).regs.byteregs[regcl] =
-                            (*cpu).regs.byteregs[2] as u8 + ((disk.cyls / 256) * 64) as u8;
-                        (*cpu).regs.byteregs[regdh] = (disk.heads - 1) as u8;
-                        if curdisk < 2 {
-                            (*cpu).regs.byteregs[regbl] = 4;
-                            (*cpu).regs.byteregs[regdl] = 2;
-                        } else {
-                            (*cpu).regs.byteregs[regdl] = self.gethdcount();
-                        }
-                    } else {
-                        (*cpu).cf = 1;
-                        (*cpu).regs.byteregs[regah] = 0xAA;
-                    }
-                }
-                _ => {
-                    (*cpu).cf = 1;
-                }
-            }
-
-            lastah = (*cpu).regs.byteregs[regah];
-            lastcf = (*cpu).cf;
-
-            if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
-                machine.write_memmap(0x474, (*cpu).regs.byteregs[regah]);
-            }
-            (lastah, lastcf)
-        }
-    }
-
-    fn int19h(&mut self, machine: &mut MACHINE_t, intnum: u8) {
-        unsafe {
-            let cpu: *mut CPU_t = machine.cpu_ptr();
-            if intnum != 0x19 {
-                return;
-            }
-            let cnt = self.gethdcount();
-            machine.write_memmap(0x475, cnt);
-
-            //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
-            machine.write_memmap(0x07C00, 0xFB);
-            machine.write_memmap(0x07C01, 0xEB);
-            machine.write_memmap(0x07C02, 0xFE);
-            (*cpu).regs.byteregs[regdl] = self.0.borrow_mut().bootdrive.clone() as u8;
-            let drive_num = if ((*cpu).regs.byteregs[regdl] & 0x80) != 0 {
-                (*cpu).regs.byteregs[regdl] - 126
-            } else {
-                (*cpu).regs.byteregs[regdl]
-            };
-            self.read(machine, drive_num, 0x0000, 0x7C00, 0, 1, 0, 1);
-            (*cpu).segregs[regcs] = 0x0000;
-            (*cpu).ip = 0x7C00;
-        }
-    }
-
     fn gethdcount(&mut self) -> u8 {
-        self.0
-            .borrow_mut()
-            .disks
+        self.disks
             .iter()
             .filter(|&v| v.inserted && v.is_hdd)
             .count() as u8

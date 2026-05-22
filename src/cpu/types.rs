@@ -7,7 +7,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use crate::cpu::ports::PortsPair;
 use crate::cpu::{memory_map::MemoryMap, ports::Ports};
-use crate::machine::{MACHINE_t};
+use crate::machine::MACHINE_t;
 
 pub const regax: usize = 0;
 pub const regcx: usize = 1;
@@ -89,7 +89,6 @@ pub struct CPU_t {
     pub trap_toggle: u16,
     pub totalexec: u64,
     pub firstip: u16,
-    pub int_callback: [Option<Rc<RefCell<dyn FnMut(&mut MACHINE_t, u8)>>>; 256usize],
     pub ports: Ports,
     pub memmap: MemoryMap,
 }
@@ -151,7 +150,6 @@ impl CPU_t {
             trap_toggle: 0,
             totalexec: 0,
             firstip: 0,
-            int_callback: [const { None }; 256usize],
             ports: Ports::new(),
             memmap: MemoryMap::new(),
         }

@@ -18,8 +18,11 @@ impl Machine {
 
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {
         let mut ref_mut = self.0.lock().unwrap();
-        let mut bios_disk = ref_mut.bios_disk.clone();
-        bios_disk.insert(&mut *ref_mut, drivenum, filename)
+        let res = ref_mut.bios_disk.insert(drivenum, filename)?;
+        if let Some((addr, cnt)) = res {
+            ref_mut.write_memmap(addr, cnt);
+        }
+        Ok(())
     }
 }
 
@@ -157,6 +160,16 @@ impl MACHINE_t {
             // start:0xA0000, count:0x20000
             self.vga.writememory(addr32 as u32, value);
         }
+    }
+
+    pub fn int13h(&mut self, intnum: u8) {
+        let cpu = self.cpu_ptr();
+        self.bios_disk.int13h(cpu, intnum);
+    }
+
+    pub fn int19h(&mut self, intnum: u8) {
+        let cpu = self.cpu_ptr();
+        self.bios_disk.int19h(cpu, intnum);
     }
 
     pub fn cpu_ptr(&mut self) -> *mut CPU_t {

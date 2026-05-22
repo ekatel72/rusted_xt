@@ -2,9 +2,6 @@
 #![allow(non_camel_case_types)]
 #![allow(non_upper_case_globals)]
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use crate::{
     cpu::types::{
         CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
@@ -357,9 +354,6 @@ pub fn pop(machine: &mut MACHINE_t) -> u16 {
 
 pub fn cpu_reset(cpu: *mut CPU_t) {
     unsafe {
-        for i in 0..256 {
-            (*cpu).int_callback[i] = None;
-        }
         (*cpu).segregs[regcs] = 0xFFFF;
         (*cpu).ip = 0x0000;
         (*cpu).hltstate = 0;
@@ -704,12 +698,18 @@ pub fn cpu_interruptCheck(machine: &mut MACHINE_t) {
 
 pub fn cpu_intcall(machine: &mut MACHINE_t, intnum: u8) {
     unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if let Some(elem) = (*cpu).int_callback[intnum as usize].as_mut() {
-            let mut cb = elem.borrow_mut();
-            cb(machine, intnum);
-            return;
+        match intnum {
+            0x13 => {
+                machine.int13h(intnum);
+                return;
+            }
+            0x19 => {
+                machine.int19h(intnum);
+                return;
+            }
+            _ => {}
         }
+        let cpu: *mut CPU_t = machine.cpu_ptr();
         push(machine, makeflagsword(cpu));
         push(machine, (*cpu).segregs[regcs]);
         push(machine, (*cpu).ip);
@@ -1035,16 +1035,6 @@ pub fn op_grp3_16(machine: &mut MACHINE_t) {
             }
             _ => {}
         }
-    }
-}
-
-pub fn cpu_registerIntCallback(
-    cpu: *mut CPU_t,
-    interrupt: u8,
-    cb: Rc<RefCell<dyn FnMut(&mut MACHINE_t, u8)>>,
-) {
-    unsafe {
-        (*cpu).int_callback[interrupt as usize] = Some(cb);
     }
 }
 

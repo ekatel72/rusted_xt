@@ -258,9 +258,6 @@ impl Machine {
             timing.addTimer(timer);
         }
 
-        let mut bios_disk = self.0.lock().unwrap().bios_disk.clone();
-        bios_disk.init(self);
-
         vga.init(self);
     }
 }
