@@ -12,7 +12,7 @@ pub const HDD_SECTORS: u16 = 63;
 pub const HDD_HEADS: u16 = 16;
 
 #[repr(u8)]
-#[derive(Debug, Clone, ValueEnum)]
+#[derive(Debug, Clone, Copy, ValueEnum)]
 #[clap(rename_all = "lowercase")]
 pub enum BootDrive {
     Fd0 = 0x00,

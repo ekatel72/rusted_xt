@@ -1,7 +1,3 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use crate::chipset::{
     i8237::I8237A, i8255::I8255, pic8259::Pic8259A, pit8253::Pit8253, uart::Uart,
 };
@@ -9,7 +5,7 @@ use crate::cpu::instruction_set::cpu_reset;
 use crate::cpu::types::CPU_t;
 use crate::modules::audio::pcspeaker::PcSpeaker;
 use crate::modules::disk::biosdisk::BiosDisk;
-use crate::modules::input::mouse::MOUSE;
+use crate::modules::input::mouse::Mouse;
 use crate::modules::{audio::blaster::Blaster, audio::nukedopl::Opl3, video::vga::Vga};
 use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
@@ -70,7 +66,7 @@ pub struct MACHINE_t {
     pub blaster: Blaster,
     pub pcspeaker: PcSpeaker,
     pub bios_disk: BiosDisk,
-    pub mouse: MOUSE,
+    pub mouse: Mouse,
     pub timing: Timing,
     pub spd_ctrl: SpeedControl,
     pub vga: Vga,
@@ -99,7 +95,7 @@ impl Machine {
             blaster: Blaster::new(),
             pcspeaker: PcSpeaker::new(),
             bios_disk: BiosDisk::new(),
-            mouse: MOUSE::new(),
+            mouse: Mouse::new(),
             timing: Timing::new(),
             spd_ctrl: SpeedControl::new(),
             vga: Vga::new(),
@@ -213,22 +209,13 @@ impl Machine {
             rtc_init(cpu);
         }
 
-        let mut mouse = self.mouse_clone();
         if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            self.0.lock().unwrap().uart[0].init(cpu, 0x3F8, 4, None, null_mut(), None, null_mut());
+            self.0.lock().unwrap().uart[0].init(cpu, 0x3F8, 4, false);
         } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
         {
             let mut ref_mut = self.0.lock().unwrap();
-            ref_mut.uart[0].init(
-                cpu,
-                0x3F8,
-                4,
-                None,
-                null_mut(),
-                Some(mouse.togglereset()),
-                null_mut(),
-            );
-            mouse.init(0);
+            ref_mut.uart[0].init(cpu, 0x3F8, 4, true);
+            ref_mut.mouse.init(0);
             let baudrate = ref_mut.baudrate;
             let timer = Timer {
                 interval: (baudrate as f64 / 9.0) as u64,
@@ -240,20 +227,12 @@ impl Machine {
         }
 
         if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            self.0.lock().unwrap().uart[1].init(cpu, 0x2F8, 3, None, null_mut(), None, null_mut());
+            self.0.lock().unwrap().uart[1].init(cpu, 0x2F8, 3, false);
         } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
         {
             let mut ref_mut = self.0.lock().unwrap();
-            ref_mut.uart[1].init(
-                cpu,
-                0x2F8,
-                3,
-                None,
-                null_mut(),
-                Some(mouse.togglereset()),
-                null_mut(),
-            );
-            mouse.init(1);
+            ref_mut.uart[1].init(cpu, 0x2F8, 3, true);
+            ref_mut.mouse.init(1);
             let baudrate = ref_mut.baudrate;
             let timer = Timer {
                 interval: (baudrate as f64 / 9.0) as u64,

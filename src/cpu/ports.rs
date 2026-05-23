@@ -1,7 +1,3 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use crate::machine::MACHINE_t;
 use crate::modules::audio::pcspeaker::{
     PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
@@ -11,7 +7,7 @@ use std::ops::Range;
 
 // const PORTS_COUNT: usize = 4096;
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub enum PortsCalleeId {
     I8237ReadPort,
     I8237ReadPage,
@@ -100,9 +96,12 @@ impl Ports {
                 }
                 PortsCalleeId::UartWritePort => {
                     let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
-                    let i8259_irq = machine.uart[idx].writeport(portnum, value);
+                    let (i8259_irq, uart_mcr) = machine.uart[idx].writeport(portnum, value);
                     if let Some(irq) = i8259_irq {
                         machine.pic8259.doirq(irq);
+                    }
+                    if let Some(value) = uart_mcr {
+                        machine.mouse.toggle_reset(value);
                     }
                     return;
                 }

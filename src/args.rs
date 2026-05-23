@@ -1,7 +1,3 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use crate::cpu::types::CPU_t;
 use crate::machine::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
@@ -12,10 +8,9 @@ use crate::modules::disk::biosdisk::BootDrive;
 use crate::types::{Timer, TimerCalleeId};
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
-use core::ptr::null_mut;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, ValueEnum)]
+#[derive(Debug, Copy, Clone, ValueEnum)]
 #[clap(rename_all = "lowercase")]
 enum UartType {
     None,
@@ -31,7 +26,7 @@ impl std::fmt::Display for UartType {
     }
 }
 
-#[derive(Debug, Clone, ValueEnum)]
+#[derive(Debug, Copy, Clone, ValueEnum)]
 #[clap(rename_all = "lowercase")]
 enum HardwareOption {
     Opl,
@@ -111,20 +106,11 @@ fn init_uart(
     type_: &UartType,
 ) {
     let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
-    let mut mouse = machine.mouse_clone();
     let mut timing = machine.timing_clone();
     match type_ {
         UartType::Mouse => {
-            machine.0.lock().unwrap().uart[idx].init(
-                cpu,
-                base,
-                irq,
-                None,
-                null_mut(),
-                Some(mouse.togglereset()),
-                null_mut(),
-            );
-            mouse.init(idx);
+            machine.0.lock().unwrap().uart[idx].init(cpu, base, irq, true);
+            machine.0.lock().unwrap().mouse.init(idx);
             let timer = Timer {
                 interval: (baudrate as f64 / 9.0) as u64,
                 previous: 0,
@@ -134,15 +120,7 @@ fn init_uart(
             timing.addTimer(timer);
         }
         UartType::None => {
-            machine.0.lock().unwrap().uart[idx].init(
-                cpu,
-                base,
-                irq,
-                None,
-                null_mut(),
-                None,
-                null_mut(),
-            );
+            machine.0.lock().unwrap().uart[idx].init(cpu, base, irq, false);
         }
     }
 }

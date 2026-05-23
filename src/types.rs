@@ -2,7 +2,7 @@ pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
 pub const SAMPLE_RATE: f64 = 48000.0;
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub enum TimerCalleeId {
     I8253,
     I8255,

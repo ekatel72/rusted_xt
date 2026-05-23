@@ -1,17 +1,8 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use sdl2::Sdl;
 use sdl2::mouse::MouseButton;
 use sdl2::render::TextureAccess;
 use sdl2::video::Window;
 
-use crate::machine::Machine;
-use crate::modules::input::mouse::{
-    MOUSE, MOUSE_ACTION_LEFT, MOUSE_ACTION_MOVE, MOUSE_ACTION_RIGHT, MOUSE_NEITHER, MOUSE_PRESSED,
-    MOUSE_UNPRESSED,
-};
 use crate::rtc::now_us_from_epoch;
 use crate::sdl_timing::SdlTiming;
 use crate::types::{Timer, TimerCalleeId};
@@ -24,14 +15,26 @@ use sdl2::pixels::PixelFormatEnum;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub const SDLCONSOLE_EVENT_KEY: i32 = 1;
-pub const SDLCONSOLE_EVENT_NONE: i32 = 0;
-pub const SDLCONSOLE_EVENT_DEBUG_1: i32 = 3;
-pub const SDLCONSOLE_EVENT_DEBUG_2: i32 = 4;
-pub const SDLCONSOLE_EVENT_QUIT: i32 = 2;
-
 pub const WIN_WIDTH: u32 = 640;
 pub const WIN_HEIGHT: u32 = 400;
+
+#[derive(Clone, Copy)]
+pub enum ConsoleEventType {
+    EventKey,
+    None,
+    Debug1,
+    Debug2,
+    Quit,
+    MouseMove,
+    MouseLeft,
+    MouseRight,
+}
+pub struct ConsoleEvent {
+    pub type_: ConsoleEventType,
+    pub btn_pressed: bool,
+    pub x_rel: i32,
+    pub y_rel: i32,
+}
 
 #[derive(Clone)]
 struct _SdlConsole {
@@ -48,19 +51,13 @@ struct _SdlConsole {
     lasttime: u64,
     doRepeat: bool,
     keyTimer: Option<u32>,
-    mouse: MOUSE,
     timing: SdlTiming,
 }
 
 #[derive(Clone)]
 pub struct SdlConsole(Rc<RefCell<_SdlConsole>>);
 impl SdlConsole {
-    pub fn build(
-        title: String,
-        machine: &mut Machine,
-        mut timing: SdlTiming,
-        context: Sdl,
-    ) -> SdlConsole {
+    pub fn build(title: String, mut timing: SdlTiming, context: Sdl) -> SdlConsole {
         let video = context.video().unwrap();
         let window = video
             .window(title.as_str(), WIN_WIDTH, WIN_HEIGHT)
@@ -82,7 +79,6 @@ impl SdlConsole {
             lasttime: 0,
             doRepeat: false,
             keyTimer: None,
-            mouse: machine.mouse_clone(),
             timing: timing.clone(),
         })));
         let timer = Timer {
@@ -159,18 +155,26 @@ impl SdlConsole {
         self.0.borrow_mut().lasttime = curtime;
     }
 
-    pub fn poll_event(&mut self) -> i32 {
+    pub fn poll_event(&mut self) -> ConsoleEvent {
+        let mut con_evt = ConsoleEvent {
+            type_: ConsoleEventType::None,
+            btn_pressed: false,
+            x_rel: 0,
+            y_rel: 0,
+        };
         if self.doRepeat() {
             self.set_doRepeat(false);
             self.set_curkey(self.lastKey());
-            return SDLCONSOLE_EVENT_KEY;
+            con_evt.type_ = ConsoleEventType::EventKey;
+            return con_evt;
         }
         let context = self.0.borrow().context.clone();
         let mut evt_pomp = context.event_pump().unwrap();
         for event in evt_pomp.poll_iter() {
             match event {
                 Event::Quit { .. } => {
-                    return SDLCONSOLE_EVENT_QUIT as i32;
+                    con_evt.type_ = ConsoleEventType::Quit;
+                    return con_evt;
                 }
                 Event::KeyDown {
                     keycode: Some(keycode),
@@ -179,11 +183,17 @@ impl SdlConsole {
                     ..
                 } => {
                     if repeat {
-                        return SDLCONSOLE_EVENT_NONE;
+                        return con_evt;
                     }
                     match keycode {
-                        Keycode::F11 => return SDLCONSOLE_EVENT_DEBUG_1,
-                        Keycode::F12 => return SDLCONSOLE_EVENT_DEBUG_2,
+                        Keycode::F11 => {
+                            con_evt.type_ = ConsoleEventType::Debug1;
+                            return con_evt;
+                        }
+                        Keycode::F12 => {
+                            con_evt.type_ = ConsoleEventType::Debug2;
+                            return con_evt;
+                        }
                         _ => {
                             if let Keycode::LCTRL = keycode {
                                 self.set_ctrl(1);
@@ -196,7 +206,7 @@ impl SdlConsole {
                             }
                             self.set_curkey(Self::translate_scancode(scancode));
                             if self.curkey() == 0x00 {
-                                return SDLCONSOLE_EVENT_NONE;
+                                return con_evt;
                             } else {
                                 self.set_lastKey(self.curkey());
 
@@ -204,7 +214,8 @@ impl SdlConsole {
                                 let kt = ref_mut.keyTimer.unwrap();
                                 ref_mut.timing.updateIntervalFreq(kt, 2.0);
                                 ref_mut.timing.timerEnable(kt);
-                                return SDLCONSOLE_EVENT_KEY;
+                                con_evt.type_ = ConsoleEventType::EventKey;
+                                return con_evt;
                             }
                         }
                     }
@@ -216,7 +227,7 @@ impl SdlConsole {
                     ..
                 } => {
                     if repeat {
-                        return SDLCONSOLE_EVENT_NONE;
+                        return con_evt;
                     }
                     if keycode == Some(Keycode::LCTRL) {
                         self.set_ctrl(0);
@@ -230,65 +241,53 @@ impl SdlConsole {
                         let kt = ref_mut.keyTimer.unwrap();
                         ref_mut.timing.timerDisable(kt);
                     }
-                    return if self.curkey() == 0x80 {
-                        SDLCONSOLE_EVENT_NONE
-                    } else {
-                        SDLCONSOLE_EVENT_KEY
-                    };
+                    if self.curkey() != 0x80 {
+                        con_evt.type_ = ConsoleEventType::EventKey;
+                    }
+                    return con_evt;
                 }
                 Event::MouseMotion { xrel, yrel, .. } => {
                     if self.grabbed() {
-                        self.0.borrow_mut().mouse.action(
-                            MOUSE_ACTION_MOVE,
-                            MOUSE_NEITHER as u8,
-                            max(-128, min(xrel, 127)),
-                            max(-128, min(yrel, 127)),
-                        );
+                        con_evt.type_ = ConsoleEventType::MouseMove;
+                        con_evt.x_rel = max(-128, min(xrel, 127));
+                        con_evt.y_rel = max(-128, min(yrel, 127));
                     }
-                    return SDLCONSOLE_EVENT_NONE;
+                    return con_evt;
                 }
                 Event::MouseButtonDown { mouse_btn, .. } => {
-                    let mut action: u8 = 0;
                     if mouse_btn == MouseButton::Left {
-                        action = MOUSE_ACTION_LEFT;
-                        if self.grabbed() {
+                        if !self.grabbed() {
                             self.mousegrab();
-                            // break is not valid here in Rust, we just continue execution
+                            return con_evt;
                         }
+                        con_evt.type_ = ConsoleEventType::MouseLeft;
                     } else if mouse_btn == MouseButton::Right {
-                        action = MOUSE_ACTION_RIGHT;
+                        con_evt.type_ = ConsoleEventType::MouseLeft;
                     }
                     if self.grabbed() {
-                        self.0
-                            .borrow_mut()
-                            .mouse
-                            .action(action, MOUSE_PRESSED, 0, 0);
+                        con_evt.btn_pressed = true;
                     }
-                    return SDLCONSOLE_EVENT_NONE;
+                    return con_evt;
                 }
                 Event::MouseButtonUp { mouse_btn, .. } => {
-                    let mut action: u8 = 0;
                     if mouse_btn == MouseButton::Left {
-                        action = MOUSE_ACTION_LEFT;
-                        if self.grabbed() {
+                        if !self.grabbed() {
                             self.mousegrab();
-                            // break is not valid here in Rust, we just continue execution
+                            return con_evt;
                         }
+                        con_evt.type_ = ConsoleEventType::MouseLeft;
                     } else if mouse_btn == MouseButton::Right {
-                        action = MOUSE_ACTION_RIGHT;
+                        con_evt.type_ = ConsoleEventType::MouseRight;
                     }
                     if self.grabbed() {
-                        self.0
-                            .borrow_mut()
-                            .mouse
-                            .action(action, MOUSE_UNPRESSED, 0, 0);
+                        con_evt.btn_pressed = false;
                     }
-                    return SDLCONSOLE_EVENT_NONE;
+                    return con_evt;
                 }
                 _ => {}
             }
         }
-        return SDLCONSOLE_EVENT_NONE;
+        con_evt
     }
 
     pub fn tick(&mut self) {
@@ -306,7 +305,7 @@ impl SdlConsole {
         let mut ref_mut = self.0.borrow_mut();
         ref_mut.ctrl = 0;
         ref_mut.alt = 0;
-        let context = self.0.borrow_mut().context.clone();
+        let context = ref_mut.context.clone();
         if ref_mut.grabbed {
             context.mouse().set_relative_mouse_mode(false);
             ref_mut.grabbed = false;

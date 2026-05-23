@@ -2,7 +2,7 @@ use crate::machine::*;
 use crate::types::TimerCalleeId;
 use crate::{
     cpu::types::CPU_t,
-    modules::{audio::sdlaudio::SdlAudio, disk::biosdisk::BootDrive, input::mouse::MOUSE},
+    modules::{audio::sdlaudio::SdlAudio, disk::biosdisk::BootDrive},
     timing::Timing,
 };
 use anyhow::Result;
@@ -10,10 +10,6 @@ use anyhow::Result;
 impl Machine {
     pub fn timing_clone(&mut self) -> Timing {
         self.0.lock().unwrap().timing.clone()
-    }
-
-    pub fn mouse_clone(&mut self) -> MOUSE {
-        self.0.lock().unwrap().mouse.clone()
     }
 
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {

@@ -22,10 +22,8 @@ use crate::cpu::exec::cpu_exec;
 use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::Machine;
 use crate::modules::audio::sdlaudio::SdlAudio;
+use crate::modules::video::sdlconsole::ConsoleEventType;
 use crate::modules::video::sdlconsole::SdlConsole;
-use crate::modules::video::sdlconsole::{
-    SDLCONSOLE_EVENT_DEBUG_1, SDLCONSOLE_EVENT_DEBUG_2, SDLCONSOLE_EVENT_KEY, SDLCONSOLE_EVENT_QUIT,
-};
 use crate::sdl_timing::SdlTiming;
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
@@ -80,8 +78,7 @@ fn main() -> Result<()> {
 
         let mut sdl_timing = SdlTiming::new();
         let context = sdl2::init().unwrap();
-        let mut console =
-            SdlConsole::build(title, &mut machine, sdl_timing.clone(), context.clone());
+        let mut console = SdlConsole::build(title, sdl_timing.clone(), context.clone());
         let mut sdl_audio = SdlAudio::new();
         machine.init();
         SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
@@ -112,14 +109,17 @@ fn main() -> Result<()> {
                     }
                     machine.update_sample_timing(&mut sdl_audio);
                     let evt = console.poll_event();
-                    match evt {
-                        SDLCONSOLE_EVENT_KEY => {
+                    match evt.type_ {
+                        ConsoleEventType::Quit => *running.write().unwrap() = false,
+                        ConsoleEventType::EventKey => {
                             machine.set_scancode(console.scancode());
                             machine.do_irq_i8259(1);
                         }
-                        SDLCONSOLE_EVENT_QUIT => *running.write().unwrap() = false,
-                        SDLCONSOLE_EVENT_DEBUG_1 => {}
-                        SDLCONSOLE_EVENT_DEBUG_2 => {}
+                        ConsoleEventType::MouseMove
+                        | ConsoleEventType::MouseLeft
+                        | ConsoleEventType::MouseRight => {
+                            machine.mouse.action(evt);
+                        }
                         _ => {}
                     }
                     *interrupt.write().unwrap() = false;

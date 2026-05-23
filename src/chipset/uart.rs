@@ -1,12 +1,7 @@
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
-use core::ffi::c_void;
 use core::option::Option;
-use std::cell::RefCell;
-use std::ptr::null_mut;
-use std::rc::Rc;
 
-const UART_IRQ_TX_ENABLE: u8 = 2;
 const UART_PENDING_TX: u8 = 2;
 const UART_IRQ_LSR_ENABLE: u8 = 4;
 const UART_PENDING_LSR: u8 = 8;
@@ -15,9 +10,6 @@ const UART_PENDING_MSR: u8 = 4;
 const UART_IRQ_RX_ENABLE: u8 = 1;
 const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 const NUM_PORTS: usize = 8;
-
-pub type TxCb = fn(arg1: *mut c_void, arg2: u8);
-pub type McrCb = Rc<RefCell<dyn FnMut(*mut c_void, u8)>>;
 
 pub struct Ins8250 {
     rx: u8,
@@ -33,10 +25,7 @@ pub struct Ins8250 {
     divisor: u16,
     irq: u8,
     pendirq: u8,
-    udata: *mut c_void,
-    udata2: *mut c_void,
-    txCb: Option<TxCb>,
-    mcrCb: Option<McrCb>,
+    is_for_mouse: bool,
 }
 
 pub type Uart = Ins8250;
@@ -56,30 +45,15 @@ impl Ins8250 {
             divisor: 0,
             irq: 0,
             pendirq: 0,
-            udata: null_mut(),
-            udata2: null_mut(),
-            txCb: None,
-            mcrCb: None,
+            is_for_mouse: false,
         }
     }
 
-    pub fn init(
-        &mut self,
-        cpu: *mut CPU_t,
-        base: u16,
-        irq: u8,
-        tx: Option<TxCb>,
-        udata: *mut c_void,
-        mcr: Option<McrCb>,
-        udata2: *mut c_void,
-    ) {
+    pub fn init(&mut self, cpu: *mut CPU_t, base: u16, irq: u8, is_for_mouse: bool) {
         unsafe {
             self.irq = irq;
-            self.udata = udata;
-            self.txCb = tx;
-            self.udata2 = udata2;
-            self.mcrCb = mcr;
             self.msr = 0x30;
+            self.is_for_mouse = is_for_mouse;
 
             let start: u16 = base;
             let range = start..(start + NUM_PORTS as u16);
@@ -106,8 +80,8 @@ impl Ins8250 {
         self.rxnew
     }
 
-    pub fn writeport(&mut self, portnum: u16, value: u8) -> Option<u8> {
-        let mut i8259_irq: Option<u8> = None;
+    pub fn writeport(&mut self, portnum: u16, value: u8) -> (Option<u8>, Option<u8>) {
+        let mut reqests: (Option<u8>, Option<u8>) = (None, None);
         match portnum & 0x07 {
             0x00 => {
                 if self.dlab == 0 {
@@ -116,22 +90,22 @@ impl Ins8250 {
                         //loopback mode
                         let tx = self.tx;
                         if let Some(irq) = self.rxdata(tx) {
-                            i8259_irq = Some(irq);
+                            reqests.0 = Some(irq);
                         }
                     } else {
-                        if let Some(func) = self.txCb {
-                            func(self.udata, self.tx);
-                            if self.ien & UART_IRQ_TX_ENABLE != 0 {
-                                self.pendirq |= UART_PENDING_TX;
-                                let irq = self.irq;
-                                i8259_irq = Some(irq);
-                            }
-                            if self.ien & UART_IRQ_LSR_ENABLE != 0 {
-                                self.pendirq |= UART_PENDING_LSR;
-                                let irq = self.irq;
-                                i8259_irq = Some(irq);
-                            }
-                        }
+                        // if let Some(func) = self.txCb {
+                        //     func(self.udata, self.tx);
+                        //     if self.ien & UART_IRQ_TX_ENABLE != 0 {
+                        //         self.pendirq |= UART_PENDING_TX;
+                        //         let irq = self.irq;
+                        //         reqests.0 = Some(irq);
+                        //     }
+                        //     if self.ien & UART_IRQ_LSR_ENABLE != 0 {
+                        //         self.pendirq |= UART_PENDING_LSR;
+                        //         let irq = self.irq;
+                        //         reqests.0 = Some(irq);
+                        //     }
+                        // }
                     }
                 } else {
                     self.divisor = self.divisor & 0xFF00 | value as u16;
@@ -153,9 +127,8 @@ impl Ins8250 {
             0x04 => {
                 //MCR
                 self.mcr = value;
-                let udata2 = self.udata2;
-                if let Some(mcrCb) = self.mcrCb.as_mut() {
-                    mcrCb.borrow_mut()(udata2, value);
+                if self.is_for_mouse {
+                    reqests.1 = Some(value);
                 }
             }
             0x07 => {
@@ -163,7 +136,7 @@ impl Ins8250 {
             }
             _ => {}
         }
-        i8259_irq
+        reqests
     }
 
     pub fn readport(&mut self, portnum: u16) -> (u8, Option<u8>) {
