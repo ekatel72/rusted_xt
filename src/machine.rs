@@ -11,7 +11,6 @@ use crate::rtc::rtc_init;
 use crate::speed_control::SpeedControl;
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId};
-use core::ptr::null_mut;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
@@ -55,7 +54,6 @@ pub struct MACHINE_t {
     pub baudrate: u32,
     pub speed: f64,
     pub scancode: u8,
-    pub memory: Vec<Vec<u8>>,
     pub CPU: CPU_t,
     pub pic8259: Pic8259A,
     pub pit8253: Pit8253,
@@ -84,7 +82,6 @@ impl Machine {
             baudrate: 0,
             speed: 0.0,
             scancode: 0,
-            memory: Vec::new(),
             CPU: CPU_t::new(),
             pic8259: Pic8259A::new(),
             pit8253: Pit8253::new(),
@@ -140,12 +137,7 @@ impl Machine {
             for mem in arr.iter() {
                 let mut temp: Vec<u8> = vec![0; mem.size as usize];
                 if mem.memtype == MACHINE_MEM_RAM {
-                    ref_mut.CPU.memmap.register_memories(
-                        mem.start,
-                        mem.size,
-                        temp.as_mut_ptr(),
-                        temp.as_mut_ptr(),
-                    );
+                    ref_mut.CPU.memmap.register_memory(temp, mem.start, false);
                 } else if mem.memtype == MACHINE_MEM_ROM {
                     if let Ok(buf) = fs::read(mem.filename) {
                         if buf.len() != mem.size as usize {
@@ -155,14 +147,8 @@ impl Machine {
                     } else if mem.required == MACHINE_ROM_REQUIRED {
                         panic!("Reading ROM failed");
                     }
-                    ref_mut.CPU.memmap.register_memories(
-                        mem.start,
-                        mem.size,
-                        temp.as_mut_ptr(),
-                        null_mut(),
-                    );
+                    ref_mut.CPU.memmap.register_memory(temp, mem.start, true);
                 }
-                ref_mut.memory.push(temp);
             }
 
             ref_mut.set_hwflags_or(def.hwflags);

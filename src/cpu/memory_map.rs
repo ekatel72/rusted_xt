@@ -1,62 +1,82 @@
-use core::ptr::null_mut;
 use std::cmp::min;
 
 pub const MEMORY_RANGE: usize = 0x100000;
 pub const MEMORY_MASK: u32 = 0x0FFFFF;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MemoryError {
+    InvalidAddress,
+}
+
+#[derive(Copy, Clone, Default)]
+enum MemoryType {
+    #[default]
+    Invalid,
+    Rom,
+    Ram,
+    Vram,
+}
+
 pub struct MemoryMap {
-    read: &'static mut [*mut u8],
-    write: &'static mut [*mut u8],
+    memory: &'static mut [u8; MEMORY_RANGE],
+    memory_types: &'static mut [MemoryType; MEMORY_RANGE],
 }
 
 impl MemoryMap {
     pub fn new() -> MemoryMap {
-        let r_map: &'static mut [*mut u8] = vec![null_mut(); MEMORY_RANGE].leak();
-        let w_map: &'static mut [*mut u8] = vec![null_mut(); MEMORY_RANGE].leak();
+        let memory: &'static mut [u8; MEMORY_RANGE] = Box::leak(Box::new([0; MEMORY_RANGE]));
+        let memory_types: &'static mut [MemoryType; MEMORY_RANGE] =
+            Box::leak(Box::new([MemoryType::default(); MEMORY_RANGE]));
         MemoryMap {
-            read: r_map,
-            write: w_map,
+            memory,
+            memory_types,
         }
     }
 
-    pub fn write(&mut self, addr32: u32, value: u8) -> bool {
-        unsafe {
-            let addr32 = (addr32 & MEMORY_MASK) as usize;
-            if self.write[addr32] != null_mut() {
-                *(self.write[addr32]) = value;
-                return true;
+    pub fn write(&mut self, addr32: u32, value: u8) -> Result<bool, MemoryError> {
+        let addr32 = (addr32 & MEMORY_MASK) as usize;
+        let mem_type = self.memory_types[addr32];
+        match mem_type {
+            MemoryType::Ram => {
+                self.memory[addr32] = value;
+                Ok(false)
             }
-            false
+            MemoryType::Vram => Ok(true),
+            MemoryType::Rom | MemoryType::Invalid => Err(MemoryError::InvalidAddress),
         }
     }
 
-    pub fn read(&self, addr32: u32) -> Option<u8> {
-        unsafe {
-            let addr32 = addr32 & MEMORY_MASK;
-            if self.read[addr32 as usize] != null_mut() {
-                let v = *self.read[addr32 as usize];
-                return Some(v);
+    pub fn read(&self, addr32: u32) -> Result<(u8, bool), MemoryError> {
+        let addr32 = (addr32 & MEMORY_MASK) as usize;
+        let mem_type = self.memory_types[addr32];
+        match mem_type {
+            MemoryType::Rom | MemoryType::Ram => {
+                let val = self.memory[addr32];
+                Ok((val, false))
             }
-            None
+            MemoryType::Vram => Ok((0, true)),
+            MemoryType::Invalid => Err(MemoryError::InvalidAddress),
         }
     }
 
-    pub fn register_memories(&mut self, start: u32, len: u32, readb: *mut u8, writeb: *mut u8) {
-        unsafe {
-            let start = start as usize;
-            let end = min(start + len as usize, MEMORY_RANGE);
-            for (idx, off_i) in (start..end).zip(0..len as isize) {
-                self.read[idx] = if readb.is_null() {
-                    null_mut()
-                } else {
-                    readb.offset(off_i)
-                };
-                self.write[idx] = if writeb.is_null() {
-                    null_mut()
-                } else {
-                    writeb.offset(off_i)
-                };
-            }
+    pub fn register_memory(&mut self, memory: Vec<u8>, start: u32, is_rom: bool) {
+        let start = start as usize;
+        let end = start + memory.len();
+        for (i, v) in (start..end).zip(memory.into_iter()) {
+            self.memory[i] = v;
+            self.memory_types[i] = if is_rom {
+                MemoryType::Rom
+            } else {
+                MemoryType::Ram
+            };
+        }
+    }
+
+    pub fn register_vram_range(&mut self, start: u32, len: u32) {
+        let start = start as usize;
+        let end = min(start + len as usize, MEMORY_RANGE);
+        for i in start..end {
+            self.memory_types[i] = MemoryType::Vram;
         }
     }
 }

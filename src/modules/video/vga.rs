@@ -1,7 +1,3 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use crate::cpu::ports::{PortsCalleeId, PortsPair};
 use crate::cpu::types::CPU_t;
 use crate::modules::video::sdlconsole::{WIN_HEIGHT, WIN_WIDTH};
@@ -10,7 +6,6 @@ use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::cmp::{max, min};
 use core::mem::size_of;
-use core::ptr::null_mut;
 use std::fs;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -51,7 +46,6 @@ struct VGADAC_t {
 pub struct Vga {
     lockFPS: f64,
     palette: [[u8; 3usize]; 256usize],
-    VBIOS: Vec<u8>,
     DAC: VGADAC_t,
     framebuffer: &'static mut [u32],
     dots: u32,
@@ -114,7 +108,6 @@ impl Vga {
         Vga {
             lockFPS: 0.0,
             palette: [[0; 3usize]; 256usize],
-            VBIOS: Vec::new(),
             DAC: VGADAC_t {
                 state: 0,
                 index: 0,
@@ -233,15 +226,10 @@ impl Vga {
             let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
             (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
 
+            (*cpu).memmap.register_vram_range(0xA0000, 0x20000);
             if let Ok(buf) = fs::read("roms/video/et4000.bin") {
                 if buf.len() == 32768 {
-                    self.VBIOS = buf;
-                    (*cpu).memmap.register_memories(
-                        0xC0000,
-                        32768,
-                        self.VBIOS.as_mut_ptr(),
-                        null_mut(),
-                    );
+                    (*cpu).memmap.register_memory(buf, 0xC0000, true);
                     return;
                 }
                 panic!("VBIOS size mismatched: {}", buf.len());
