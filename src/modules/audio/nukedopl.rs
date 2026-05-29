@@ -3,8 +3,7 @@
 use core::cmp::{max, min};
 use core::slice::from_raw_parts_mut;
 
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use crate::modules::audio::envelope::Envelope;
 use crate::types::SAMPLE_RATE;
 
@@ -271,7 +270,7 @@ impl Opl3 {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t) {
+    pub fn init(&mut self, cpu: *mut Cpu) {
         unsafe {
             self.reset(SAMPLE_RATE as u32);
 

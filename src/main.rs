@@ -18,8 +18,6 @@ extern crate mish;
 extern crate sdl2;
 
 use crate::args::apply_args;
-use crate::cpu::exec::cpu_exec;
-use crate::cpu::instruction_set::cpu_interruptCheck;
 use crate::machine::Machine;
 use crate::modules::audio::sdlaudio::SdlAudio;
 use crate::modules::video::sdlconsole::ConsoleEventType;
@@ -38,8 +36,9 @@ fn machine_loop(
     machine: Machine,
     limitCPU: bool,
 ) -> impl FnMut() {
-    move || {
+    move || unsafe {
         let cloned = machine.clone();
+        let cpu = cloned.0.lock().unwrap().cpu_ptr();
         while *running.read().unwrap() {
             if *interrupt.read().unwrap() {
                 continue;
@@ -50,8 +49,8 @@ fn machine_loop(
                 }
                 let goCPU = machine.spd_ctrl.goCPU();
                 if goCPU {
-                    cpu_interruptCheck(&mut *machine);
-                    cpu_exec(&mut *machine);
+                    (*cpu).check_interruption(&mut *machine);
+                    (*cpu).execute(&mut *machine);
                     machine.spd_ctrl.add_ops();
                     machine.spd_ctrl.set_goCPU(false);
                 }

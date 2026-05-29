@@ -1,5 +1,4 @@
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId};
 
@@ -19,7 +18,7 @@ impl I8255 {
         I8255::default()
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
+    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing) {
         unsafe {
             self.sw2 = 0x46;
 

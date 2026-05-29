@@ -1,16 +1,10 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
-use crate::{
-    cpu::types::{
-        CPU_t, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi,
-        regdl, regdx, regsi, regsp, regss,
-    },
-    machine::MACHINE_t,
+use super::cpu_state::{
+    Cpu, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi, regdl,
+    regdx, regsi, regsp, regss,
 };
+use crate::machine::MACHINE_t;
 
-pub static byteregtable: [u8; 8] = [
+const BYTEREGTABLE: [u8; 8] = [
     regal as u8,
     regcl as u8,
     regdl as u8,
@@ -21,7 +15,7 @@ pub static byteregtable: [u8; 8] = [
     regbh as u8,
 ];
 
-pub static parity: [u8; 0x100] = [
+const PARITY: [u8; 0x100] = [
     1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0,
     0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
     0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
@@ -32,672 +26,8 @@ pub static parity: [u8; 0x100] = [
     0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
 ];
 
-pub fn cpu_readw(machine: &mut MACHINE_t, addr32: u32) -> u16 {
-    let v1 = machine.read_memmap(addr32) as u16;
-    let v2 = (machine.read_memmap(addr32 + 1) as u16) << 8;
-    v1 | v2
-}
-
-pub fn cpu_writew(machine: &mut MACHINE_t, addr32: u32, value: u16) {
-    machine.write_memmap(addr32, value as u8);
-    machine.write_memmap(addr32 + 1, (value >> 8) as u8);
-}
-
-pub fn flag_szp8(cpu: *mut CPU_t, value: u8) {
-    unsafe {
-        (*cpu).zf = (value == 0) as u8; /* set or clear zero flag */
-        (*cpu).sf = ((value & 0x80) != 0) as u8; /* set or clear sign flag */
-        (*cpu).pf = parity[value as usize]; /* retrieve parity state from lookup table */
-    }
-}
-
-pub fn flag_szp16(cpu: *mut CPU_t, value: u16) {
-    unsafe {
-        (*cpu).zf = (value == 0) as u8; /* set or clear zero flag */
-        (*cpu).sf = ((value & 0x8000) != 0) as u8; /* set or clear sign flag */
-        (*cpu).pf = parity[(value & 255) as usize]; /* retrieve parity state from lookup table */
-    }
-}
-
-pub fn flag_log8(cpu: *mut CPU_t, value: u8) {
-    unsafe {
-        flag_szp8(cpu, value);
-        (*cpu).cf = 0;
-        (*cpu).of = 0; /* bitwise logic ops always clear carry and overflow */
-    }
-}
-
-pub fn flag_log16(cpu: *mut CPU_t, value: u16) {
-    unsafe {
-        flag_szp16(cpu, value);
-        (*cpu).cf = 0;
-        (*cpu).of = 0; /* bitwise logic ops always clear carry and overflow */
-    }
-}
-
-pub fn flag_adc8(cpu: *mut CPU_t, v1: u8, v2: u8, v3: u8) {
-    /* v1 = destination operand, v2 = source operand, v3 = carry flag */
-    unsafe {
-        let dst: u16 = v1 as u16 + v2 as u16 + v3 as u16;
-        flag_szp8(cpu, dst as u8);
-        (*cpu).of = (((dst ^ v1 as u16) & (dst ^ v2 as u16) & 0x80) == 0x80) as u8; /* set or clear overflow flag */
-        (*cpu).cf = ((dst & 0xFF00) != 0) as u8; /* set or clear carry flag */
-        (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8; /* set or clear auxilliary flag */
-    }
-}
-
-pub fn flag_adc16(cpu: *mut CPU_t, v1: u16, v2: u16, v3: u16) {
-    unsafe {
-        let dst: u32 = v1 as u32 + v2 as u32 + v3 as u32;
-        flag_szp16(cpu, dst as u16);
-        (*cpu).of = ((((dst ^ v1 as u32) & (dst ^ v2 as u32)) & 0x8000) == 0x8000) as u8;
-        (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
-        (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn flag_add8(cpu: *mut CPU_t, v1: u8, v2: u8) {
-    /* v1 = destination operand, v2 = source operand */
-    unsafe {
-        let dst = v1 as u16 + v2 as u16;
-        flag_szp8(cpu, dst as u8);
-        (*cpu).cf = ((dst & 0xFF00) != 0) as u8;
-        (*cpu).of = (((dst ^ v1 as u16) & (dst ^ v2 as u16) & 0x80) == 0x80) as u8;
-        (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn flag_add16(cpu: *mut CPU_t, v1: u16, v2: u16) {
-    /* v1 = destination operand, v2 = source operand */
-    unsafe {
-        let dst = v1 as u32 + v2 as u32;
-        flag_szp16(cpu, dst as u16);
-        (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
-        (*cpu).of = (((dst ^ v1 as u32) & (dst ^ v2 as u32) & 0x8000) == 0x8000) as u8;
-        (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn flag_sbb8(cpu: *mut CPU_t, v1: u8, v2: u8, v3: u8) {
-    /* v1 = destination operand, v2 = source operand, v3 = carry flag */
-    unsafe {
-        let v2 = v2 + v3;
-        let dst = v1 as u16 - v2 as u16;
-        flag_szp8(cpu, dst as u8);
-        (*cpu).cf = ((dst & 0xFF00) != 0) as u8;
-        (*cpu).of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;
-        (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn flag_sbb16(cpu: *mut CPU_t, v1: u16, v2: u16, v3: u16) {
-    /* v1 = destination operand, v2 = source operand, v3 = carry flag */
-    unsafe {
-        let v2 = v2.wrapping_add(v3);
-        let dst = (v1 as u32).wrapping_sub(v2 as u32);
-        flag_szp16(cpu, dst as u16);
-        (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
-        (*cpu).of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) == 0x8000) as u8;
-        (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn flag_sub8(cpu: *mut CPU_t, v1: u8, v2: u8) {
-    /* v1 = destination operand, v2 = source operand */
-    unsafe {
-        let dst = (v1 as u16).wrapping_sub(v2 as u16);
-        flag_szp8(cpu, dst as u8);
-        (*cpu).cf = ((dst & 0xFF00) != 0) as u8;
-        (*cpu).of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;
-        (*cpu).af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn flag_sub16(cpu: *mut CPU_t, v1: u16, v2: u16) {
-    /* v1 = destination operand, v2 = source operand */
-    unsafe {
-        let dst = (v1 as u32).wrapping_sub(v2 as u32);
-        flag_szp16(cpu, dst as u16);
-        (*cpu).cf = ((dst & 0xFFFF0000) != 0) as u8;
-        (*cpu).of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) == 0x8000) as u8;
-        (*cpu).af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
-    }
-}
-
-pub fn op_adc8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu)
-            .oper1b
-            .wrapping_add((*cpu).oper2b)
-            .wrapping_add((*cpu).cf);
-        flag_adc8(cpu, (*cpu).oper1b, (*cpu).oper2b, (*cpu).cf);
-    }
-}
-
-pub fn op_adc16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu)
-            .oper1
-            .wrapping_add((*cpu).oper2)
-            .wrapping_add((*cpu).cf as u16);
-        flag_adc16(cpu, (*cpu).oper1, (*cpu).oper2, (*cpu).cf as u16);
-    }
-}
-
-pub fn op_add8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu).oper1b.wrapping_add((*cpu).oper2b);
-        flag_add8(cpu, (*cpu).oper1b, (*cpu).oper2b);
-    }
-}
-
-pub fn op_add16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu).oper1.wrapping_add((*cpu).oper2);
-        flag_add16(cpu, (*cpu).oper1, (*cpu).oper2);
-    }
-}
-
-pub fn op_and8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu).oper1b & (*cpu).oper2b;
-        flag_log8(cpu, (*cpu).res8);
-    }
-}
-
-pub fn op_and16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu).oper1 & (*cpu).oper2;
-        flag_log16(cpu, (*cpu).res16);
-    }
-}
-
-pub fn op_or8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu).oper1b | (*cpu).oper2b;
-        flag_log8(cpu, (*cpu).res8);
-    }
-}
-
-pub fn op_or16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu).oper1 | (*cpu).oper2;
-        flag_log16(cpu, (*cpu).res16);
-    }
-}
-
-pub fn op_xor8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu).oper1b ^ (*cpu).oper2b;
-        flag_log8(cpu, (*cpu).res8);
-    }
-}
-
-pub fn op_xor16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu).oper1 ^ (*cpu).oper2;
-        flag_log16(cpu, (*cpu).res16);
-    }
-}
-
-pub fn op_sub8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu).oper1b.wrapping_sub((*cpu).oper2b);
-        flag_sub8(cpu, (*cpu).oper1b, (*cpu).oper2b);
-    }
-}
-
-pub fn op_sub16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu).oper1.wrapping_sub((*cpu).oper2);
-        flag_sub16(cpu, (*cpu).oper1, (*cpu).oper2);
-    }
-}
-
-pub fn op_sbb8(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res8 = (*cpu).oper1b - ((*cpu).oper2b + (*cpu).cf);
-        flag_sbb8(cpu, (*cpu).oper1b, (*cpu).oper2b, (*cpu).cf);
-    }
-}
-
-pub fn op_sbb16(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).res16 = (*cpu)
-            .oper1
-            .wrapping_sub((*cpu).oper2.wrapping_add((*cpu).cf as u16));
-        flag_sbb16(cpu, (*cpu).oper1, (*cpu).oper2, (*cpu).cf as u16);
-    }
-}
-
-pub fn getea(cpu: *mut CPU_t, rmval: u8) {
-    unsafe {
-        let mut tempea: u32 = 0;
-
-        match (*cpu).mode {
-            0 => match rmval {
-                0 => {
-                    tempea = (*cpu).regs.wordregs[regbx] as u32 + (*cpu).regs.wordregs[regsi] as u32
-                }
-                1 => {
-                    tempea = (*cpu).regs.wordregs[regbx] as u32 + (*cpu).regs.wordregs[regdi] as u32
-                }
-                2 => {
-                    tempea = (*cpu).regs.wordregs[regbp] as u32 + (*cpu).regs.wordregs[regsi] as u32
-                }
-                3 => {
-                    tempea = (*cpu).regs.wordregs[regbp] as u32 + (*cpu).regs.wordregs[regdi] as u32
-                }
-                4 => tempea = (*cpu).regs.wordregs[regsi] as u32,
-                5 => tempea = (*cpu).regs.wordregs[regdi] as u32,
-                6 => tempea = (*cpu).disp16 as u32,
-                7 => tempea = (*cpu).regs.wordregs[regbx] as u32,
-                _ => {}
-            },
-            1 | 2 => match rmval {
-                0 => {
-                    tempea = (*cpu).regs.wordregs[regbx] as u32
-                        + (*cpu).regs.wordregs[regsi] as u32
-                        + (*cpu).disp16 as u32
-                }
-                1 => {
-                    tempea = (*cpu).regs.wordregs[regbx] as u32
-                        + (*cpu).regs.wordregs[regdi] as u32
-                        + (*cpu).disp16 as u32
-                }
-                2 => {
-                    tempea = (*cpu).regs.wordregs[regbp] as u32
-                        + (*cpu).regs.wordregs[regsi] as u32
-                        + (*cpu).disp16 as u32
-                }
-                3 => {
-                    tempea = (*cpu).regs.wordregs[regbp] as u32
-                        + (*cpu).regs.wordregs[regdi] as u32
-                        + (*cpu).disp16 as u32
-                }
-                4 => tempea = (*cpu).regs.wordregs[regsi] as u32 + (*cpu).disp16 as u32,
-                5 => tempea = (*cpu).regs.wordregs[regdi] as u32 + (*cpu).disp16 as u32,
-                6 => tempea = (*cpu).regs.wordregs[regbp] as u32 + (*cpu).disp16 as u32,
-                7 => tempea = (*cpu).regs.wordregs[regbx] as u32 + (*cpu).disp16 as u32,
-                _ => {}
-            },
-            _ => {}
-        }
-
-        (*cpu).ea = (tempea & 0xFFFF) + (((*cpu).useseg as u32) << 4);
-    }
-}
-
-pub fn push(machine: &mut MACHINE_t, pushval: u16) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        (*cpu).regs.wordregs[regsp] = (*cpu).regs.wordregs[regsp].wrapping_sub(2);
-        cpu_writew(
-            machine,
-            (((*cpu).segregs[regss] as u32) << 4).wrapping_add((*cpu).regs.wordregs[regsp] as u32),
-            pushval,
-        );
-    }
-}
-
-pub fn pop(machine: &mut MACHINE_t) -> u16 {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        let tempval: u16 = cpu_readw(
-            machine,
-            (((*cpu).segregs[regss] as u32) << 4).wrapping_add((*cpu).regs.wordregs[regsp] as u32),
-        );
-        (*cpu).regs.wordregs[regsp] = (*cpu).regs.wordregs[regsp].wrapping_add(2);
-        tempval
-    }
-}
-
-pub fn cpu_reset(cpu: *mut CPU_t) {
-    unsafe {
-        (*cpu).segregs[regcs] = 0xFFFF;
-        (*cpu).ip = 0x0000;
-        (*cpu).hltstate = 0;
-        (*cpu).trap_toggle = 0;
-    }
-}
-
-pub fn readrm16(machine: &mut MACHINE_t, rmval: u8) -> u16 {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if (*cpu).mode < 3 {
-            getea(cpu, rmval);
-            let v1 = machine.read_memmap((*cpu).ea) as u16;
-            let v2 = (machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16) << 8;
-            return v1 | v2;
-        }
-        (*cpu).regs.wordregs[rmval as usize]
-    }
-}
-
-pub fn readrm8(machine: &mut MACHINE_t, rmval: u8) -> u8 {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if (*cpu).mode < 3 {
-            getea(cpu, rmval);
-            return machine.read_memmap((*cpu).ea);
-        }
-        (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize]
-    }
-}
-
-pub fn writerm16(machine: &mut MACHINE_t, rmval: u8, value: u16) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if (*cpu).mode < 3 {
-            getea(cpu, rmval);
-            machine.write_memmap((*cpu).ea, (value & 0xFF) as u8);
-            machine.write_memmap((*cpu).ea.wrapping_add(1), (value >> 8) as u8);
-        } else {
-            (*cpu).regs.wordregs[rmval as usize] = value;
-        }
-    }
-}
-
-pub fn writerm8(machine: &mut MACHINE_t, rmval: u8, value: u8) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if (*cpu).mode < 3 {
-            getea(cpu, rmval);
-            machine.write_memmap((*cpu).ea, value);
-        } else {
-            (*cpu).regs.byteregs[byteregtable[rmval as usize] as usize] = value;
-        }
-    }
-}
-
-pub fn op_grp2_8(cpu: *mut CPU_t, cnt: u8) -> u8 {
-    unsafe {
-        let mut s: u16;
-        let mut oldcf: u16;
-        let mut msb: u16;
-
-        s = (*cpu).oper1b as u16;
-        let cnt = cnt & 0x1F;
-
-        match (*cpu).reg {
-            0 => {
-                /* ROL r/m8 */
-                for _ in 1..=cnt as u16 {
-                    (*cpu).cf = if (s & 0x80) != 0 { 1 } else { 0 };
-                    s = s << 1;
-                    s = s | ((*cpu).cf as u16);
-                }
-                (*cpu).of = if cnt == 1 {
-                    if ((s & 0x80) != 0) && ((*cpu).cf != 0) {
-                        1
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
-            }
-            1 => {
-                /* ROR r/m8 */
-                for _ in 1..=cnt as u16 {
-                    (*cpu).cf = (s & 1) as u8;
-                    s = (s >> 1) | (((*cpu).cf as u16) << 7);
-                }
-                if cnt == 1 {
-                    (*cpu).of = ((s >> 7) ^ ((s >> 6) & 1)) as u8;
-                }
-            }
-            2 => {
-                /* RCL r/m8 */
-                for _ in 1..=cnt as u16 {
-                    oldcf = (*cpu).cf as u16;
-                    (*cpu).cf = if (s & 0x80) != 0 { 1 } else { 0 };
-                    s = s << 1;
-                    s = s | oldcf;
-                }
-                if cnt == 1 {
-                    (*cpu).of = ((*cpu).cf as u16 ^ ((s >> 7) & 1)) as u8;
-                }
-            }
-            3 => {
-                /* RCR r/m8 */
-                for _ in 1..=cnt as u16 {
-                    oldcf = (*cpu).cf as u16;
-                    (*cpu).cf = (s & 1) as u8;
-                    s = (s >> 1) | (oldcf << 7);
-                }
-                if cnt == 1 {
-                    (*cpu).of = (((s >> 7) ^ ((s >> 6) & 1)) & 0xFF) as u8;
-                }
-            }
-            4 | 6 => {
-                /* SHL r/m8 */
-                for _ in 1..=cnt as u16 {
-                    (*cpu).cf = if (s & 0x80) != 0 { 1 } else { 0 };
-                    s = (s << 1) & 0xFF;
-                }
-                (*cpu).of = if (cnt == 1) && (((*cpu).cf as u16) == (s >> 7)) {
-                    0
-                } else {
-                    1
-                };
-                flag_szp8(cpu, s as u8);
-            }
-            5 => {
-                /* SHR r/m8 */
-                (*cpu).of = if (cnt == 1) && ((s & 0x80) != 0) {
-                    1
-                } else {
-                    0
-                };
-                for _ in 1..=cnt as u16 {
-                    (*cpu).cf = (s & 1) as u8;
-                    s = s >> 1;
-                }
-                flag_szp8(cpu, s as u8);
-            }
-            7 => {
-                /* SAR r/m8 */
-                for _ in 1..=cnt as u16 {
-                    msb = s & 0x80;
-                    (*cpu).cf = (s & 1) as u8;
-                    s = (s >> 1) | msb;
-                }
-                (*cpu).of = 0;
-                flag_szp8(cpu, s as u8);
-            }
-            _ => {}
-        }
-
-        (s & 0xFF) as u8
-    }
-}
-
-pub fn op_grp2_16(cpu: *mut CPU_t, cnt: u8) -> u16 {
-    unsafe {
-        let mut s: u32 = (*cpu).oper1 as u32;
-        let mut oldcf: u32;
-        let mut msb: u32;
-        let cnt = cnt & 0x1F;
-
-        match (*cpu).reg {
-            0 => {
-                /* ROL r/m8 */
-                for _ in 1..=cnt as u32 {
-                    (*cpu).cf = ((s & 0x8000) != 0) as u8;
-                    s = s << 1;
-                    s = s | (*cpu).cf as u32;
-                }
-                if cnt == 1 {
-                    (*cpu).of = ((*cpu).cf as u32 ^ ((s >> 15) & 1)) as u8;
-                }
-            }
-            1 => {
-                /* ROR r/m8 */
-                for _ in 1..=cnt as u32 {
-                    (*cpu).cf = (s & 1) as u8;
-                    s = (s >> 1) | (((*cpu).cf as u32) << 15);
-                }
-                if cnt == 1 {
-                    (*cpu).of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
-                }
-            }
-            2 => {
-                /* RCL r/m8 */
-                for _ in 1..=cnt as u32 {
-                    oldcf = (*cpu).cf as u32;
-                    (*cpu).cf = ((s & 0x8000) != 0) as u8;
-                    s = s << 1;
-                    s = s | oldcf;
-                }
-                if cnt == 1 {
-                    (*cpu).of = ((*cpu).cf as u32 ^ ((s >> 15) & 1)) as u8;
-                }
-            }
-            3 => {
-                /* RCR r/m8 */
-                for _ in 1..=cnt as u32 {
-                    oldcf = (*cpu).cf as u32;
-                    (*cpu).cf = (s & 1) as u8;
-                    s = (s >> 1) | (oldcf << 15);
-                }
-                if cnt == 1 {
-                    (*cpu).of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
-                }
-            }
-            4 | 6 => {
-                /* SHL r/m8 */
-                for _ in 1..=cnt as u32 {
-                    (*cpu).cf = ((s & 0x8000) != 0) as u8;
-                    s = (s << 1) & 0xFFFF;
-                }
-                (*cpu).of = if cnt == 1 && (*cpu).cf as u32 == (s >> 15) {
-                    0
-                } else {
-                    1
-                };
-                flag_szp16(cpu, s as u16);
-            }
-            5 => {
-                /* SHR r/m8 */
-                (*cpu).of = if cnt == 1 && (s & 0x8000) != 0 { 1 } else { 0 };
-                for _ in 1..=cnt as u32 {
-                    (*cpu).cf = (s & 1) as u8;
-                    s = s >> 1;
-                }
-                flag_szp16(cpu, s as u16);
-            }
-            7 => {
-                /* SAR r/m8 */
-                for _ in 1..=cnt as u32 {
-                    msb = s & 0x8000;
-                    (*cpu).cf = (s & 1) as u8;
-                    s = (s >> 1) | msb;
-                }
-                (*cpu).of = 0;
-                flag_szp16(cpu, s as u16);
-            }
-            _ => {}
-        }
-        (s & 0xFFFF) as u16
-    }
-}
-
-pub fn op_div8(machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if divisor == 0 {
-            cpu_intcall(machine, 0);
-            return;
-        }
-
-        if (valdiv / divisor as u16) > 0xFF {
-            cpu_intcall(machine, 0);
-            return;
-        }
-
-        (*cpu).regs.byteregs[regah] = (valdiv % divisor as u16) as u8;
-        (*cpu).regs.byteregs[regal] = (valdiv / divisor as u16) as u8;
-    }
-}
-
-pub fn op_idiv8(machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        let s1: u16;
-        let s2: u16;
-        let d1: u16;
-        let d2: u16;
-        let sign: bool;
-
-        if divisor == 0 {
-            cpu_intcall(machine, 0);
-            return;
-        }
-
-        s1 = valdiv;
-        s2 = divisor as u16;
-        sign = ((s1 ^ s2) & 0x8000) != 0;
-        let s1 = if s1 < 0x8000 { s1 } else { (!s1 + 1) & 0xffff };
-        let s2 = if s2 < 0x8000 { s2 } else { (!s2 + 1) & 0xffff };
-        d1 = s1 / s2;
-        d2 = s1 % s2;
-        if (d1 & 0xFF00) != 0 {
-            cpu_intcall(machine, 0);
-            return;
-        }
-
-        let d1 = if sign { (!d1 + 1) & 0xff } else { d1 };
-        let d2 = if sign { (!d2 + 1) & 0xff } else { d2 };
-
-        (*cpu).regs.byteregs[regah] = d2 as u8;
-        (*cpu).regs.byteregs[regal] = d1 as u8;
-    }
-}
-
-pub fn makeflagsword(x: *mut CPU_t) -> u16 {
-    unsafe {
-        2 | (*x).cf as u16
-            | ((*x).pf as u16) << 2
-            | ((*x).af as u16) << 4
-            | ((*x).zf as u16) << 6
-            | ((*x).sf as u16) << 7
-            | ((*x).tf as u16) << 8
-            | ((*x).ifl as u16) << 9
-            | ((*x).df as u16) << 10
-            | ((*x).of as u16) << 11
-    }
-}
-
-pub fn StepIP(mycpu: *mut CPU_t, x: u16) {
-    unsafe {
-        (*mycpu).ip += x;
-    }
-}
-
-pub fn segbase(x: u16) -> u32 {
-    (x as u32) << 4
-}
-
-pub fn getmem16(machine: &mut MACHINE_t, x: u16, y: u16) -> u16 {
-    cpu_readw(machine, segbase(x) + y as u32)
-}
-
-pub fn cpu_interruptCheck(machine: &mut MACHINE_t) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        /* get next interrupt from the i8259, if any */
-        let i8259 = &mut machine.pic8259;
-        if (*cpu).trap_toggle == 0 && ((*cpu).ifl != 0 && (i8259.irr() & !i8259.imr()) != 0) {
-            (*cpu).hltstate = 0;
-            let nextintr = i8259.nextintr();
-            cpu_intcall(machine, nextintr);
-        }
-    }
-}
-
-pub fn cpu_intcall(machine: &mut MACHINE_t, intnum: u8) {
-    unsafe {
+impl Cpu {
+    pub(super) fn intcall(&mut self, machine: &mut MACHINE_t, intnum: u8) {
         match intnum {
             0x13 => {
                 machine.int13h(intnum);
@@ -709,391 +39,1007 @@ pub fn cpu_intcall(machine: &mut MACHINE_t, intnum: u8) {
             }
             _ => {}
         }
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        push(machine, makeflagsword(cpu));
-        push(machine, (*cpu).segregs[regcs]);
-        push(machine, (*cpu).ip);
-        (*cpu).segregs[regcs] = getmem16(machine, 0, (intnum.wrapping_mul(4) + 2) as u16);
-        (*cpu).ip = getmem16(machine, 0, (intnum.wrapping_mul(4)) as u16);
-        (*cpu).ifl = 0;
-        (*cpu).tf = 0;
+        self.push(machine, self.build_flags_word());
+        self.push(machine, self.segregs[regcs]);
+        self.push(machine, self.ip);
+        self.segregs[regcs] = Self::mem16(machine, 0, (intnum.wrapping_mul(4) + 2) as u16);
+        self.ip = Self::mem16(machine, 0, (intnum.wrapping_mul(4)) as u16);
+        self.ifl = 0;
+        self.tf = 0;
     }
-}
 
-pub fn getmem8(machine: &mut MACHINE_t, x: u16, y: u16) -> u8 {
-    machine.read_memmap(segbase(x) + y as u32)
-}
-
-pub fn signext(value: u8) -> i16 {
-    value as i8 as i16
-}
-
-pub fn putmem8(machine: &mut MACHINE_t, x: u16, y: u16, z: u8) {
-    machine.write_memmap(segbase(x) + y as u32, z);
-}
-
-pub fn putmem16(machine: &mut MACHINE_t, x: u16, y: u16, z: u16) {
-    cpu_writew(machine, segbase(x) + y as u32, z);
-}
-
-pub fn signext32(value: i16) -> i32 {
-    value as i32
-}
-
-pub fn getreg16(mycpu: *mut CPU_t, regid: u8) -> u16 {
-    unsafe { (*mycpu).regs.wordregs[regid as usize] }
-}
-
-pub fn getreg8(mycpu: *mut CPU_t, regid: u8) -> u8 {
-    unsafe { (*mycpu).regs.byteregs[byteregtable[regid as usize] as usize] }
-}
-
-pub fn putreg16(mycpu: *mut CPU_t, regid: u8, writeval: u16) {
-    unsafe { (*mycpu).regs.wordregs[regid as usize] = writeval }
-}
-
-pub fn putreg8(mycpu: *mut CPU_t, regid: u8, writeval: u16) {
-    unsafe {
-        (*mycpu).regs.byteregs[byteregtable[regid as usize] as usize] = writeval as u8;
-    }
-}
-
-pub fn getsegreg(mycpu: *mut CPU_t, regid: u8) -> u16 {
-    unsafe { (*mycpu).segregs[regid as usize] }
-}
-
-pub fn putsegreg(mycpu: *mut CPU_t, regid: u8, writeval: u16) {
-    unsafe { (*mycpu).segregs[regid as usize] = writeval }
-}
-
-pub fn decodeflagsword(x: *mut CPU_t, y: u16) {
-    unsafe {
-        let tmp = y;
-        (*x).cf = (tmp & 1) as u8;
-        (*x).pf = ((tmp >> 2) & 1) as u8;
-        (*x).af = ((tmp >> 4) & 1) as u8;
-        (*x).zf = ((tmp >> 6) & 1) as u8;
-        (*x).sf = ((tmp >> 7) & 1) as u8;
-        (*x).tf = ((tmp >> 8) & 1) as u8;
-        (*x).ifl = ((tmp >> 9) & 1) as u8;
-        (*x).df = ((tmp >> 10) & 1) as u8;
-        (*x).of = ((tmp >> 11) & 1) as u8;
-    }
-}
-
-pub fn modregrm(machine: &mut MACHINE_t) {
-    unsafe {
-        let x: *mut CPU_t = machine.cpu_ptr();
-        (*x).addrbyte = getmem8(machine, (*x).segregs[regcs], (*x).ip);
-        StepIP(x, 1);
-        (*x).mode = (*x).addrbyte >> 6;
-        (*x).reg = ((*x).addrbyte >> 3) & 7;
-        (*x).rm = (*x).addrbyte & 7;
-        match (*x).mode {
+    pub(super) fn modregrm(&mut self, machine: &mut MACHINE_t) {
+        let cs = self.segregs[regcs];
+        let ip = self.ip;
+        self.addrbyte = Self::mem8(machine, cs, ip);
+        self.step_ip(1);
+        let addrbyte = self.addrbyte;
+        self.mode = addrbyte >> 6;
+        self.reg = (addrbyte >> 3) & 7;
+        self.rm = addrbyte & 7;
+        let ip = self.ip;
+        let rm = self.rm;
+        let segoverride = self.segoverride;
+        let mode = self.mode;
+        match mode {
             0 => {
-                if (*x).rm == 6 {
-                    (*x).disp16 = getmem16(machine, (*x).segregs[regcs], (*x).ip);
-                    StepIP(x, 2);
+                if rm == 6 {
+                    self.disp16 = Self::mem16(machine, cs, ip);
+                    self.step_ip(2);
                 }
-                if (((*x).rm == 2) || ((*x).rm == 3)) && (*x).segoverride == 0 {
-                    (*x).useseg = (*x).segregs[regss];
+                if ((rm == 2) || (rm == 3)) && segoverride == 0 {
+                    let ss = self.segregs[regss];
+                    self.useseg = ss;
                 }
             }
             1 => {
-                (*x).disp16 = signext(getmem8(machine, (*x).segregs[regcs], (*x).ip)) as u16;
-                StepIP(x, 1);
-                if (((*x).rm == 2) || ((*x).rm == 3) || ((*x).rm == 6)) && (*x).segoverride == 0 {
-                    (*x).useseg = (*x).segregs[regss];
+                self.disp16 = Self::signext(Self::mem8(machine, cs, ip)) as u16;
+                self.step_ip(1);
+                if ((rm == 2) || (rm == 3) || (rm == 6)) && segoverride == 0 {
+                    let ss = self.segregs[regss];
+                    self.useseg = ss;
                 }
             }
             2 => {
-                (*x).disp16 = getmem16(machine, (*x).segregs[regcs], (*x).ip);
-                StepIP(x, 2);
-                if (((*x).rm == 2) || ((*x).rm == 3) || ((*x).rm == 6)) && (*x).segoverride == 0 {
-                    (*x).useseg = (*x).segregs[regss];
+                self.disp16 = Self::mem16(machine, cs, ip);
+                self.step_ip(2);
+                if ((rm == 2) || (rm == 3) || (rm == 6)) && segoverride == 0 {
+                    let ss = self.segregs[regss];
+                    self.useseg = ss;
                 }
             }
             _ => {
-                (*x).disp8 = 0;
-                (*x).disp16 = 0;
+                self.disp8 = 0;
+                self.disp16 = 0;
             }
         }
     }
-}
 
-pub fn op_grp3_8(machine: &mut MACHINE_t) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        (*cpu).oper1 = signext((*cpu).oper1b) as u16;
-        (*cpu).oper2 = signext((*cpu).oper2b) as u16;
+    pub(super) fn readw(machine: &mut MACHINE_t, addr32: u32) -> u16 {
+        let v1 = machine.read_memmap(addr32) as u16;
+        let v2 = (machine.read_memmap(addr32 + 1) as u16) << 8;
+        v1 | v2
+    }
 
-        match (*cpu).reg {
-            0 | 1 => {
-                /* TEST */
-                flag_log8(
-                    cpu,
-                    (*cpu).oper1b & getmem8(machine, (*cpu).segregs[regcs], (*cpu).ip),
-                );
-                (*cpu).ip = (*cpu).ip.wrapping_add(1);
+    pub(super) fn readrm8(&mut self, machine: &mut MACHINE_t, rmval: u8) -> u8 {
+        unsafe {
+            let mode = self.mode;
+            if mode < 3 {
+                self.calculate_effective_address(rmval);
+                let ea = self.ea;
+                return machine.read_memmap(ea);
+            }
+            self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize]
+        }
+    }
+
+    pub(super) fn calculate_effective_address(&mut self, rmval: u8) {
+        unsafe {
+            let mut tempea: u32 = 0;
+            let disp16 = self.disp16 as u32;
+            let mode = self.mode;
+            match mode {
+                0 => match rmval {
+                    0 => {
+                        let bx = self.regs.wordregs[regbx] as u32;
+                        let si = self.regs.wordregs[regsi] as u32;
+                        tempea = bx + si;
+                    }
+                    1 => {
+                        let bx = self.regs.wordregs[regbx] as u32;
+                        let di = self.regs.wordregs[regdi] as u32;
+                        tempea = bx + di;
+                    }
+                    2 => {
+                        let bp = self.regs.wordregs[regbp] as u32;
+                        let si = self.regs.wordregs[regsi] as u32;
+                        tempea = bp + si;
+                    }
+                    3 => {
+                        let bp = self.regs.wordregs[regbp] as u32;
+                        let di = self.regs.wordregs[regdi] as u32;
+                        tempea = bp + di;
+                    }
+                    4 => tempea = self.regs.wordregs[regsi] as u32,
+                    5 => tempea = self.regs.wordregs[regdi] as u32,
+                    6 => tempea = disp16,
+                    7 => tempea = self.regs.wordregs[regbx] as u32,
+                    _ => {}
+                },
+                1 | 2 => match rmval {
+                    0 => {
+                        let bx = self.regs.wordregs[regbx] as u32;
+                        let si = self.regs.wordregs[regsi] as u32;
+                        tempea = bx + si + disp16;
+                    }
+                    1 => {
+                        let bx = self.regs.wordregs[regbx] as u32;
+                        let di = self.regs.wordregs[regdi] as u32;
+                        tempea = bx + di + disp16;
+                    }
+                    2 => {
+                        let bp = self.regs.wordregs[regbp] as u32;
+                        let si = self.regs.wordregs[regsi] as u32;
+                        tempea = bp + si + disp16;
+                    }
+                    3 => {
+                        let bp = self.regs.wordregs[regbp] as u32;
+                        let di = self.regs.wordregs[regdi] as u32;
+                        tempea = bp + di + disp16;
+                    }
+                    4 => tempea = self.regs.wordregs[regsi] as u32 + disp16,
+                    5 => tempea = self.regs.wordregs[regdi] as u32 + disp16,
+                    6 => tempea = self.regs.wordregs[regbp] as u32 + disp16,
+                    7 => tempea = self.regs.wordregs[regbx] as u32 + disp16,
+                    _ => {}
+                },
+                _ => {}
+            }
+
+            let useseg = self.useseg as u32;
+            self.ea = (tempea & 0xFFFF) + (useseg << 4);
+        }
+    }
+
+    pub(super) fn op_add8(&mut self) {
+        let oper1b = self.oper1b;
+        let oper2b = self.oper2b;
+        let v = oper1b.wrapping_add(oper2b);
+        self.res8 = v;
+        self.flag_add8(oper1b, oper2b);
+    }
+
+    pub(super) fn flag_add8(&mut self, v1: u8, v2: u8) {
+        /* v1 = destination operand, v2 = source operand */
+        let dst = v1 as u16 + v2 as u16;
+        self.flag_szp8(dst as u8);
+        self.cf = ((dst & 0xFF00) != 0) as u8;
+        self.of = (((dst ^ v1 as u16) & (dst ^ v2 as u16) & 0x80) == 0x80) as u8;
+        self.af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    #[inline]
+    pub(super) fn flag_szp8(&mut self, value: u8) {
+        self.zf = (value == 0) as u8; /* set or clear zero flag */
+        self.sf = ((value & 0x80) != 0) as u8; /* set or clear sign flag */
+        self.pf = PARITY[value as usize]; /* retrieve parity state from lookup table */
+    }
+
+    pub(super) fn writerm8(&mut self, machine: &mut MACHINE_t, rmval: u8, value: u8) {
+        unsafe {
+            let mode = self.mode;
+            if mode < 3 {
+                self.calculate_effective_address(rmval);
+                machine.write_memmap(self.ea, value);
+            } else {
+                self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize] = value;
+            }
+        }
+    }
+
+    #[inline]
+    pub(super) fn op_add16(&mut self) {
+        self.res16 = self.oper1.wrapping_add(self.oper2);
+        self.flag_add16(self.oper1, self.oper2);
+    }
+
+    pub(super) fn flag_add16(&mut self, v1: u16, v2: u16) {
+        /* v1 = destination operand, v2 = source operand */
+        let dst = v1 as u32 + v2 as u32;
+        self.flag_szp16(dst as u16);
+        self.cf = ((dst & 0xFFFF0000) != 0) as u8;
+        self.of = (((dst ^ v1 as u32) & (dst ^ v2 as u32) & 0x8000) == 0x8000) as u8;
+        self.af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    #[inline]
+    pub(super) fn flag_szp16(&mut self, value: u16) {
+        self.zf = (value == 0) as u8; /* set or clear zero flag */
+        self.sf = ((value & 0x8000) != 0) as u8; /* set or clear sign flag */
+        self.pf = PARITY[(value & 255) as usize]; /* retrieve parity state from lookup table */
+    }
+
+    pub(super) fn writerm16(&mut self, machine: &mut MACHINE_t, rmval: u8, value: u16) {
+        unsafe {
+            let mode = self.mode;
+            if mode < 3 {
+                self.calculate_effective_address(rmval);
+                let ea = self.ea;
+                machine.write_memmap(ea, (value & 0xFF) as u8);
+                machine.write_memmap(ea.wrapping_add(1), (value >> 8) as u8);
+            } else {
+                self.regs.wordregs[rmval as usize] = value;
+            }
+        }
+    }
+
+    pub(super) fn readrm16(&mut self, machine: &mut MACHINE_t, rmval: u8) -> u16 {
+        unsafe {
+            let mode = self.mode;
+            if mode < 3 {
+                self.calculate_effective_address(rmval);
+                let ea = self.ea;
+                let v1 = machine.read_memmap(ea) as u16;
+                let v2 = (machine.read_memmap(ea.wrapping_add(1)) as u16) << 8;
+                return v1 | v2;
+            }
+            self.regs.wordregs[rmval as usize]
+        }
+    }
+
+    pub(super) fn push(&mut self, machine: &mut MACHINE_t, pushval: u16) {
+        unsafe {
+            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_sub(2);
+            Self::writew(
+                machine,
+                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
+                pushval,
+            );
+        }
+    }
+
+    pub(super) fn pop(&mut self, machine: &mut MACHINE_t) -> u16 {
+        unsafe {
+            let tempval: u16 = Self::readw(
+                machine,
+                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
+            );
+            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(2);
+            tempval
+        }
+    }
+
+    #[inline]
+    pub(super) fn writew(machine: &mut MACHINE_t, addr32: u32, value: u16) {
+        machine.write_memmap(addr32, value as u8);
+        machine.write_memmap(addr32 + 1, (value >> 8) as u8);
+    }
+
+    #[inline]
+    pub(super) fn reg16(&self, regid: u8) -> u16 {
+        unsafe { self.regs.wordregs[regid as usize] }
+    }
+
+    #[inline]
+    pub(super) fn reg8(&mut self, regid: u8) -> u8 {
+        unsafe { self.regs.byteregs[BYTEREGTABLE[regid as usize] as usize] }
+    }
+
+    #[inline]
+    pub(super) fn segbase(x: u16) -> u32 {
+        (x as u32) << 4
+    }
+
+    #[inline]
+    pub(super) fn signext(value: u8) -> i16 {
+        value as i8 as i16
+    }
+
+    #[inline]
+    pub(super) fn step_ip(&mut self, x: u16) {
+        self.ip += x;
+    }
+
+    #[inline]
+    pub(super) fn mem8(machine: &mut MACHINE_t, x: u16, y: u16) -> u8 {
+        machine.read_memmap(Self::segbase(x) + y as u32)
+    }
+
+    #[inline]
+    pub(super) fn mem16(machine: &mut MACHINE_t, x: u16, y: u16) -> u16 {
+        Self::readw(machine, Self::segbase(x) + y as u32)
+    }
+    #[inline]
+    pub(super) fn set_reg8(&mut self, regid: u8, writeval: u16) {
+        unsafe {
+            self.regs.byteregs[BYTEREGTABLE[regid as usize] as usize] = writeval as u8;
+        }
+    }
+    #[inline]
+    pub(super) fn set_reg16(&mut self, regid: u8, writeval: u16) {
+        unsafe { self.regs.wordregs[regid as usize] = writeval }
+    }
+
+    #[inline]
+    pub(super) fn op_or8(&mut self) {
+        self.res8 = self.oper1b | self.oper2b;
+        self.flag_log8(self.res8);
+    }
+
+    #[inline]
+    pub(super) fn flag_log8(&mut self, value: u8) {
+        self.flag_szp8(value);
+        self.cf = 0;
+        self.of = 0; /* bitwise logic ops always clear carry and overflow */
+    }
+
+    #[inline]
+    pub(super) fn op_or16(&mut self) {
+        self.res16 = self.oper1 | self.oper2;
+        self.flag_log16(self.res16);
+    }
+
+    #[inline]
+    pub(super) fn flag_log16(&mut self, value: u16) {
+        self.flag_szp16(value);
+        self.cf = 0;
+        self.of = 0; /* bitwise logic ops always clear carry and overflow */
+    }
+
+    #[inline]
+    pub(super) fn op_adc8(&mut self) {
+        self.res8 = self.oper1b.wrapping_add(self.oper2b).wrapping_add(self.cf);
+        self.flag_adc8(self.oper1b, self.oper2b, self.cf);
+    }
+
+    #[inline]
+    pub(super) fn op_adc16(&mut self) {
+        self.res16 = self
+            .oper1
+            .wrapping_add(self.oper2)
+            .wrapping_add(self.cf as u16);
+        self.flag_adc16(self.oper1, self.oper2, self.cf as u16);
+    }
+
+    #[inline]
+    pub(super) fn flag_adc8(&mut self, v1: u8, v2: u8, v3: u8) {
+        /* v1 = destination operand, v2 = source operand, v3 = carry flag */
+        let dst: u16 = v1 as u16 + v2 as u16 + v3 as u16;
+        self.flag_szp8(dst as u8);
+        self.of = (((dst ^ v1 as u16) & (dst ^ v2 as u16) & 0x80) == 0x80) as u8; /* set or clear overflow flag */
+        self.cf = ((dst & 0xFF00) != 0) as u8; /* set or clear carry flag */
+        self.af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8; /* set or clear auxilliary flag */
+    }
+
+    #[inline]
+    pub(super) fn flag_adc16(&mut self, v1: u16, v2: u16, v3: u16) {
+        let dst: u32 = v1 as u32 + v2 as u32 + v3 as u32;
+        self.flag_szp16(dst as u16);
+        self.of = ((((dst ^ v1 as u32) & (dst ^ v2 as u32)) & 0x8000) == 0x8000) as u8;
+        self.cf = ((dst & 0xFFFF0000) != 0) as u8;
+        self.af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    #[inline]
+    pub(super) fn op_sbb8(&mut self) {
+        self.res8 = self.oper1b - (self.oper2b + self.cf);
+        self.flag_sbb8(self.oper1b, self.oper2b, self.cf);
+    }
+
+    pub(super) fn flag_sbb8(&mut self, v1: u8, v2: u8, v3: u8) {
+        /* v1 = destination operand, v2 = source operand, v3 = carry flag */
+        let v2 = v2 + v3;
+        let dst = v1 as u16 - v2 as u16;
+        self.flag_szp8(dst as u8);
+        self.cf = ((dst & 0xFF00) != 0) as u8;
+        self.of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;
+        self.af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    #[inline]
+    pub(super) fn op_sbb16(&mut self) {
+        self.res16 = self
+            .oper1
+            .wrapping_sub(self.oper2.wrapping_add(self.cf as u16));
+        self.flag_sbb16(self.oper1, self.oper2, self.cf as u16);
+    }
+
+    pub(super) fn flag_sbb16(&mut self, v1: u16, v2: u16, v3: u16) {
+        /* v1 = destination operand, v2 = source operand, v3 = carry flag */
+        let v2 = v2.wrapping_add(v3);
+        let dst = (v1 as u32).wrapping_sub(v2 as u32);
+        self.flag_szp16(dst as u16);
+        self.cf = ((dst & 0xFFFF0000) != 0) as u8;
+        self.of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) == 0x8000) as u8;
+        self.af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    #[inline]
+    pub(super) fn op_and8(&mut self) {
+        self.res8 = self.oper1b & self.oper2b;
+        self.flag_log8(self.res8);
+    }
+
+    #[inline]
+    pub(super) fn op_and16(&mut self) {
+        self.res16 = self.oper1 & self.oper2;
+        self.flag_log16(self.res16);
+    }
+
+    #[inline]
+    pub(super) fn op_sub8(&mut self) {
+        self.res8 = self.oper1b.wrapping_sub(self.oper2b);
+        self.flag_sub8(self.oper1b, self.oper2b);
+    }
+
+    pub(super) fn flag_sub8(&mut self, v1: u8, v2: u8) {
+        /* v1 = destination operand, v2 = source operand */
+        let dst = (v1 as u16).wrapping_sub(v2 as u16);
+        self.flag_szp8(dst as u8);
+        self.cf = ((dst & 0xFF00) != 0) as u8;
+        self.of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;
+        self.af = (((v1 as u16 ^ v2 as u16 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    #[inline]
+    pub(super) fn op_sub16(&mut self) {
+        self.res16 = self.oper1.wrapping_sub(self.oper2);
+        self.flag_sub16(self.oper1, self.oper2);
+    }
+
+    pub(super) fn flag_sub16(&mut self, v1: u16, v2: u16) {
+        /* v1 = destination operand, v2 = source operand */
+        let dst = (v1 as u32).wrapping_sub(v2 as u32);
+        self.flag_szp16(dst as u16);
+        self.cf = ((dst & 0xFFFF0000) != 0) as u8;
+        self.of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) == 0x8000) as u8;
+        self.af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
+    }
+
+    pub(super) fn op_grp2_16(&mut self, cnt: u8) -> u16 {
+        let mut s: u32 = self.oper1 as u32;
+        let mut oldcf: u32;
+        let mut msb: u32;
+        let cnt = cnt & 0x1F;
+
+        match self.reg {
+            0 => {
+                /* ROL r/m8 */
+                for _ in 1..=cnt as u32 {
+                    self.cf = ((s & 0x8000) != 0) as u8;
+                    s = s << 1;
+                    s = s | self.cf as u32;
+                }
+                if cnt == 1 {
+                    self.of = (self.cf as u32 ^ ((s >> 15) & 1)) as u8;
+                }
+            }
+            1 => {
+                /* ROR r/m8 */
+                for _ in 1..=cnt as u32 {
+                    self.cf = (s & 1) as u8;
+                    s = (s >> 1) | ((self.cf as u32) << 15);
+                }
+                if cnt == 1 {
+                    self.of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
+                }
             }
             2 => {
-                /* NOT */
-                (*cpu).res8 = !(*cpu).oper1b;
+                /* RCL r/m8 */
+                for _ in 1..=cnt as u32 {
+                    oldcf = self.cf as u32;
+                    self.cf = ((s & 0x8000) != 0) as u8;
+                    s = s << 1;
+                    s = s | oldcf;
+                }
+                if cnt == 1 {
+                    self.of = (self.cf as u32 ^ ((s >> 15) & 1)) as u8;
+                }
             }
             3 => {
-                /* NEG */
-                (*cpu).res8 = (!(*cpu).oper1b).wrapping_add(1);
-                flag_sub8(cpu, 0, (*cpu).oper1b);
-                (*cpu).cf = if (*cpu).res8 == 0 { 0 } else { 1 };
-            }
-            4 => {
-                /* MUL */
-                (*cpu).temp1 = (*cpu).oper1b as u32 * (*cpu).regs.byteregs[regal] as u32;
-                (*cpu).regs.wordregs[regax] = ((*cpu).temp1 & 0xFFFF) as u16;
-                flag_szp8(cpu, (*cpu).temp1 as u8);
-                if (*cpu).regs.byteregs[regah] != 0 {
-                    (*cpu).cf = 1;
-                    (*cpu).of = 1;
-                } else {
-                    (*cpu).cf = 0;
-                    (*cpu).of = 0;
+                /* RCR r/m8 */
+                for _ in 1..=cnt as u32 {
+                    oldcf = self.cf as u32;
+                    self.cf = (s & 1) as u8;
+                    s = (s >> 1) | (oldcf << 15);
                 }
+                if cnt == 1 {
+                    self.of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
+                }
+            }
+            4 | 6 => {
+                /* SHL r/m8 */
+                for _ in 1..=cnt as u32 {
+                    self.cf = ((s & 0x8000) != 0) as u8;
+                    s = (s << 1) & 0xFFFF;
+                }
+                self.of = if cnt == 1 && self.cf as u32 == (s >> 15) {
+                    0
+                } else {
+                    1
+                };
+                self.flag_szp16(s as u16);
             }
             5 => {
-                /* IMUL */
-                (*cpu).oper1 = signext((*cpu).oper1b) as u16;
-                (*cpu).temp1 = signext((*cpu).regs.byteregs[regal]) as u32;
-                (*cpu).temp2 = (*cpu).oper1 as u32;
-                if ((*cpu).temp1 & 0x80) == 0x80 {
-                    (*cpu).temp1 |= 0xFFFFFF00;
+                /* SHR r/m8 */
+                self.of = if cnt == 1 && (s & 0x8000) != 0 { 1 } else { 0 };
+                for _ in 1..=cnt as u32 {
+                    self.cf = (s & 1) as u8;
+                    s = s >> 1;
                 }
-                if ((*cpu).temp2 & 0x80) == 0x80 {
-                    (*cpu).temp2 |= 0xFFFFFF00;
-                }
-                (*cpu).temp3 = (((*cpu).temp1 as i32 * (*cpu).temp2 as i32) as u32) & 0xFFFF;
-                (*cpu).regs.wordregs[regax] = ((*cpu).temp3 & 0xFFFF) as u16;
-                if (*cpu).regs.byteregs[regah] != 0 {
-                    (*cpu).cf = 1;
-                    (*cpu).of = 1;
-                } else {
-                    (*cpu).cf = 0;
-                    (*cpu).of = 0;
-                }
-            }
-            6 => {
-                /* DIV */
-                op_div8(machine, (*cpu).regs.wordregs[regax], (*cpu).oper1b);
+                self.flag_szp16(s as u16);
             }
             7 => {
-                /* IDIV */
-                op_idiv8(machine, (*cpu).regs.wordregs[regax], (*cpu).oper1b);
+                /* SAR r/m8 */
+                for _ in 1..=cnt as u32 {
+                    msb = s & 0x8000;
+                    self.cf = (s & 1) as u8;
+                    s = (s >> 1) | msb;
+                }
+                self.of = 0;
+                self.flag_szp16(s as u16);
             }
             _ => {}
         }
+        (s & 0xFFFF) as u16
     }
-}
 
-pub fn op_div16(machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        if divisor == 0 {
-            cpu_intcall(machine, 0);
-            return;
-        }
+    pub fn op_grp2_8(&mut self, cnt: u8) -> u8 {
+        let mut s: u16;
+        let mut oldcf: u16;
+        let mut msb: u16;
 
-        if (valdiv / divisor as u32) > 0xFFFF {
-            cpu_intcall(machine, 0);
-            return;
-        }
+        s = self.oper1b as u16;
+        let cnt = cnt & 0x1F;
 
-        (*cpu).regs.wordregs[regdx] = (valdiv % divisor as u32) as u16;
-        (*cpu).regs.wordregs[regax] = (valdiv / divisor as u32) as u16;
-    }
-}
-
-pub fn op_idiv16(machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        let mut d1: u32;
-        let mut d2: u32;
-        let mut s1: u32;
-        let mut s2: u32;
-        let sign: bool;
-
-        if divisor == 0 {
-            cpu_intcall(machine, 0);
-            return;
-        }
-
-        s1 = valdiv;
-        s2 = divisor as u32;
-        s2 = if (s2 & 0x8000) != 0 {
-            s2 | 0xffff0000
-        } else {
-            s2
-        };
-        sign = ((s1 ^ s2) & 0x80000000) != 0;
-        s1 = if s1 < 0x80000000 {
-            s1
-        } else {
-            (!s1 + 1) & 0xffffffff
-        };
-        s2 = if s2 < 0x80000000 {
-            s2
-        } else {
-            (!s2 + 1) & 0xffffffff
-        };
-        d1 = s1 / s2;
-        d2 = s1 % s2;
-        if (d1 & 0xFFFF0000) != 0 {
-            cpu_intcall(machine, 0);
-            return;
-        }
-
-        if sign {
-            d1 = (!d1.wrapping_add(1)) & 0xffff;
-            d2 = (!d2.wrapping_add(1)) & 0xffff;
-        }
-
-        (*cpu).regs.wordregs[regax] = d1 as u16;
-        (*cpu).regs.wordregs[regdx] = d2 as u16;
-    }
-}
-
-pub fn op_grp3_16(machine: &mut MACHINE_t) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        match (*cpu).reg {
-            0 | 1 => {
-                /* test */
-                flag_log16(
-                    cpu,
-                    (*cpu).oper1 & getmem16(machine, (*cpu).segregs[regcs], (*cpu).ip),
-                );
-                (*cpu).ip = (*cpu).ip.wrapping_add(2);
+        match self.reg {
+            0 => {
+                /* ROL r/m8 */
+                for _ in 1..=cnt as u16 {
+                    self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
+                    s = s << 1;
+                    s = s | (self.cf as u16);
+                }
+                self.of = if cnt == 1 {
+                    if ((s & 0x80) != 0) && (self.cf != 0) {
+                        1
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+            }
+            1 => {
+                /* ROR r/m8 */
+                for _ in 1..=cnt as u16 {
+                    self.cf = (s & 1) as u8;
+                    s = (s >> 1) | ((self.cf as u16) << 7);
+                }
+                if cnt == 1 {
+                    self.of = ((s >> 7) ^ ((s >> 6) & 1)) as u8;
+                }
             }
             2 => {
-                /* not */
-                (*cpu).res16 = !(*cpu).oper1;
+                /* RCL r/m8 */
+                for _ in 1..=cnt as u16 {
+                    oldcf = self.cf as u16;
+                    self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
+                    s = s << 1;
+                    s = s | oldcf;
+                }
+                if cnt == 1 {
+                    self.of = (self.cf as u16 ^ ((s >> 7) & 1)) as u8;
+                }
             }
             3 => {
-                /* neg */
-                (*cpu).res16 = (!(*cpu).oper1).wrapping_add(1);
-                flag_sub16(cpu, 0, (*cpu).oper1);
-                (*cpu).cf = if (*cpu).res16 != 0 { 1 } else { 0 };
-            }
-            4 => {
-                /* mul */
-                (*cpu).temp1 = (*cpu).oper1 as u32 * (*cpu).regs.wordregs[regax] as u32;
-                (*cpu).regs.wordregs[regax] = ((*cpu).temp1 & 0xffff) as u16;
-                (*cpu).regs.wordregs[regdx] = ((*cpu).temp1 >> 16) as u16;
-                flag_szp16(cpu, (*cpu).temp1 as u16);
-                if (*cpu).regs.wordregs[regdx] != 0 {
-                    (*cpu).cf = 1;
-                    (*cpu).of = 1;
-                } else {
-                    (*cpu).cf = 0;
-                    (*cpu).of = 0;
+                /* RCR r/m8 */
+                for _ in 1..=cnt as u16 {
+                    oldcf = self.cf as u16;
+                    self.cf = (s & 1) as u8;
+                    s = (s >> 1) | (oldcf << 7);
                 }
+                if cnt == 1 {
+                    self.of = (((s >> 7) ^ ((s >> 6) & 1)) & 0xFF) as u8;
+                }
+            }
+            4 | 6 => {
+                /* SHL r/m8 */
+                for _ in 1..=cnt as u16 {
+                    self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
+                    s = (s << 1) & 0xFF;
+                }
+                self.of = if (cnt == 1) && ((self.cf as u16) == (s >> 7)) {
+                    0
+                } else {
+                    1
+                };
+                self.flag_szp8(s as u8);
             }
             5 => {
-                /* imul */
-                (*cpu).temp1 = (*cpu).regs.wordregs[regax] as u32;
-                (*cpu).temp2 = (*cpu).oper1 as u32;
-                if ((*cpu).temp1 & 0x8000) != 0 {
-                    (*cpu).temp1 |= 0xffff0000;
-                }
-                if ((*cpu).temp2 & 0x8000) != 0 {
-                    (*cpu).temp2 |= 0xffff0000;
-                }
-                (*cpu).temp3 = (*cpu).temp1.wrapping_mul((*cpu).temp2);
-                (*cpu).regs.wordregs[regax] = ((*cpu).temp3 & 0xffff) as u16;
-                (*cpu).regs.wordregs[regdx] = ((*cpu).temp3 >> 16) as u16;
-                if (*cpu).regs.wordregs[regdx] != 0 {
-                    (*cpu).cf = 1;
-                    (*cpu).of = 1;
+                /* SHR r/m8 */
+                self.of = if (cnt == 1) && ((s & 0x80) != 0) {
+                    1
                 } else {
-                    (*cpu).cf = 0;
-                    (*cpu).of = 0;
+                    0
+                };
+                for _ in 1..=cnt as u16 {
+                    self.cf = (s & 1) as u8;
+                    s = s >> 1;
                 }
-            }
-            6 => {
-                /* div */
-                op_div16(
-                    machine,
-                    ((*cpu).regs.wordregs[regdx] as u32) << 16 | (*cpu).regs.wordregs[regax] as u32,
-                    (*cpu).oper1,
-                );
+                self.flag_szp8(s as u8);
             }
             7 => {
-                /* idiv */
-                op_idiv16(
-                    machine,
-                    ((*cpu).regs.wordregs[regdx] as u32) << 16 | (*cpu).regs.wordregs[regax] as u32,
-                    (*cpu).oper1,
-                );
+                /* SAR r/m8 */
+                for _ in 1..=cnt as u16 {
+                    msb = s & 0x80;
+                    self.cf = (s & 1) as u8;
+                    s = (s >> 1) | msb;
+                }
+                self.of = 0;
+                self.flag_szp8(s as u8);
             }
             _ => {}
         }
-    }
-}
 
-pub fn op_grp5(machine: &mut MACHINE_t) {
-    unsafe {
-        let cpu: *mut CPU_t = machine.cpu_ptr();
-        match (*cpu).reg {
+        (s & 0xFF) as u8
+    }
+
+    pub(super) fn op_grp3_8(&mut self, machine: &mut MACHINE_t) {
+        unsafe {
+            self.oper1 = Self::signext(self.oper1b) as u16;
+            self.oper2 = Self::signext(self.oper2b) as u16;
+
+            match self.reg {
+                0 | 1 => {
+                    /* TEST */
+                    self.flag_log8(self.oper1b & Self::mem8(machine, self.segregs[regcs], self.ip));
+                    self.ip = self.ip.wrapping_add(1);
+                }
+                2 => {
+                    /* NOT */
+                    self.res8 = !self.oper1b;
+                }
+                3 => {
+                    /* NEG */
+                    self.res8 = (!self.oper1b).wrapping_add(1);
+                    self.flag_sub8(0, self.oper1b);
+                    self.cf = if self.res8 == 0 { 0 } else { 1 };
+                }
+                4 => {
+                    /* MUL */
+                    self.temp1 = self.oper1b as u32 * self.regs.byteregs[regal] as u32;
+                    self.regs.wordregs[regax] = (self.temp1 & 0xFFFF) as u16;
+                    self.flag_szp8(self.temp1 as u8);
+                    if self.regs.byteregs[regah] != 0 {
+                        self.cf = 1;
+                        self.of = 1;
+                    } else {
+                        self.cf = 0;
+                        self.of = 0;
+                    }
+                }
+                5 => {
+                    /* IMUL */
+                    self.oper1 = Self::signext(self.oper1b) as u16;
+                    self.temp1 = Self::signext(self.regs.byteregs[regal]) as u32;
+                    self.temp2 = self.oper1 as u32;
+                    if (self.temp1 & 0x80) == 0x80 {
+                        self.temp1 |= 0xFFFFFF00;
+                    }
+                    if (self.temp2 & 0x80) == 0x80 {
+                        self.temp2 |= 0xFFFFFF00;
+                    }
+                    self.temp3 = ((self.temp1 as i32 * self.temp2 as i32) as u32) & 0xFFFF;
+                    self.regs.wordregs[regax] = (self.temp3 & 0xFFFF) as u16;
+                    if self.regs.byteregs[regah] != 0 {
+                        self.cf = 1;
+                        self.of = 1;
+                    } else {
+                        self.cf = 0;
+                        self.of = 0;
+                    }
+                }
+                6 => {
+                    /* DIV */
+                    self.op_div8(machine, self.regs.wordregs[regax], self.oper1b);
+                }
+                7 => {
+                    /* IDIV */
+                    self.op_idiv8(machine, self.regs.wordregs[regax], self.oper1b);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn op_idiv8(&mut self, machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
+        unsafe {
+            let s1: u16;
+            let s2: u16;
+            let d1: u16;
+            let d2: u16;
+            let sign: bool;
+
+            if divisor == 0 {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            s1 = valdiv;
+            s2 = divisor as u16;
+            sign = ((s1 ^ s2) & 0x8000) != 0;
+            let s1 = if s1 < 0x8000 { s1 } else { (!s1 + 1) & 0xffff };
+            let s2 = if s2 < 0x8000 { s2 } else { (!s2 + 1) & 0xffff };
+            d1 = s1 / s2;
+            d2 = s1 % s2;
+            if (d1 & 0xFF00) != 0 {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            let d1 = if sign { (!d1 + 1) & 0xff } else { d1 };
+            let d2 = if sign { (!d2 + 1) & 0xff } else { d2 };
+
+            self.regs.byteregs[regah] = d2 as u8;
+            self.regs.byteregs[regal] = d1 as u8;
+        }
+    }
+
+    pub(super) fn op_div8(&mut self, machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
+        unsafe {
+            if divisor == 0 {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            if (valdiv / divisor as u16) > 0xFF {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            self.regs.byteregs[regah] = (valdiv % divisor as u16) as u8;
+            self.regs.byteregs[regal] = (valdiv / divisor as u16) as u8;
+        }
+    }
+
+    pub(super) fn op_grp3_16(&mut self, machine: &mut MACHINE_t) {
+        unsafe {
+            match self.reg {
+                0 | 1 => {
+                    /* test */
+                    self.flag_log16(
+                        self.oper1 & Self::mem16(machine, self.segregs[regcs], self.ip),
+                    );
+                    self.ip = self.ip.wrapping_add(2);
+                }
+                2 => {
+                    /* not */
+                    self.res16 = !self.oper1;
+                }
+                3 => {
+                    /* neg */
+                    self.res16 = (!self.oper1).wrapping_add(1);
+                    self.flag_sub16(0, self.oper1);
+                    self.cf = if self.res16 != 0 { 1 } else { 0 };
+                }
+                4 => {
+                    /* mul */
+                    self.temp1 = self.oper1 as u32 * self.regs.wordregs[regax] as u32;
+                    self.regs.wordregs[regax] = (self.temp1 & 0xffff) as u16;
+                    self.regs.wordregs[regdx] = (self.temp1 >> 16) as u16;
+                    self.flag_szp16(self.temp1 as u16);
+                    if self.regs.wordregs[regdx] != 0 {
+                        self.cf = 1;
+                        self.of = 1;
+                    } else {
+                        self.cf = 0;
+                        self.of = 0;
+                    }
+                }
+                5 => {
+                    /* imul */
+                    self.temp1 = self.regs.wordregs[regax] as u32;
+                    self.temp2 = self.oper1 as u32;
+                    if (self.temp1 & 0x8000) != 0 {
+                        self.temp1 |= 0xffff0000;
+                    }
+                    if (self.temp2 & 0x8000) != 0 {
+                        self.temp2 |= 0xffff0000;
+                    }
+                    self.temp3 = self.temp1.wrapping_mul(self.temp2);
+                    self.regs.wordregs[regax] = (self.temp3 & 0xffff) as u16;
+                    self.regs.wordregs[regdx] = (self.temp3 >> 16) as u16;
+                    if self.regs.wordregs[regdx] != 0 {
+                        self.cf = 1;
+                        self.of = 1;
+                    } else {
+                        self.cf = 0;
+                        self.of = 0;
+                    }
+                }
+                6 => {
+                    /* div */
+                    self.op_div16(
+                        machine,
+                        (self.regs.wordregs[regdx] as u32) << 16 | self.regs.wordregs[regax] as u32,
+                        self.oper1,
+                    );
+                }
+                7 => {
+                    /* idiv */
+                    self.op_idiv16(
+                        machine,
+                        (self.regs.wordregs[regdx] as u32) << 16 | self.regs.wordregs[regax] as u32,
+                        self.oper1,
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn op_idiv16(&mut self, machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
+        unsafe {
+            let mut d1: u32;
+            let mut d2: u32;
+            let mut s1: u32;
+            let mut s2: u32;
+            let sign: bool;
+
+            if divisor == 0 {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            s1 = valdiv;
+            s2 = divisor as u32;
+            s2 = if (s2 & 0x8000) != 0 {
+                s2 | 0xffff0000
+            } else {
+                s2
+            };
+            sign = ((s1 ^ s2) & 0x80000000) != 0;
+            s1 = if s1 < 0x80000000 {
+                s1
+            } else {
+                (!s1 + 1) & 0xffffffff
+            };
+            s2 = if s2 < 0x80000000 {
+                s2
+            } else {
+                (!s2 + 1) & 0xffffffff
+            };
+            d1 = s1 / s2;
+            d2 = s1 % s2;
+            if (d1 & 0xFFFF0000) != 0 {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            if sign {
+                d1 = (!d1.wrapping_add(1)) & 0xffff;
+                d2 = (!d2.wrapping_add(1)) & 0xffff;
+            }
+            self.regs.wordregs[regax] = d1 as u16;
+            self.regs.wordregs[regdx] = d2 as u16;
+        }
+    }
+
+    pub(super) fn op_div16(&mut self, machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
+        unsafe {
+            if divisor == 0 {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            if (valdiv / divisor as u32) > 0xFFFF {
+                self.intcall(machine, 0);
+                return;
+            }
+
+            self.regs.wordregs[regdx] = (valdiv % divisor as u32) as u16;
+            self.regs.wordregs[regax] = (valdiv / divisor as u32) as u16;
+        }
+    }
+
+    pub(super) fn op_grp5(&mut self, machine: &mut MACHINE_t) {
+        match self.reg {
             0 => {
                 /* inc ev */
-                (*cpu).oper2 = 1;
-                (*cpu).tempcf = (*cpu).cf;
-                op_add16(cpu);
-                (*cpu).cf = (*cpu).tempcf;
-                writerm16(machine, (*cpu).rm, (*cpu).res16);
+                self.oper2 = 1;
+                self.tempcf = self.cf;
+                self.op_add16();
+                self.cf = self.tempcf;
+                self.writerm16(machine, self.rm, self.res16);
             }
             1 => {
                 /* dec ev */
-                (*cpu).oper2 = 1;
-                (*cpu).tempcf = (*cpu).cf;
-                op_sub16(cpu);
-                (*cpu).cf = (*cpu).tempcf;
-                writerm16(machine, (*cpu).rm, (*cpu).res16);
+                self.oper2 = 1;
+                self.tempcf = self.cf;
+                self.op_sub16();
+                self.cf = self.tempcf;
+                self.writerm16(machine, self.rm, self.res16);
             }
             2 => {
                 /* call ev */
-                push(machine, (*cpu).ip);
-                (*cpu).ip = (*cpu).oper1;
+                self.push(machine, self.ip);
+                self.ip = self.oper1;
             }
             3 => {
                 /* call mp */
-                push(machine, (*cpu).segregs[regcs]);
-                push(machine, (*cpu).ip);
-                getea(cpu, (*cpu).rm);
-                let v1 = machine.read_memmap((*cpu).ea) as u16;
-                let v2 = (machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16) << 8;
-                (*cpu).ip = v1 | v2;
-                let v3 = machine.read_memmap((*cpu).ea.wrapping_add(2)) as u16;
-                let v4 = (machine.read_memmap((*cpu).ea.wrapping_add(3)) as u16) << 8;
-                (*cpu).segregs[regcs] = v3 | v4;
+                self.push(machine, self.segregs[regcs]);
+                self.push(machine, self.ip);
+                self.calculate_effective_address(self.rm);
+                let v1 = machine.read_memmap(self.ea) as u16;
+                let v2 = (machine.read_memmap(self.ea.wrapping_add(1)) as u16) << 8;
+                self.ip = v1 | v2;
+                let v3 = machine.read_memmap(self.ea.wrapping_add(2)) as u16;
+                let v4 = (machine.read_memmap(self.ea.wrapping_add(3)) as u16) << 8;
+                self.segregs[regcs] = v3 | v4;
             }
             4 => {
                 /* jmp ev */
-                (*cpu).ip = (*cpu).oper1;
+                self.ip = self.oper1;
             }
             5 => {
                 /* jmp mp */
-                getea(cpu, (*cpu).rm);
-                let v1 = machine.read_memmap((*cpu).ea) as u16;
-                let v2 = (machine.read_memmap((*cpu).ea.wrapping_add(1)) as u16) << 8;
-                (*cpu).ip = v1 | v2;
-                let v3 = machine.read_memmap((*cpu).ea.wrapping_add(2)) as u16;
-                let v4 = (machine.read_memmap((*cpu).ea.wrapping_add(3)) as u16) << 8;
-                (*cpu).segregs[regcs] = v3 | v4;
+                self.calculate_effective_address(self.rm);
+                let v1 = machine.read_memmap(self.ea) as u16;
+                let v2 = (machine.read_memmap(self.ea.wrapping_add(1)) as u16) << 8;
+                self.ip = v1 | v2;
+                let v3 = machine.read_memmap(self.ea.wrapping_add(2)) as u16;
+                let v4 = (machine.read_memmap(self.ea.wrapping_add(3)) as u16) << 8;
+                self.segregs[regcs] = v3 | v4;
             }
             6 => {
                 /* push ev */
-                push(machine, (*cpu).oper1);
+                self.push(machine, self.oper1);
             }
             _ => {}
         }
+    }
+
+    #[inline]
+    pub(super) fn op_xor8(&mut self) {
+        self.res8 = self.oper1b ^ self.oper2b;
+        self.flag_log8(self.res8);
+    }
+
+    #[inline]
+    pub(super) fn op_xor16(&mut self) {
+        self.res16 = self.oper1 ^ self.oper2;
+        self.flag_log16(self.res16);
+    }
+
+    #[inline]
+    pub(super) fn build_flags_word(&self) -> u16 {
+        2 | self.cf as u16
+            | (self.pf as u16) << 2
+            | (self.af as u16) << 4
+            | (self.zf as u16) << 6
+            | (self.sf as u16) << 7
+            | (self.tf as u16) << 8
+            | (self.ifl as u16) << 9
+            | (self.df as u16) << 10
+            | (self.of as u16) << 11
+    }
+
+    pub(super) fn perse_flags_word(&mut self, y: u16) {
+        let tmp = y;
+        self.cf = (tmp & 1) as u8;
+        self.pf = ((tmp >> 2) & 1) as u8;
+        self.af = ((tmp >> 4) & 1) as u8;
+        self.zf = ((tmp >> 6) & 1) as u8;
+        self.sf = ((tmp >> 7) & 1) as u8;
+        self.tf = ((tmp >> 8) & 1) as u8;
+        self.ifl = ((tmp >> 9) & 1) as u8;
+        self.df = ((tmp >> 10) & 1) as u8;
+        self.of = ((tmp >> 11) & 1) as u8;
+    }
+
+    #[inline]
+    pub(super) fn segreg(&self, regid: u8) -> u16 {
+        self.segregs[regid as usize]
+    }
+
+    #[inline]
+    pub(super) fn set_segreg(&mut self, regid: u8, writeval: u16) {
+        self.segregs[regid as usize] = writeval
+    }
+
+    #[inline]
+    pub(super) fn signext32(value: i16) -> i32 {
+        value as i32
+    }
+
+    #[inline]
+    pub(super) fn set_mem8(machine: &mut MACHINE_t, x: u16, y: u16, z: u8) {
+        machine.write_memmap(Self::segbase(x) + y as u32, z);
+    }
+
+    #[inline]
+    pub(super) fn set_mem16(machine: &mut MACHINE_t, x: u16, y: u16, z: u16) {
+        Self::writew(machine, Self::segbase(x) + y as u32, z);
     }
 }

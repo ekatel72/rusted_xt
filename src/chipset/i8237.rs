@@ -1,5 +1,4 @@
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 
 const NUM_PORTS: usize = 16;
 
@@ -45,7 +44,7 @@ impl I8237A {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t) {
+    pub fn init(&mut self, cpu: *mut Cpu) {
         unsafe {
             self.reset();
             let start: u16 = 0x00;

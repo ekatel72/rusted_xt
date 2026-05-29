@@ -1,5 +1,4 @@
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use core::option::Option;
 
 const UART_PENDING_TX: u8 = 2;
@@ -49,7 +48,7 @@ impl Ins8250 {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t, base: u16, irq: u8, is_for_mouse: bool) {
+    pub fn init(&mut self, cpu: *mut Cpu, base: u16, irq: u8, is_for_mouse: bool) {
         unsafe {
             self.irq = irq;
             self.msr = 0x30;

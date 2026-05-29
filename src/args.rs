@@ -1,4 +1,4 @@
-use crate::cpu::types::CPU_t;
+use crate::cpu::Cpu;
 use crate::machine::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
@@ -105,7 +105,7 @@ fn init_uart(
     baudrate: u32,
     type_: &UartType,
 ) {
-    let cpu: *mut CPU_t = machine.0.lock().unwrap().cpu_ptr();
+    let cpu: *mut Cpu = machine.0.lock().unwrap().cpu_ptr();
     let mut timing = machine.timing_clone();
     match type_ {
         UartType::Mouse => {

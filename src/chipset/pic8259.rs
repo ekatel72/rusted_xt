@@ -1,7 +1,4 @@
-use crate::cpu::{
-    ports::{PortsCalleeId, PortsPair},
-    types::CPU_t,
-};
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 
 const NUM_PORTS: usize = 2;
 
@@ -22,7 +19,7 @@ impl Pic8259A {
         Pic8259A::default()
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t) {
+    pub fn init(&mut self, cpu: *mut Cpu) {
         unsafe {
             self.intoffset = 8;
 

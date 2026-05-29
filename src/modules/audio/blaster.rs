@@ -1,5 +1,4 @@
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
@@ -65,7 +64,7 @@ impl Blaster {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing, base: u16, dma: u8, irq: u8) {
+    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing, base: u16, dma: u8, irq: u8) {
         unsafe {
             self.dmachan = dma;
             self.irq = irq;

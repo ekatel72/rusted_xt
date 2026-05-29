@@ -1,5 +1,4 @@
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use crate::modules::video::sdlconsole::{WIN_HEIGHT, WIN_WIDTH};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
@@ -168,7 +167,7 @@ impl Vga {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
+    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing) {
         unsafe {
             {
                 let color = self.color(0);
@@ -226,10 +225,10 @@ impl Vga {
             let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
             (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
 
-            (*cpu).memmap.register_vram_range(0xA0000, 0x20000);
+            (*cpu).register_vram_range(0xA0000, 0x20000);
             if let Ok(buf) = fs::read("roms/video/et4000.bin") {
                 if buf.len() == 32768 {
-                    (*cpu).memmap.register_memory(buf, 0xC0000, true);
+                    (*cpu).register_memory(buf, 0xC0000, true);
                     return;
                 }
                 panic!("VBIOS size mismatched: {}", buf.len());

@@ -1,8 +1,7 @@
 use crate::chipset::{
     i8237::I8237A, i8255::I8255, pic8259::Pic8259A, pit8253::Pit8253, uart::Uart,
 };
-use crate::cpu::instruction_set::cpu_reset;
-use crate::cpu::types::CPU_t;
+use crate::cpu::Cpu;
 use crate::modules::audio::pcspeaker::PcSpeaker;
 use crate::modules::disk::biosdisk::BiosDisk;
 use crate::modules::input::mouse::Mouse;
@@ -54,7 +53,7 @@ pub struct MACHINE_t {
     pub baudrate: u32,
     pub speed: f64,
     pub scancode: u8,
-    pub CPU: CPU_t,
+    pub cpu: Cpu,
     pub pic8259: Pic8259A,
     pub pit8253: Pit8253,
     pub i8237: I8237A,
@@ -82,7 +81,7 @@ impl Machine {
             baudrate: 0,
             speed: 0.0,
             scancode: 0,
-            CPU: CPU_t::new(),
+            cpu: Cpu::new(),
             pic8259: Pic8259A::new(),
             pit8253: Pit8253::new(),
             i8237: I8237A::new(),
@@ -137,7 +136,7 @@ impl Machine {
             for mem in arr.iter() {
                 let mut temp: Vec<u8> = vec![0; mem.size as usize];
                 if mem.memtype == MACHINE_MEM_RAM {
-                    ref_mut.CPU.memmap.register_memory(temp, mem.start, false);
+                    ref_mut.cpu.register_memory(temp, mem.start, false);
                 } else if mem.memtype == MACHINE_MEM_ROM {
                     if let Ok(buf) = fs::read(mem.filename) {
                         if buf.len() != mem.size as usize {
@@ -147,7 +146,7 @@ impl Machine {
                     } else if mem.required == MACHINE_ROM_REQUIRED {
                         panic!("Reading ROM failed");
                     }
-                    ref_mut.CPU.memmap.register_memory(temp, mem.start, true);
+                    ref_mut.cpu.register_memory(temp, mem.start, true);
                 }
             }
 
@@ -166,10 +165,10 @@ impl Machine {
     fn init_generic_xt(&mut self) {
         let (cpu, hwflags, mut timing) = {
             let mut ref_mut = self.0.lock().unwrap();
-            let cpu: *mut CPU_t = ref_mut.cpu_ptr();
+            let cpu: *mut Cpu = ref_mut.cpu_ptr();
             let hwflags = ref_mut.hwflags;
             let timing = ref_mut.timing.clone();
-            cpu_reset(cpu);
+            ref_mut.cpu.reset();
             ref_mut.pic8259.init(cpu);
             ref_mut.pit8253.init(cpu, timing.clone());
             ref_mut.i8237.init(cpu);

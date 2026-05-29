@@ -1,5 +1,4 @@
-use crate::cpu::ports::{PortsCalleeId, PortsPair};
-use crate::cpu::types::CPU_t;
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId};
@@ -30,7 +29,7 @@ impl Pit8253 {
         Pit8253::default()
     }
 
-    pub fn init(&mut self, cpu: *mut CPU_t, mut timing: Timing) {
+    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing) {
         unsafe {
             let timer = Timer {
                 interval: 48000,

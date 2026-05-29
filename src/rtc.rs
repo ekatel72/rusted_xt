@@ -1,9 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::cpu::{
-    ports::{PortsCalleeId, PortsPair},
-    types::CPU_t,
-};
+use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
 use chrono::{Datelike, Local, Timelike};
 
 const NUM_PORTS: usize = 0x18;
@@ -28,7 +25,7 @@ pub fn rtc_read(portnum: u16) -> u8 {
     (rh << 4) | rl
 }
 
-pub fn rtc_init(cpu: *mut CPU_t) {
+pub fn rtc_init(cpu: *mut Cpu) {
     unsafe {
         let start: u16 = 0x240;
         let range = start..(start + NUM_PORTS as u16);
