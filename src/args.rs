@@ -1,4 +1,4 @@
-use crate::cpu::Cpu;
+use crate::chipset::uart::Uart;
 use crate::machine::{
     MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
@@ -105,12 +105,15 @@ fn init_uart(
     baudrate: u32,
     type_: &UartType,
 ) {
-    let cpu: *mut Cpu = machine.0.lock().unwrap().cpu_ptr();
     let mut timing = machine.timing_clone();
     match type_ {
         UartType::Mouse => {
-            machine.0.lock().unwrap().uart[idx].init(cpu, base, irq, true);
-            machine.0.lock().unwrap().mouse.init(idx);
+            let mut ref_mut = machine.0.lock().unwrap();
+            ref_mut.uart[idx].init(irq, true);
+            let (rp, wp) = Uart::port_ranges(base);
+            ref_mut.ports.reqister_ranges(rp, Some(wp));
+
+            ref_mut.mouse.init(idx);
             let timer = Timer {
                 interval: (baudrate as f64 / 9.0) as u64,
                 previous: 0,
@@ -120,12 +123,15 @@ fn init_uart(
             timing.addTimer(timer);
         }
         UartType::None => {
-            machine.0.lock().unwrap().uart[idx].init(cpu, base, irq, false);
+            let mut ref_mut = machine.0.lock().unwrap();
+            ref_mut.uart[idx].init(irq, false);
+            let (rp, wp) = Uart::port_ranges(base);
+            ref_mut.ports.reqister_ranges(rp, Some(wp));
         }
     }
 }
 
-pub unsafe fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
+pub fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
     let mut dsk_inserted = false;
     if let Some(dsk_path) = &args.fd0 {
         let fname = dsk_path.to_str().unwrap();

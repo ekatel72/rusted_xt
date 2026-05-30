@@ -1,7 +1,9 @@
 #![allow(unused)]
 
-use super::{memory_map::MemoryMap, ports::Ports, ports::PortsPair};
-use crate::{cpu::memory_map::MemoryError, machine::MACHINE_t};
+use crate::{
+    machine::MACHINE_t, memory_map::MemoryError, memory_map::MemoryMap, ports::Ports,
+    ports::PortsPair,
+};
 
 pub const regax: usize = 0;
 pub const regcx: usize = 1;
@@ -83,8 +85,6 @@ pub struct Cpu {
     pub(super) trap_toggle: u16,
     pub(super) totalexec: u64,
     pub(super) firstip: u16,
-    pub(super) ports: Ports,
-    pub(super) memmap: MemoryMap,
 }
 
 impl Cpu {
@@ -144,29 +144,11 @@ impl Cpu {
             trap_toggle: 0,
             totalexec: 0,
             firstip: 0,
-            ports: Ports::new(),
-            memmap: MemoryMap::new(),
         }
     }
 
-    pub fn reqister_ranges(&mut self, read8_pair: PortsPair, write8_pair: Option<PortsPair>) {
-        self.ports.reqister_ranges(read8_pair, write8_pair);
-    }
-
-    pub fn register_memory(&mut self, memory: Vec<u8>, start: u32, is_rom: bool) {
-        self.memmap.register_memory(memory, start, is_rom);
-    }
-
-    pub fn register_vram_range(&mut self, start: u32, len: u32) {
-        self.memmap.register_vram_range(start, len);
-    }
-
-    pub fn memmap_read(&self, addr32: u32) -> Result<(u8, bool), MemoryError> {
-        self.memmap.read(addr32)
-    }
-
-    pub fn memmap_write(&mut self, addr32: u32, value: u8) -> Result<bool, MemoryError> {
-        self.memmap.write(addr32, value)
+    pub fn segbase(x: u16) -> u32 {
+        (x as u32) << 4
     }
 
     pub fn register8(&self, reg: usize) -> u8 {
@@ -183,8 +165,26 @@ impl Cpu {
         unsafe { self.regs.wordregs[reg] }
     }
 
+    pub fn set_register16(&mut self, reg: usize, value: u16) {
+        unsafe {
+            self.regs.wordregs[reg] = value;
+        }
+    }
+
     pub fn cf(&self) -> u8 {
         self.cf
+    }
+
+    pub fn ip(&self) -> u16 {
+        self.ip
+    }
+
+    pub fn ifl(&self) -> u8 {
+        self.ifl
+    }
+
+    pub fn trap_toggle(&self) -> u16 {
+        self.trap_toggle
     }
 
     pub fn segregs(&self, reg: usize) -> u16 {
@@ -199,8 +199,20 @@ impl Cpu {
         self.cf = value;
     }
 
+    pub fn set_hltstate(&mut self, value: u8) {
+        self.hltstate = value;
+    }
+
     pub fn set_ip(&mut self, value: u16) {
         self.ip = value;
+    }
+
+    pub fn set_ifl(&mut self, value: u8) {
+        self.ifl = value;
+    }
+
+    pub fn set_tf(&mut self, value: u8) {
+        self.tf = value;
     }
 
     pub fn reset(&mut self) {
@@ -210,14 +222,16 @@ impl Cpu {
         self.trap_toggle = 0;
     }
 
-    pub fn check_interruption(&mut self, machine: &mut MACHINE_t) {
-        /* get next interrupt from the i8259, if any */
-        let i8259 = &mut machine.pic8259;
-        if self.trap_toggle == 0 && (self.ifl != 0 && (i8259.irr() & !i8259.imr()) != 0) {
-            self.hltstate = 0;
-            let nextintr = i8259.nextintr();
-            self.intcall(machine, nextintr);
-        }
+    pub fn build_flags_word(&self) -> u16 {
+        2 | self.cf as u16
+            | (self.pf as u16) << 2
+            | (self.af as u16) << 4
+            | (self.zf as u16) << 6
+            | (self.sf as u16) << 7
+            | (self.tf as u16) << 8
+            | (self.ifl as u16) << 9
+            | (self.df as u16) << 10
+            | (self.of as u16) << 11
     }
 
     pub fn execute(&mut self, machine: &mut MACHINE_t) {
@@ -226,7 +240,7 @@ impl Cpu {
             let mut loopcount: u32 = 0;
             while loopcount < execloops {
                 if self.trap_toggle != 0 {
-                    self.intcall(machine, 1);
+                    machine.intcall(1);
                 }
                 self.trap_toggle = if self.tf != 0 { 1 } else { 0 };
                 if self.hltstate != 0 {
@@ -456,7 +470,7 @@ impl Cpu {
                     0xC9 => self.xC9(machine),
                     0xCA => self.xCA(machine),
                     0xCB => self.xCB(machine),
-                    0xCC => self.intcall(machine, 3), /* INT 3 */
+                    0xCC => machine.intcall(3), /* INT 3 */
                     0xCD => self.xCD(machine),
                     0xCE => self.xCE(machine),
                     0xCF => self.xCF(machine),
@@ -502,7 +516,7 @@ impl Cpu {
                     0xFE => self.xFE(machine),
                     0xFF => self.xFF(machine),
                     _ => {
-                        self.intcall(machine, 6); /* trip invalid opcode exception. this occurs on the 80186+, 8086/8088 CPUs treat them as NOPs. */
+                        machine.intcall(6); /* trip invalid opcode exception. this occurs on the 80186+, 8086/8088 CPUs treat them as NOPs. */
                         /* technically they aren't exactly like NOPs in most cases, but for our pursoses, that's accurate enough. */
                         println!(
                             "[CPU] Invalid opcode exception at {:04X}:{:04X}",

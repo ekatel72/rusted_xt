@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
@@ -64,26 +64,26 @@ impl Blaster {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing, base: u16, dma: u8, irq: u8) {
-        unsafe {
-            self.dmachan = dma;
-            self.irq = irq;
+    pub fn port_ranges(base: u16) -> (PortsPair, PortsPair) {
+        let start: u16 = base;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::BlasterRead);
+        let write8_pair: PortsPair = (range, PortsCalleeId::BlasterWrite);
+        (read8_pair, write8_pair)
+    }
 
-            let start: u16 = base;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::BlasterRead);
-            let write8_pair: PortsPair = (range, PortsCalleeId::BlasterWrite);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
+    pub fn init(&mut self, mut timing: Timing, dma: u8, irq: u8) {
+        self.dmachan = dma;
+        self.irq = irq;
 
-            let timer = Timer {
-                interval: 22050,
-                previous: 0,
-                callee_id: TimerCalleeId::Blaster,
-                enabled: false,
-            };
-            let timer_id = timing.addTimer(timer);
-            self.timer = timer_id;
-        }
+        let timer = Timer {
+            interval: 22050,
+            previous: 0,
+            callee_id: TimerCalleeId::Blaster,
+            enabled: false,
+        };
+        let timer_id = timing.addTimer(timer);
+        self.timer = timer_id;
     }
 
     pub fn tick(&mut self) -> BlasterResponse {

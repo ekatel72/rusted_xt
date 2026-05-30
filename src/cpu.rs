@@ -1,8 +1,6 @@
 mod cpu_state;
 mod instruction_set;
-mod memory_map;
 mod opcodes;
-mod ports;
 
+pub use crate::ports::{PortsCalleeId, PortsPair};
 pub use cpu_state::*;
-pub use ports::{PortsCalleeId, PortsPair};

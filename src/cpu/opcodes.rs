@@ -1,11 +1,11 @@
 #![allow(unused)]
 
 use super::{
-    instruction_set::*,
     cpu_state::{
         Cpu, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regcx, regdh,
         regdi, regdl, regds, regdx, reges, regsi, regsp, regss,
     },
+    instruction_set::*,
 };
 use crate::machine::MACHINE_t;
 
@@ -813,17 +813,15 @@ impl Cpu {
                 Self::mem16(machine, (self.ea >> 4) as u16, (self.ea & 15) as u16) as i16,
             )
         {
-            self.intcall(machine, 5); //bounds check exception
+            machine.intcall(5); //bounds check exception
         } else {
             self.ea = self.ea.wrapping_add(2);
             if Self::signext32((self.reg16(self.reg)) as i16)
-                > Self::signext32(Self::mem16(
-                    machine,
-                    (self.ea >> 4) as u16,
-                    (self.ea & 15) as u16,
-                ) as i16)
+                > Self::signext32(
+                    Self::mem16(machine, (self.ea >> 4) as u16, (self.ea & 15) as u16) as i16,
+                )
             {
-                self.intcall(machine, 5); //bounds check exception
+                machine.intcall(5); //bounds check exception
             }
         }
     }
@@ -867,8 +865,7 @@ impl Cpu {
         /* 6B IMUL Gv Eb Ib (80186+) */
         self.modregrm(machine);
         self.temp1 = self.readrm16(machine, self.rm) as u32;
-        self.temp2 =
-            Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as i32 as u32;
+        self.temp2 = Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as i32 as u32;
         self.step_ip(1);
         if (self.temp1 & 0x8000) == 0x8000 {
             self.temp1 = self.temp1 | 0xFFFF0000;
@@ -893,7 +890,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            let z = self.ports.read8(machine, self.regs.wordregs[regdx]);
+            let z = machine.read_ports8(self.regs.wordregs[regdx]);
             Self::set_mem8(machine, self.segregs[reges], self.regs.wordregs[regdi], z);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
@@ -919,7 +916,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            let z = self.ports.read8(machine, self.regs.wordregs[regdx]) as u16;
+            let z = machine.read_ports8(self.regs.wordregs[regdx]) as u16;
             Self::set_mem16(machine, self.segregs[reges], self.regs.wordregs[regdi], z);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
@@ -945,7 +942,7 @@ impl Cpu {
                 return;
             }
             let v = Self::mem8(machine, self.useseg, self.regs.wordregs[regsi]);
-            self.ports.write8(machine, self.regs.wordregs[regdx], v);
+            machine.write_ports8(self.regs.wordregs[regdx], v);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
@@ -970,7 +967,7 @@ impl Cpu {
                 return;
             }
             let v = Self::mem16(machine, self.useseg, self.regs.wordregs[regsi]);
-            self.ports.write16(machine, self.regs.wordregs[regdx], v);
+            machine.write_ports16(self.regs.wordregs[regdx], v);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
@@ -1251,7 +1248,10 @@ impl Cpu {
         /* 8D LEA Gv M */
         self.modregrm(machine);
         self.calculate_effective_address(self.rm);
-        self.set_reg16(self.reg, (self.ea as u32 - Self::segbase(self.useseg)) as u16);
+        self.set_reg16(
+            self.reg,
+            (self.ea as u32 - Self::segbase(self.useseg)) as u16,
+        );
     }
     #[inline]
     pub(super) fn x8E(&mut self, machine: &mut MACHINE_t) {
@@ -1615,8 +1615,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            self.regs.byteregs[regal] =
-                Self::mem8(machine, self.useseg, self.regs.wordregs[regsi]);
+            self.regs.byteregs[regal] = Self::mem8(machine, self.useseg, self.regs.wordregs[regsi]);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
             } else {
@@ -1966,13 +1965,13 @@ impl Cpu {
         /* INT Ib */
         self.oper1b = Self::mem8(machine, self.segregs[regcs], self.ip);
         self.step_ip(1);
-        self.intcall(machine, self.oper1b);
+        machine.intcall(self.oper1b);
     }
     #[inline]
     pub(super) fn xCE(&mut self, machine: &mut MACHINE_t) {
         /* INTO */
         if self.of != 0 {
-            self.intcall(machine, 4);
+            machine.intcall(4);
         }
     }
     #[inline]
@@ -2025,7 +2024,7 @@ impl Cpu {
             self.oper1 = Self::mem8(machine, self.segregs[regcs], self.ip) as u16;
             self.step_ip(1);
             if self.oper1 == 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
             } /* division by zero */
             self.regs.byteregs[regah] = (self.regs.byteregs[regal] as u16 / self.oper1) as u8;
             self.regs.byteregs[regal] = (self.regs.byteregs[regal] as u16 % self.oper1) as u8;
@@ -2060,8 +2059,7 @@ impl Cpu {
     pub(super) fn xE0(&mut self, machine: &mut MACHINE_t) {
         unsafe {
             /* LOOPNZ Jb */
-            self.temp16 =
-                Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if (self.regs.wordregs[regcx] != 0) && (self.zf == 0) {
@@ -2073,8 +2071,7 @@ impl Cpu {
     pub(super) fn xE1(&mut self, machine: &mut MACHINE_t) {
         unsafe {
             /* LOOPZ Jb */
-            self.temp16 =
-                Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if (self.regs.wordregs[regcx] != 0) && (self.zf != 0) {
@@ -2086,8 +2083,7 @@ impl Cpu {
     pub(super) fn xE2(&mut self, machine: &mut MACHINE_t) {
         unsafe {
             /* LOOP Jb */
-            self.temp16 =
-                Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if self.regs.wordregs[regcx] != 0 {
@@ -2099,8 +2095,7 @@ impl Cpu {
     pub(super) fn xE3(&mut self, machine: &mut MACHINE_t) {
         unsafe {
             /* JCXZ Jb */
-            self.temp16 =
-                Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(Self::mem8(machine, self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             if self.regs.wordregs[regcx] == 0 {
                 self.ip = self.ip.wrapping_add(self.temp16 as u16);
@@ -2113,7 +2108,7 @@ impl Cpu {
             /* IN self.regs.byteregs[regal] Ib */
             self.oper1b = Self::mem8(machine, self.segregs[regcs], self.ip);
             self.step_ip(1);
-            self.regs.byteregs[regal] = self.ports.read8(machine, self.oper1b as u16);
+            self.regs.byteregs[regal] = machine.read_ports8(self.oper1b as u16);
         }
     }
     #[inline]
@@ -2122,7 +2117,7 @@ impl Cpu {
             /* IN eAX Ib */
             self.oper1b = Self::mem8(machine, self.segregs[regcs], self.ip);
             self.step_ip(1);
-            self.regs.wordregs[regax] = self.ports.read16(machine, self.oper1b as u16);
+            self.regs.wordregs[regax] = machine.read_ports16(self.oper1b as u16);
         }
     }
     #[inline]
@@ -2131,8 +2126,7 @@ impl Cpu {
             /* OUT Ib self.regs.byteregs[regal] */
             self.oper1b = Self::mem8(machine, self.segregs[regcs], self.ip);
             self.step_ip(1);
-            self.ports
-                .write8(machine, self.oper1b as u16, self.regs.byteregs[regal]);
+            machine.write_ports8(self.oper1b as u16, self.regs.byteregs[regal]);
         }
     }
     #[inline]
@@ -2141,8 +2135,7 @@ impl Cpu {
             /* OUT Ib eAX */
             self.oper1b = Self::mem8(machine, self.segregs[regcs], self.ip);
             self.step_ip(1);
-            self.ports
-                .write16(machine, self.oper1b as u16, self.regs.wordregs[regax]);
+            machine.write_ports16(self.oper1b as u16, self.regs.wordregs[regax]);
         }
     }
     #[inline]
@@ -2181,7 +2174,7 @@ impl Cpu {
         unsafe {
             /* IN self.regs.byteregs[regal] regdx */
             self.oper1 = self.regs.wordregs[regdx];
-            self.regs.byteregs[regal] = self.ports.read8(machine, self.oper1);
+            self.regs.byteregs[regal] = machine.read_ports8(self.oper1);
         }
     }
     #[inline]
@@ -2189,7 +2182,7 @@ impl Cpu {
         unsafe {
             /* IN eAX regdx */
             self.oper1 = self.regs.wordregs[regdx];
-            self.regs.wordregs[regax] = self.ports.read16(machine, self.oper1);
+            self.regs.wordregs[regax] = machine.read_ports16(self.oper1);
         }
     }
     #[inline]
@@ -2197,8 +2190,7 @@ impl Cpu {
         unsafe {
             /* OUT regdx self.regs.byteregs[regal] */
             self.oper1 = self.regs.wordregs[regdx];
-            self.ports
-                .write8(machine, self.oper1, self.regs.byteregs[regal]);
+            machine.write_ports8(self.oper1, self.regs.byteregs[regal]);
         }
     }
     #[inline]
@@ -2206,8 +2198,7 @@ impl Cpu {
         unsafe {
             /* OUT regdx eAX */
             self.oper1 = self.regs.wordregs[regdx];
-            self.ports
-                .write16(machine, self.oper1, self.regs.wordregs[regax]);
+            machine.write_ports16(self.oper1, self.regs.wordregs[regax]);
         }
     }
     #[inline]

@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 use crate::modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2;
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId};
@@ -29,22 +29,22 @@ impl Pit8253 {
         Pit8253::default()
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing) {
-        unsafe {
-            let timer = Timer {
-                interval: 48000,
-                previous: 0,
-                callee_id: TimerCalleeId::I8253,
-                enabled: true,
-            };
-            timing.addTimer(timer); //79545.47
+    pub fn port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = 0x40;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Pit8253Read);
+        let write8_pair: PortsPair = (range, PortsCalleeId::Pit8253Write);
+        (read8_pair, write8_pair)
+    }
 
-            let start: u16 = 0x40;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Pit8253Read);
-            let write8_pair: PortsPair = (range, PortsCalleeId::Pit8253Write);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-        }
+    pub fn init(&mut self, mut timing: Timing) {
+        let timer = Timer {
+            interval: 48000,
+            previous: 0,
+            callee_id: TimerCalleeId::I8253,
+            enabled: true,
+        };
+        timing.addTimer(timer); //79545.47
     }
 
     pub fn tick(&mut self) -> Pit8253Response {

@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId};
 
@@ -18,24 +18,23 @@ impl I8255 {
         I8255::default()
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing) {
-        unsafe {
-            self.sw2 = 0x46;
+    pub fn port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = 0x60;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8255ReadPort);
+        let write8_pair: PortsPair = (range, PortsCalleeId::I8255WritePort);
+        (read8_pair, write8_pair)
+    }
 
-            let start: u16 = 0x60;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8255ReadPort);
-            let write8_pair: PortsPair = (range, PortsCalleeId::I8255WritePort);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-
-            let timer = Timer {
-                interval: 66667,
-                previous: 0,
-                callee_id: TimerCalleeId::I8255,
-                enabled: true,
-            };
-            timing.addTimer(timer);
-        }
+    pub fn init(&mut self, mut timing: Timing) {
+        self.sw2 = 0x46;
+        let timer = Timer {
+            interval: 66667,
+            previous: 0,
+            callee_id: TimerCalleeId::I8255,
+            enabled: true,
+        };
+        timing.addTimer(timer);
     }
 
     pub fn tick(&mut self) {

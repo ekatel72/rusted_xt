@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 
 const NUM_PORTS: usize = 2;
 
@@ -19,16 +19,16 @@ impl Pic8259A {
         Pic8259A::default()
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu) {
-        unsafe {
-            self.intoffset = 8;
+    pub fn port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = 0x20;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Pic8259Read);
+        let write8_pair: PortsPair = (range, PortsCalleeId::Pic8259Write);
+        (read8_pair, write8_pair)
+    }
 
-            let start: u16 = 0x20;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Pic8259Read);
-            let write8_pair: PortsPair = (range, PortsCalleeId::Pic8259Write);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-        }
+    pub fn init(&mut self) {
+        self.intoffset = 8;
     }
 
     pub fn nextintr(&mut self) -> u8 {

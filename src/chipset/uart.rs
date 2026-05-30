@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 use core::option::Option;
 
 const UART_PENDING_TX: u8 = 2;
@@ -48,18 +48,18 @@ impl Ins8250 {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu, base: u16, irq: u8, is_for_mouse: bool) {
-        unsafe {
-            self.irq = irq;
-            self.msr = 0x30;
-            self.is_for_mouse = is_for_mouse;
+    pub fn port_ranges(base: u16) -> (PortsPair, PortsPair) {
+        let start: u16 = base;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::UartReadPort);
+        let write8_pair: PortsPair = (range, PortsCalleeId::UartWritePort);
+        (read8_pair, write8_pair)
+    }
 
-            let start: u16 = base;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::UartReadPort);
-            let write8_pair: PortsPair = (range, PortsCalleeId::UartWritePort);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-        }
+    pub fn init(&mut self, irq: u8, is_for_mouse: bool) {
+        self.irq = irq;
+        self.msr = 0x30;
+        self.is_for_mouse = is_for_mouse;
     }
 
     //5, 6, 7, or 8 bit words based on bits 1-0 in LCR

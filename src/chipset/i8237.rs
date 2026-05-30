@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 
 const NUM_PORTS: usize = 16;
 
@@ -44,21 +44,21 @@ impl I8237A {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu) {
-        unsafe {
-            self.reset();
-            let start: u16 = 0x00;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPort);
-            let write8_pair: PortsPair = (range, PortsCalleeId::I8237WritePort);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
+    pub fn port_ranges() -> ((PortsPair, PortsPair), (PortsPair, PortsPair)) {
+        let start: u16 = 0x00;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair1: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPort);
+        let write8_pair1: PortsPair = (range, PortsCalleeId::I8237WritePort);
+        let start: u16 = 0x80;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair2: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPage);
+        let write8_pair2: PortsPair = (range, PortsCalleeId::I8237WritePage);
 
-            let start: u16 = 0x80;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPage);
-            let write8_pair: PortsPair = (range, PortsCalleeId::I8237WritePage);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-        }
+        ((read8_pair1, write8_pair1), (read8_pair2, write8_pair2))
+    }
+
+    pub fn init(&mut self) {
+        self.reset();
     }
 
     pub fn next_address_r(&mut self, ch: u8) -> u32 {

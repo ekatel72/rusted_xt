@@ -27,27 +27,6 @@ const PARITY: [u8; 0x100] = [
 ];
 
 impl Cpu {
-    pub(super) fn intcall(&mut self, machine: &mut MACHINE_t, intnum: u8) {
-        match intnum {
-            0x13 => {
-                machine.int13h(intnum);
-                return;
-            }
-            0x19 => {
-                machine.int19h(intnum);
-                return;
-            }
-            _ => {}
-        }
-        self.push(machine, self.build_flags_word());
-        self.push(machine, self.segregs[regcs]);
-        self.push(machine, self.ip);
-        self.segregs[regcs] = Self::mem16(machine, 0, (intnum.wrapping_mul(4) + 2) as u16);
-        self.ip = Self::mem16(machine, 0, (intnum.wrapping_mul(4)) as u16);
-        self.ifl = 0;
-        self.tf = 0;
-    }
-
     pub(super) fn modregrm(&mut self, machine: &mut MACHINE_t) {
         let cs = self.segregs[regcs];
         let ip = self.ip;
@@ -303,11 +282,6 @@ impl Cpu {
     #[inline]
     pub(super) fn reg8(&mut self, regid: u8) -> u8 {
         unsafe { self.regs.byteregs[BYTEREGTABLE[regid as usize] as usize] }
-    }
-
-    #[inline]
-    pub(super) fn segbase(x: u16) -> u32 {
-        (x as u32) << 4
     }
 
     #[inline]
@@ -742,7 +716,7 @@ impl Cpu {
             let sign: bool;
 
             if divisor == 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
@@ -754,7 +728,7 @@ impl Cpu {
             d1 = s1 / s2;
             d2 = s1 % s2;
             if (d1 & 0xFF00) != 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
@@ -769,12 +743,12 @@ impl Cpu {
     pub(super) fn op_div8(&mut self, machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
         unsafe {
             if divisor == 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
             if (valdiv / divisor as u16) > 0xFF {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
@@ -868,7 +842,7 @@ impl Cpu {
             let sign: bool;
 
             if divisor == 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
@@ -893,7 +867,7 @@ impl Cpu {
             d1 = s1 / s2;
             d2 = s1 % s2;
             if (d1 & 0xFFFF0000) != 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
@@ -909,12 +883,12 @@ impl Cpu {
     pub(super) fn op_div16(&mut self, machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
         unsafe {
             if divisor == 0 {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
             if (valdiv / divisor as u32) > 0xFFFF {
-                self.intcall(machine, 0);
+                machine.intcall(0);
                 return;
             }
 
@@ -990,19 +964,6 @@ impl Cpu {
     pub(super) fn op_xor16(&mut self) {
         self.res16 = self.oper1 ^ self.oper2;
         self.flag_log16(self.res16);
-    }
-
-    #[inline]
-    pub(super) fn build_flags_word(&self) -> u16 {
-        2 | self.cf as u16
-            | (self.pf as u16) << 2
-            | (self.af as u16) << 4
-            | (self.zf as u16) << 6
-            | (self.sf as u16) << 7
-            | (self.tf as u16) << 8
-            | (self.ifl as u16) << 9
-            | (self.df as u16) << 10
-            | (self.of as u16) << 11
     }
 
     pub(super) fn perse_flags_word(&mut self, y: u16) {

@@ -1,11 +1,18 @@
-use crate::cpu::{Cpu, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges};
+use crate::cpu::{
+    Cpu, regah, regal, regbl, regbx, regch, regcl, regcs, regdh, regdl, reges, regsp, regss,
+};
 use crate::machine::*;
+use crate::modules::audio::pcspeaker::{
+    PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
+};
 use crate::types::TimerCalleeId;
 use crate::{
     modules::{
         audio::sdlaudio::SdlAudio,
         disk::biosdisk::{BootDrive, SECTOR_SIZE},
     },
+    ports::PortsCalleeId,
+    rtc::rtc_read,
     timing::Timing,
 };
 use anyhow::Result;
@@ -26,6 +33,24 @@ impl Machine {
 }
 
 impl MACHINE_t {
+    pub fn check_interruption(&mut self) {
+        /* get next interrupt from the i8259, if any */
+        let i8259 = &mut self.pic8259;
+        if self.cpu.trap_toggle() == 0 && (self.cpu.ifl() != 0 && (i8259.irr() & !i8259.imr()) != 0)
+        {
+            self.cpu.set_hltstate(0);
+            let nextintr = i8259.nextintr();
+            self.intcall(nextintr);
+        }
+    }
+
+    pub fn execute_cpu(&mut self) {
+        unsafe {
+            let cpu = self.cpu_ptr();
+            (*cpu).execute(self);
+        }
+    }
+
     pub fn tick_machine(&mut self, callees: Vec<TimerCalleeId>) {
         if callees.is_empty() {
             return;
@@ -147,7 +172,7 @@ impl MACHINE_t {
     }
 
     pub fn read_memmap(&mut self, addr32: u32) -> u8 {
-        if let Ok((value, is_vram)) = self.cpu.memmap_read(addr32) {
+        if let Ok((value, is_vram)) = self.memmap.read(addr32) {
             if is_vram {
                 return self.vga.readmemory(addr32);
             }
@@ -157,14 +182,220 @@ impl MACHINE_t {
     }
 
     pub fn write_memmap(&mut self, addr32: u32, value: u8) {
-        if let Ok(is_vram) = self.cpu.memmap_write(addr32, value) {
+        if let Ok(is_vram) = self.memmap.write(addr32, value) {
             if is_vram {
                 self.vga.writememory(addr32 as u32, value);
             }
         }
     }
 
-    pub fn int13h(&mut self, intnum: u8) {
+    pub fn read_ports8(&mut self, portnum: u16) -> u8 {
+        if let Some(id) = self.ports.callee_id_r8(portnum) {
+            match id {
+                PortsCalleeId::I8237ReadPort => return self.i8237.readport(portnum),
+                PortsCalleeId::I8237ReadPage => return self.i8237.readpage(portnum),
+                PortsCalleeId::Pit8253Read => return self.pit8253.read(portnum),
+                PortsCalleeId::I8255ReadPort => {
+                    if let Some(v) = self.i8255.readport(portnum) {
+                        return v;
+                    }
+                    return self.scancode();
+                }
+                PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
+                PortsCalleeId::UartReadPort => {
+                    let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
+                    let (val, irq) = self.uart[idx].readport(portnum);
+                    if let Some(irq) = irq {
+                        self.pic8259.doirq(irq);
+                    }
+                    return val;
+                }
+                PortsCalleeId::BlasterRead => {
+                    return self.blaster.read(portnum);
+                }
+                PortsCalleeId::Opl3Read => return self.OPL3.read(portnum),
+                PortsCalleeId::RtcRead => return rtc_read(portnum),
+                PortsCalleeId::VgaReadPort => {
+                    return self.vga.readport(portnum);
+                }
+                _ => {}
+            };
+        }
+        0xFF
+    }
+
+    pub fn read_ports16(&mut self, portnum: u16) -> u16 {
+        let portnum = portnum & 0x0FFF;
+        let lo = self.read_ports8(portnum) as u16;
+        lo | ((self.read_ports8(portnum + 1) as u16) << 8)
+    }
+
+    pub fn write_ports8(&mut self, portnum: u16, value: u8) {
+        if let Some(id) = self.ports.callee_id_w8(portnum) {
+            match id {
+                PortsCalleeId::I8237WritePort => {
+                    self.i8237.writeport(portnum, value);
+                    return;
+                }
+                PortsCalleeId::I8237WritePage => {
+                    self.i8237.writepage(portnum, value);
+                    return;
+                }
+                PortsCalleeId::Pit8253Write => {
+                    self.pit8253.write(portnum, value);
+                    return;
+                }
+                PortsCalleeId::I8255WritePort => {
+                    match portnum & 7 {
+                        0 => {
+                            self.set_scancode(0xAA);
+                        }
+                        1 => {
+                            let portB = self.i8255.portB();
+                            if value & 0x01 != 0 {
+                                self.pcspeaker.selectGate(PC_SPEAKER_USE_TIMER2);
+                            } else {
+                                self.pcspeaker.selectGate(PC_SPEAKER_USE_DIRECT);
+                            }
+                            self.pcspeaker
+                                .setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
+                            if (value & 0x40 != 0) && (portB & 0x40) == 0 {
+                                self.set_scancode(0xAA);
+                            }
+                            self.i8255.set_portB((value & 0xEF) | (portB & 0x10));
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+                PortsCalleeId::Pic8259Write => {
+                    self.pic8259.write(portnum, value);
+                    return;
+                }
+                PortsCalleeId::UartWritePort => {
+                    let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
+                    let (i8259_irq, uart_mcr) = self.uart[idx].writeport(portnum, value);
+                    if let Some(irq) = i8259_irq {
+                        self.pic8259.doirq(irq);
+                    }
+                    if let Some(value) = uart_mcr {
+                        self.mouse.toggle_reset(value);
+                    }
+                    return;
+                }
+                PortsCalleeId::BlasterWrite => {
+                    let res = self.blaster.write(portnum, value);
+                    if res.needs_interval_update {
+                        let samplerate = self.blaster.samplerate();
+                        self.timing
+                            .updateIntervalFreq(res.interval_timer_id, samplerate);
+                    }
+                    if res.do_irq {
+                        let irq = self.blaster.irq();
+                        self.pic8259.doirq(irq);
+                    }
+                    if res.needs_memory_fill {
+                        let dmachan = self.blaster.dmachan();
+                        let addr = self.i8237.next_address_w(dmachan);
+                        self.write_memmap(addr, res.write_value);
+                    }
+                    if let Some(t_req) = res.timer_request {
+                        if t_req.enabled {
+                            self.timing.timerEnable(t_req.id);
+                        } else {
+                            self.timing.timerDisable(t_req.id);
+                        }
+                    }
+                    return;
+                }
+                PortsCalleeId::Opl3Write => {
+                    self.OPL3.write(portnum, value);
+                    return;
+                }
+                PortsCalleeId::VgaWritePort => {
+                    let timing_freq = self.timing.freq() as f64;
+                    if let Some(req) = self.vga.writeport(timing_freq, portnum, value) {
+                        self.timing.updateInterval(
+                            req.interval_update_vals[0].0,
+                            req.interval_update_vals[0].1,
+                        );
+                        self.timing.updateInterval(
+                            req.interval_update_vals[1].0,
+                            req.interval_update_vals[1].1,
+                        );
+                        assert!(req.timer_requests[0].enabled == true);
+                        self.timing.timerEnable(req.timer_requests[0].id);
+                        assert!(req.timer_requests[1].enabled == false);
+                        self.timing.timerDisable(req.timer_requests[1].id);
+                        if let Some((tnum, freq)) = req.intervalfreq_update_val {
+                            self.timing.updateIntervalFreq(tnum, freq);
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            };
+        }
+    }
+
+    pub fn write_ports16(&mut self, portnum: u16, value: u16) {
+        let portnum = portnum & 0x0FFF;
+        self.write_ports8(portnum, value as u8);
+        self.write_ports8(portnum + 1, (value >> 8) as u8);
+    }
+
+    pub fn intcall(&mut self, intnum: u8) {
+        match intnum {
+            0x13 => {
+                self.int13h(intnum);
+                return;
+            }
+            0x19 => {
+                self.int19h(intnum);
+                return;
+            }
+            _ => {}
+        }
+        self.push(self.cpu.build_flags_word());
+        self.push(self.cpu.segregs(regcs));
+        self.push(self.cpu.ip());
+        let v = self.mem16(0, (intnum.wrapping_mul(4) + 2) as u16);
+        self.cpu.set_segregs(regcs, v);
+        let ip = self.mem16(0, (intnum.wrapping_mul(4)) as u16);
+        self.cpu.set_ip(ip);
+        self.cpu.set_ifl(0);
+        self.cpu.set_tf(0);
+    }
+
+    pub fn cpu_ptr(&mut self) -> *mut Cpu {
+        &mut self.cpu as *mut Cpu
+    }
+
+    pub fn set_hwflags_or(&mut self, v: u64) {
+        self.hwflags |= v;
+    }
+
+    pub fn set_baudrate(&mut self, rate: u32) {
+        self.baudrate = rate;
+    }
+
+    pub fn set_bootdrive(&mut self, drive: BootDrive) {
+        self.bios_disk.set_boot(drive);
+    }
+
+    pub fn set_scancode(&mut self, code: u8) {
+        self.scancode = code;
+    }
+
+    pub fn set_showMIPS(&mut self, b: bool) {
+        self.spd_ctrl.set_showMIPS(b);
+    }
+
+    pub fn set_speed(&mut self, value: f64) {
+        self.speed = value;
+    }
+
+    fn int13h(&mut self, intnum: u8) {
         if intnum != 0x13 {
             return;
         }
@@ -297,7 +528,7 @@ impl MACHINE_t {
         }
     }
 
-    pub fn int19h(&mut self, intnum: u8) {
+    fn int19h(&mut self, intnum: u8) {
         if intnum != 0x19 {
             return;
         }
@@ -331,31 +562,19 @@ impl MACHINE_t {
         self.cpu.set_ip(0x7C00);
     }
 
-    pub fn cpu_ptr(&mut self) -> *mut Cpu {
-        &mut self.cpu as *mut Cpu
+    fn push(&mut self, pushval: u16) {
+        let v = self.cpu.register16(regsp).wrapping_sub(2);
+        self.cpu.set_register16(regsp, v);
+        let addr32 =
+            ((self.cpu.segregs(regss) as u32) << 4).wrapping_add(self.cpu.register16(regsp) as u32);
+        self.write_memmap(addr32, pushval as u8);
+        self.write_memmap(addr32 + 1, (pushval >> 8) as u8);
     }
 
-    pub fn set_hwflags_or(&mut self, v: u64) {
-        self.hwflags |= v;
-    }
-
-    pub fn set_baudrate(&mut self, rate: u32) {
-        self.baudrate = rate;
-    }
-
-    pub fn set_bootdrive(&mut self, drive: BootDrive) {
-        self.bios_disk.set_boot(drive);
-    }
-
-    pub fn set_scancode(&mut self, code: u8) {
-        self.scancode = code;
-    }
-
-    pub fn set_showMIPS(&mut self, b: bool) {
-        self.spd_ctrl.set_showMIPS(b);
-    }
-
-    pub fn set_speed(&mut self, value: f64) {
-        self.speed = value;
+    fn mem16(&mut self, x: u16, y: u16) -> u16 {
+        let addr32 = Cpu::segbase(x) + y as u32;
+        let v1 = self.read_memmap(addr32) as u16;
+        let v2 = (self.read_memmap(addr32 + 1) as u16) << 8;
+        v1 | v2
     }
 }

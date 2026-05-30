@@ -6,8 +6,10 @@ mod args;
 mod chipset;
 mod cpu;
 mod machine;
-mod machine_accessor;
+mod machine_impl;
+mod memory_map;
 mod modules;
+mod ports;
 mod rtc;
 mod sdl_timing;
 mod speed_control;
@@ -36,9 +38,8 @@ fn machine_loop(
     machine: Machine,
     limitCPU: bool,
 ) -> impl FnMut() {
-    move || unsafe {
+    move || {
         let cloned = machine.clone();
-        let cpu = cloned.0.lock().unwrap().cpu_ptr();
         while *running.read().unwrap() {
             if *interrupt.read().unwrap() {
                 continue;
@@ -49,8 +50,8 @@ fn machine_loop(
                 }
                 let goCPU = machine.spd_ctrl.goCPU();
                 if goCPU {
-                    (*cpu).check_interruption(&mut *machine);
-                    (*cpu).execute(&mut *machine);
+                    machine.check_interruption();
+                    machine.execute_cpu();
                     machine.spd_ctrl.add_ops();
                     machine.spd_ctrl.set_goCPU(false);
                 }
@@ -63,69 +64,67 @@ fn machine_loop(
 }
 
 fn main() -> Result<()> {
-    unsafe {
-        let mut machine = Machine::new();
-        let running = Arc::new(RwLock::new(true));
-        let interrupt = Arc::new(RwLock::new(false));
-        let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
+    let mut machine = Machine::new();
+    let running = Arc::new(RwLock::new(true));
+    let interrupt = Arc::new(RwLock::new(false));
+    let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
 
-        println!("{} (c)2020 Mike Chambers\n", &title);
-        println!("[A portable, open source 80186 PC emulator]\n\n");
+    println!("{} (c)2020 Mike Chambers\n", &title);
+    println!("[A portable, open source 80186 PC emulator]\n\n");
 
-        let args = crate::args::Args::parse();
-        apply_args(&args, &mut machine)?;
+    let args = crate::args::Args::parse();
+    apply_args(&args, &mut machine)?;
 
-        let mut sdl_timing = SdlTiming::new();
-        let context = sdl2::init().unwrap();
-        let mut console = SdlConsole::build(title, sdl_timing.clone(), context.clone());
-        let mut sdl_audio = SdlAudio::new();
-        machine.init();
-        SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
+    let mut sdl_timing = SdlTiming::new();
+    let context = sdl2::init().unwrap();
+    let mut console = SdlConsole::build(title, sdl_timing.clone(), context.clone());
+    let mut sdl_audio = SdlAudio::new();
+    machine.init();
+    SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
 
-        let mut timing = machine.timing_clone();
-        machine.0.lock().unwrap().spd_ctrl.init(&mut timing);
-        let speed = machine.0.lock().unwrap().speed;
-        let (limitCPU, timer) = machine.0.lock().unwrap().spd_ctrl.set_speed(speed);
-        if let Some(timer_id) = timer {
-            timing.timerEnable(timer_id);
-        }
-
-        thread::spawn(machine_loop(
-            running.clone(),
-            interrupt.clone(),
-            machine.clone(),
-            limitCPU,
-        ));
-
-        while *running.read().unwrap() {
-            let callees = sdl_timing.update();
-            if !callees.is_empty() {
-                *interrupt.write().unwrap() = true;
-                if let Ok(mut machine) = machine.0.lock() {
-                    sdl_timing.tick(callees, &mut *machine, &mut console, &mut sdl_audio);
-                    if let Some((pixels, stride)) = machine.vga.texture_data() {
-                        console.blit(pixels, stride);
-                    }
-                    machine.update_sample_timing(&mut sdl_audio);
-                    let evt = console.poll_event();
-                    match evt.type_ {
-                        ConsoleEventType::Quit => *running.write().unwrap() = false,
-                        ConsoleEventType::EventKey => {
-                            machine.set_scancode(console.scancode());
-                            machine.do_irq_i8259(1);
-                        }
-                        ConsoleEventType::MouseMove
-                        | ConsoleEventType::MouseLeft
-                        | ConsoleEventType::MouseRight => {
-                            machine.mouse.action(evt);
-                        }
-                        _ => {}
-                    }
-                    *interrupt.write().unwrap() = false;
-                }
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        Ok(())
+    let mut timing = machine.timing_clone();
+    machine.0.lock().unwrap().spd_ctrl.init(&mut timing);
+    let speed = machine.0.lock().unwrap().speed;
+    let (limitCPU, timer) = machine.0.lock().unwrap().spd_ctrl.set_speed(speed);
+    if let Some(timer_id) = timer {
+        timing.timerEnable(timer_id);
     }
+
+    thread::spawn(machine_loop(
+        running.clone(),
+        interrupt.clone(),
+        machine.clone(),
+        limitCPU,
+    ));
+
+    while *running.read().unwrap() {
+        let callees = sdl_timing.update();
+        if !callees.is_empty() {
+            *interrupt.write().unwrap() = true;
+            if let Ok(mut machine) = machine.0.lock() {
+                sdl_timing.tick(callees, &mut *machine, &mut console, &mut sdl_audio);
+                if let Some((pixels, stride)) = machine.vga.texture_data() {
+                    console.blit(pixels, stride);
+                }
+                machine.update_sample_timing(&mut sdl_audio);
+                let evt = console.poll_event();
+                match evt.type_ {
+                    ConsoleEventType::Quit => *running.write().unwrap() = false,
+                    ConsoleEventType::EventKey => {
+                        machine.set_scancode(console.scancode());
+                        machine.do_irq_i8259(1);
+                    }
+                    ConsoleEventType::MouseMove
+                    | ConsoleEventType::MouseLeft
+                    | ConsoleEventType::MouseRight => {
+                        machine.mouse.action(evt);
+                    }
+                    _ => {}
+                }
+                *interrupt.write().unwrap() = false;
+            }
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Ok(())
 }

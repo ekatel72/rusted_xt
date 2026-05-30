@@ -270,16 +270,16 @@ impl Opl3 {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu) {
-        unsafe {
-            self.reset(SAMPLE_RATE as u32);
+    pub fn port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = 0x388;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Opl3Read);
+        let write8_pair: PortsPair = (range, PortsCalleeId::Opl3Write);
+        (read8_pair, write8_pair)
+    }
 
-            let start: u16 = 0x388;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Opl3Read);
-            let write8_pair: PortsPair = (range, PortsCalleeId::Opl3Write);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-        }
+    pub fn init(&mut self) {
+        self.reset(SAMPLE_RATE as u32);
     }
 
     pub fn write(&mut self, portnum: u16, value: u8) {

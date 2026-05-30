@@ -1,4 +1,4 @@
-use crate::cpu::{Cpu, PortsCalleeId, PortsPair};
+use crate::cpu::{PortsCalleeId, PortsPair};
 use crate::modules::video::sdlconsole::{WIN_HEIGHT, WIN_WIDTH};
 use crate::timing::Timing;
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
@@ -6,6 +6,11 @@ use crate::types::{Timer, TimerCalleeId, TimerRequest};
 use core::cmp::{max, min};
 use core::mem::size_of;
 use std::fs;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VgaError {
+    VRomLoadError,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum VgaMode {
@@ -167,73 +172,76 @@ impl Vga {
         }
     }
 
-    pub fn init(&mut self, cpu: *mut Cpu, mut timing: Timing) {
-        unsafe {
-            {
-                let color = self.color(0);
-                for y in 0..WIN_HEIGHT as usize {
-                    for x in 0..WIN_WIDTH as usize {
-                        let idx = y * BUFFER_SIZE_X + x;
-                        self.framebuffer[idx] = color;
-                    }
+    pub fn port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = 0x3B4;
+        let range = start..(start + NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::VgaReadPort);
+        let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
+        (read8_pair, write8_pair)
+    }
+
+    pub fn vram_range() -> (u32, u32) {
+        (0xA0000, 0x20000)
+    }
+
+    pub fn vrom() -> Result<(Vec<u8>, u32), VgaError> {
+        if let Ok(buf) = fs::read("roms/video/et4000.bin") {
+            if buf.len() == 32768 {
+                return Ok((buf, 0xC0000));
+            }
+        }
+        Err(VgaError::VRomLoadError)
+    }
+
+    pub fn init(&mut self, mut timing: Timing) {
+        {
+            let color = self.color(0);
+            for y in 0..WIN_HEIGHT as usize {
+                for x in 0..WIN_WIDTH as usize {
+                    let idx = y * BUFFER_SIZE_X + x;
+                    self.framebuffer[idx] = color;
                 }
             }
+        }
 
-            let lockFPS = self.lockFPS;
-            if lockFPS >= 1.0 {
-                self.targetFPS = lockFPS;
-            }
-            let targetFPS = self.targetFPS;
-            let timer = Timer {
-                interval: 4,
-                previous: 0,
-                callee_id: TimerCalleeId::VgaBlink,
-                enabled: true,
-            };
-            timing.addTimer(timer);
-            let timer = Timer {
-                interval: targetFPS as u64,
-                previous: 0,
-                callee_id: TimerCalleeId::VgaDraw,
-                enabled: true,
-            };
-            let drawTimer = timing.addTimer(timer);
-            let timer = Timer {
-                interval: 10000,
-                previous: 0,
-                callee_id: TimerCalleeId::VgaHBlink,
-                enabled: true,
-            }; //nonsense frequency values to begin with is fine
-            let hblankTimer = timing.addTimer(timer);
-            let timer = Timer {
-                interval: 100,
-                previous: 0,
-                callee_id: TimerCalleeId::VgaHBlinkEnd,
-                enabled: true,
-            }; //same here
-            let hblankEndTimer = timing.addTimer(timer);
-            {
-                self.drawTimer = drawTimer;
-                self.hblankTimer = hblankTimer;
-                self.hblankEndTimer = hblankEndTimer;
-                self.curScanline = 0;
-            }
-
-            let start: u16 = 0x3B4;
-            let range = start..(start + NUM_PORTS as u16);
-            let read8_pair: PortsPair = (range.clone(), PortsCalleeId::VgaReadPort);
-            let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
-            (*cpu).reqister_ranges(read8_pair, Some(write8_pair));
-
-            (*cpu).register_vram_range(0xA0000, 0x20000);
-            if let Ok(buf) = fs::read("roms/video/et4000.bin") {
-                if buf.len() == 32768 {
-                    (*cpu).register_memory(buf, 0xC0000, true);
-                    return;
-                }
-                panic!("VBIOS size mismatched: {}", buf.len());
-            }
-            panic!("Reading VBIOS failed")
+        let lockFPS = self.lockFPS;
+        if lockFPS >= 1.0 {
+            self.targetFPS = lockFPS;
+        }
+        let targetFPS = self.targetFPS;
+        let timer = Timer {
+            interval: 4,
+            previous: 0,
+            callee_id: TimerCalleeId::VgaBlink,
+            enabled: true,
+        };
+        timing.addTimer(timer);
+        let timer = Timer {
+            interval: targetFPS as u64,
+            previous: 0,
+            callee_id: TimerCalleeId::VgaDraw,
+            enabled: true,
+        };
+        let drawTimer = timing.addTimer(timer);
+        let timer = Timer {
+            interval: 10000,
+            previous: 0,
+            callee_id: TimerCalleeId::VgaHBlink,
+            enabled: true,
+        }; //nonsense frequency values to begin with is fine
+        let hblankTimer = timing.addTimer(timer);
+        let timer = Timer {
+            interval: 100,
+            previous: 0,
+            callee_id: TimerCalleeId::VgaHBlinkEnd,
+            enabled: true,
+        }; //same here
+        let hblankEndTimer = timing.addTimer(timer);
+        {
+            self.drawTimer = drawTimer;
+            self.hblankTimer = hblankTimer;
+            self.hblankEndTimer = hblankEndTimer;
+            self.curScanline = 0;
         }
     }
 

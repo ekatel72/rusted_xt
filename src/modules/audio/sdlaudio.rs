@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-#![allow(static_mut_refs)]
 #![allow(unused)]
 
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
@@ -10,8 +8,8 @@ use crate::sdl_timing::SdlTiming;
 use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId, TimerRequest};
 use core::ffi::c_void;
 use core::slice::from_raw_parts_mut;
-use std::cell::{OnceCell};
-use std::ptr::{write_bytes};
+use std::cell::OnceCell;
+use std::ptr::write_bytes;
 
 const SAMPLE_BUFFER: u16 = 4800;
 
