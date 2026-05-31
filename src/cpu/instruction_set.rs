@@ -2,7 +2,7 @@ use super::cpu_state::{
     Cpu, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi, regdl,
     regdx, regsi, regsp, regss,
 };
-use crate::machine::MACHINE_t;
+use crate::{cpu::reges, data_bus::DataBus, modules::disk::biosdisk::SECTOR_SIZE};
 
 const BYTEREGTABLE: [u8; 8] = [
     regal as u8,
@@ -27,10 +27,10 @@ const PARITY: [u8; 0x100] = [
 ];
 
 impl Cpu {
-    pub(super) fn modregrm(&mut self, machine: &mut MACHINE_t) {
+    pub(crate) fn modregrm(&mut self, databus: &mut DataBus) {
         let cs = self.segregs[regcs];
         let ip = self.ip;
-        self.addrbyte = Self::mem8(machine, cs, ip);
+        self.addrbyte = databus.read_seg8(cs, ip);
         self.step_ip(1);
         let addrbyte = self.addrbyte;
         self.mode = addrbyte >> 6;
@@ -43,7 +43,7 @@ impl Cpu {
         match mode {
             0 => {
                 if rm == 6 {
-                    self.disp16 = Self::mem16(machine, cs, ip);
+                    self.disp16 = databus.read_seg16(cs, ip);
                     self.step_ip(2);
                 }
                 if ((rm == 2) || (rm == 3)) && segoverride == 0 {
@@ -52,7 +52,7 @@ impl Cpu {
                 }
             }
             1 => {
-                self.disp16 = Self::signext(Self::mem8(machine, cs, ip)) as u16;
+                self.disp16 = Self::signext(databus.read_seg8(cs, ip)) as u16;
                 self.step_ip(1);
                 if ((rm == 2) || (rm == 3) || (rm == 6)) && segoverride == 0 {
                     let ss = self.segregs[regss];
@@ -60,7 +60,7 @@ impl Cpu {
                 }
             }
             2 => {
-                self.disp16 = Self::mem16(machine, cs, ip);
+                self.disp16 = databus.read_seg16(cs, ip);
                 self.step_ip(2);
                 if ((rm == 2) || (rm == 3) || (rm == 6)) && segoverride == 0 {
                     let ss = self.segregs[regss];
@@ -74,19 +74,222 @@ impl Cpu {
         }
     }
 
-    pub(super) fn readw(machine: &mut MACHINE_t, addr32: u32) -> u16 {
-        let v1 = machine.read_memmap(addr32) as u16;
-        let v2 = (machine.read_memmap(addr32 + 1) as u16) << 8;
-        v1 | v2
+    pub(crate) fn intcall(&mut self, databus: &mut DataBus, intnum: u8) {
+        match intnum {
+            0x13 => {
+                self.int13h(databus, intnum);
+                return;
+            }
+            0x19 => {
+                self.int19h(databus, intnum);
+                return;
+            }
+            _ => {}
+        }
+        self.push(databus, self.build_flags_word());
+        self.push(databus, self.segregs(regcs));
+        self.push(databus, self.ip());
+        let v = databus.read_seg16(0, (intnum.wrapping_mul(4) + 2) as u16);
+        self.set_segregs(regcs, v);
+        let ip = databus.read_seg16(0, (intnum.wrapping_mul(4)) as u16);
+        self.set_ip(ip);
+        self.set_ifl(0);
+        self.set_tf(0);
     }
 
-    pub(super) fn readrm8(&mut self, machine: &mut MACHINE_t, rmval: u8) -> u8 {
+    pub(crate) fn push(&mut self, databus: &mut DataBus, pushval: u16) {
+        unsafe {
+            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_sub(2);
+            databus.write16(
+                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
+                pushval,
+            );
+        }
+    }
+
+    pub(crate) fn pop(&mut self, databus: &mut DataBus) -> u16 {
+        unsafe {
+            let tempval: u16 = databus.read16(
+                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
+            );
+            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(2);
+            tempval
+        }
+    }
+
+    pub(super) fn int13h(&mut self, databus: &mut DataBus, intnum: u8) {
+        if intnum != 0x13 {
+            return;
+        }
+        let mut curdisk: u8;
+
+        curdisk = self.register8(regdl);
+        if (curdisk & 0x80) != 0 {
+            curdisk = curdisk - 126;
+        }
+        if curdisk > 3 {
+            self.set_cf(1);
+            self.set_register8(regah, 1);
+            return;
+        }
+
+        match self.register8(regah) {
+            0 => {
+                //reset disk system
+                self.set_register8(regah, 0);
+                self.set_cf(0); //useless function in an emulator. say success and return.
+            }
+            1 => {
+                //return last status
+                self.set_register8(regah, databus.bios_disk_lastah());
+                self.set_cf(databus.bios_disk_lastcf());
+                return;
+            }
+            2 => {
+                //read sector(s) into memory
+                let inserted = databus.bios_disk_inserted(curdisk as usize);
+                if inserted {
+                    let cyl = (self.register8(regch) as u16)
+                        + ((self.register8(regcl) as u16) / 64) * 256;
+                    let sect = (self.register8(regcl) as u16) & 63;
+                    let head = self.register8(regdh) as u16;
+                    let sectcount = self.register8(regal) as u16;
+
+                    if let Ok((data, start_addr, cur_sect)) = databus.bios_disk_read(
+                        curdisk,
+                        self.segregs(reges),
+                        self.register16(regbx),
+                        cyl,
+                        sect,
+                        head,
+                        sectcount,
+                    ) {
+                        for (addr, val) in (start_addr..).zip(data) {
+                            databus.write8(addr, val);
+                        }
+                        self.set_register8(regal, cur_sect as u8);
+                    }
+                    self.set_cf(0);
+                    self.set_register8(regah, 0);
+                } else {
+                    self.set_cf(1);
+                    self.set_register8(regah, 1);
+                }
+            }
+            3 => {
+                //write sector(s) from memory
+                let inserted = databus.bios_disk_inserted(curdisk as usize);
+                if inserted {
+                    let cyl = (self.register8(regch) as u16)
+                        + ((self.register8(regcl) as u16) / 64) * 256;
+
+                    let sect = (self.register8(regcl) as u16) & 63;
+                    let head = self.register8(regdh) as u16;
+                    let sectcount = self.register8(regal) as u16;
+
+                    let dstseg = self.register16(regbx) as u32;
+                    let dstoff = cyl as u32;
+                    let mut dst_addr = (dstseg << 4) + dstoff;
+                    let mut data: Vec<u8> = Vec::new();
+                    for _ in 0..sectcount {
+                        let mut buf = vec![0u8; SECTOR_SIZE as usize];
+                        for i in 0..SECTOR_SIZE as usize {
+                            buf[i] = databus.read8(dst_addr);
+                            dst_addr += 1;
+                        }
+                        data.append(&mut buf);
+                    }
+                    if let Ok(_) = databus.bios_disk_write(data, curdisk, cyl, sect, head) {
+                        self.set_register8(regal, sectcount as u8);
+                    }
+                    self.set_cf(0);
+                    self.set_register8(regah, 0);
+                } else {
+                    self.set_cf(1);
+                    self.set_register8(regah, 1);
+                }
+            }
+            4 | 5 => {
+                //format track
+                self.set_cf(0);
+                self.set_register8(regah, 0);
+            }
+            8 => {
+                //get drive parameters
+                let disk = databus.bios_disk_disk_ref(curdisk as usize);
+                if disk.inserted {
+                    self.set_cf(0);
+                    self.set_register8(regah, 0);
+                    self.set_register8(regch, (disk.cyls - 1) as u8);
+                    self.set_register8(regcl, (disk.sects & 63) as u8);
+                    let v = self.register8(regcl) as u8 + ((disk.cyls / 256) * 64) as u8;
+                    self.set_register8(regcl, v);
+                    self.set_register8(regdh, (disk.heads - 1) as u8);
+                    if curdisk < 2 {
+                        self.set_register8(regbl, 4);
+                        self.set_register8(regdl, 2);
+                    } else {
+                        self.set_register8(regdl, databus.bios_disk_num_hdds());
+                    }
+                } else {
+                    self.set_cf(1);
+                    self.set_register8(regah, 0xAA);
+                }
+            }
+            _ => {
+                self.set_cf(1);
+            }
+        }
+
+        databus.set_bios_disk_lastah(self.register8(regah));
+        databus.set_bios_disk_lastcf(self.cf());
+
+        if (self.register8(regdl) & 0x80) != 0 {
+            let ah = self.register8(regah);
+            databus.write8(0x474, ah);
+        }
+    }
+
+    pub(super) fn int19h(&mut self, databus: &mut DataBus, intnum: u8) {
+        if intnum != 0x19 {
+            return;
+        }
+        let cnt = databus.bios_disk_num_hdds();
+        databus.write8(0x475, cnt);
+
+        //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
+        databus.write8(0x07C00, 0xFB);
+        databus.write8(0x07C01, 0xEB);
+        databus.write8(0x07C02, 0xFE);
+        self.set_register8(regdl, databus.bios_disk_boot_drive() as u8);
+        let cond = self.register8(regdl) & 0x80;
+        let drive_num = if cond != 0 {
+            self.register8(regdl) - 126
+        } else {
+            self.register8(regdl)
+        };
+
+        if let Ok((data, start_addr, cur_sect)) =
+            databus.bios_disk_read(drive_num, 0x0000, 0x7C00, 0, 1, 0, 1)
+        {
+            for (addr, val) in (start_addr..).zip(data) {
+                databus.write8(addr, val);
+            }
+            self.set_register8(regal, cur_sect as u8);
+            self.set_register8(regah, 0);
+            self.set_cf(0);
+        }
+        self.set_segregs(regcs, 0x0000);
+        self.set_ip(0x7C00);
+    }
+
+    pub(super) fn readrm8(&mut self, databus: &mut DataBus, rmval: u8) -> u8 {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
                 self.calculate_effective_address(rmval);
                 let ea = self.ea;
-                return machine.read_memmap(ea);
+                return databus.read8(ea);
             }
             self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize]
         }
@@ -184,12 +387,12 @@ impl Cpu {
         self.pf = PARITY[value as usize]; /* retrieve parity state from lookup table */
     }
 
-    pub(super) fn writerm8(&mut self, machine: &mut MACHINE_t, rmval: u8, value: u8) {
+    pub(super) fn writerm8(&mut self, databus: &mut DataBus, rmval: u8, value: u8) {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
                 self.calculate_effective_address(rmval);
-                machine.write_memmap(self.ea, value);
+                databus.write8(self.ea, value);
             } else {
                 self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize] = value;
             }
@@ -218,60 +421,27 @@ impl Cpu {
         self.pf = PARITY[(value & 255) as usize]; /* retrieve parity state from lookup table */
     }
 
-    pub(super) fn writerm16(&mut self, machine: &mut MACHINE_t, rmval: u8, value: u16) {
+    pub(super) fn writerm16(&mut self, databus: &mut DataBus, rmval: u8, value: u16) {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
                 self.calculate_effective_address(rmval);
-                let ea = self.ea;
-                machine.write_memmap(ea, (value & 0xFF) as u8);
-                machine.write_memmap(ea.wrapping_add(1), (value >> 8) as u8);
+                databus.write16(self.ea, value);
             } else {
                 self.regs.wordregs[rmval as usize] = value;
             }
         }
     }
 
-    pub(super) fn readrm16(&mut self, machine: &mut MACHINE_t, rmval: u8) -> u16 {
+    pub(super) fn readrm16(&mut self, databus: &mut DataBus, rmval: u8) -> u16 {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
                 self.calculate_effective_address(rmval);
-                let ea = self.ea;
-                let v1 = machine.read_memmap(ea) as u16;
-                let v2 = (machine.read_memmap(ea.wrapping_add(1)) as u16) << 8;
-                return v1 | v2;
+                return databus.read16(self.ea);
             }
             self.regs.wordregs[rmval as usize]
         }
-    }
-
-    pub(super) fn push(&mut self, machine: &mut MACHINE_t, pushval: u16) {
-        unsafe {
-            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_sub(2);
-            Self::writew(
-                machine,
-                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
-                pushval,
-            );
-        }
-    }
-
-    pub(super) fn pop(&mut self, machine: &mut MACHINE_t) -> u16 {
-        unsafe {
-            let tempval: u16 = Self::readw(
-                machine,
-                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
-            );
-            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(2);
-            tempval
-        }
-    }
-
-    #[inline]
-    pub(super) fn writew(machine: &mut MACHINE_t, addr32: u32, value: u16) {
-        machine.write_memmap(addr32, value as u8);
-        machine.write_memmap(addr32 + 1, (value >> 8) as u8);
     }
 
     #[inline]
@@ -289,20 +459,6 @@ impl Cpu {
         value as i8 as i16
     }
 
-    #[inline]
-    pub(super) fn step_ip(&mut self, x: u16) {
-        self.ip += x;
-    }
-
-    #[inline]
-    pub(super) fn mem8(machine: &mut MACHINE_t, x: u16, y: u16) -> u8 {
-        machine.read_memmap(Self::segbase(x) + y as u32)
-    }
-
-    #[inline]
-    pub(super) fn mem16(machine: &mut MACHINE_t, x: u16, y: u16) -> u16 {
-        Self::readw(machine, Self::segbase(x) + y as u32)
-    }
     #[inline]
     pub(super) fn set_reg8(&mut self, regid: u8, writeval: u16) {
         unsafe {
@@ -639,7 +795,7 @@ impl Cpu {
         (s & 0xFF) as u8
     }
 
-    pub(super) fn op_grp3_8(&mut self, machine: &mut MACHINE_t) {
+    pub(super) fn op_grp3_8(&mut self, databus: &mut DataBus) {
         unsafe {
             self.oper1 = Self::signext(self.oper1b) as u16;
             self.oper2 = Self::signext(self.oper2b) as u16;
@@ -647,7 +803,7 @@ impl Cpu {
             match self.reg {
                 0 | 1 => {
                     /* TEST */
-                    self.flag_log8(self.oper1b & Self::mem8(machine, self.segregs[regcs], self.ip));
+                    self.flag_log8(self.oper1b & databus.read_seg8(self.segregs[regcs], self.ip));
                     self.ip = self.ip.wrapping_add(1);
                 }
                 2 => {
@@ -696,18 +852,18 @@ impl Cpu {
                 }
                 6 => {
                     /* DIV */
-                    self.op_div8(machine, self.regs.wordregs[regax], self.oper1b);
+                    self.op_div8(databus, self.regs.wordregs[regax], self.oper1b);
                 }
                 7 => {
                     /* IDIV */
-                    self.op_idiv8(machine, self.regs.wordregs[regax], self.oper1b);
+                    self.op_idiv8(databus, self.regs.wordregs[regax], self.oper1b);
                 }
                 _ => {}
             }
         }
     }
 
-    pub(super) fn op_idiv8(&mut self, machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
+    pub(super) fn op_idiv8(&mut self, databus: &mut DataBus, valdiv: u16, divisor: u8) {
         unsafe {
             let s1: u16;
             let s2: u16;
@@ -716,7 +872,7 @@ impl Cpu {
             let sign: bool;
 
             if divisor == 0 {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
@@ -728,7 +884,7 @@ impl Cpu {
             d1 = s1 / s2;
             d2 = s1 % s2;
             if (d1 & 0xFF00) != 0 {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
@@ -740,15 +896,15 @@ impl Cpu {
         }
     }
 
-    pub(super) fn op_div8(&mut self, machine: &mut MACHINE_t, valdiv: u16, divisor: u8) {
+    pub(super) fn op_div8(&mut self, databus: &mut DataBus, valdiv: u16, divisor: u8) {
         unsafe {
             if divisor == 0 {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
             if (valdiv / divisor as u16) > 0xFF {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
@@ -757,14 +913,12 @@ impl Cpu {
         }
     }
 
-    pub(super) fn op_grp3_16(&mut self, machine: &mut MACHINE_t) {
+    pub(super) fn op_grp3_16(&mut self, databus: &mut DataBus) {
         unsafe {
             match self.reg {
                 0 | 1 => {
                     /* test */
-                    self.flag_log16(
-                        self.oper1 & Self::mem16(machine, self.segregs[regcs], self.ip),
-                    );
+                    self.flag_log16(self.oper1 & databus.read_seg16(self.segregs[regcs], self.ip));
                     self.ip = self.ip.wrapping_add(2);
                 }
                 2 => {
@@ -815,7 +969,7 @@ impl Cpu {
                 6 => {
                     /* div */
                     self.op_div16(
-                        machine,
+                        databus,
                         (self.regs.wordregs[regdx] as u32) << 16 | self.regs.wordregs[regax] as u32,
                         self.oper1,
                     );
@@ -823,7 +977,7 @@ impl Cpu {
                 7 => {
                     /* idiv */
                     self.op_idiv16(
-                        machine,
+                        databus,
                         (self.regs.wordregs[regdx] as u32) << 16 | self.regs.wordregs[regax] as u32,
                         self.oper1,
                     );
@@ -833,7 +987,7 @@ impl Cpu {
         }
     }
 
-    pub(super) fn op_idiv16(&mut self, machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
+    pub(super) fn op_idiv16(&mut self, databus: &mut DataBus, valdiv: u32, divisor: u16) {
         unsafe {
             let mut d1: u32;
             let mut d2: u32;
@@ -842,7 +996,7 @@ impl Cpu {
             let sign: bool;
 
             if divisor == 0 {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
@@ -867,7 +1021,7 @@ impl Cpu {
             d1 = s1 / s2;
             d2 = s1 % s2;
             if (d1 & 0xFFFF0000) != 0 {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
@@ -880,15 +1034,15 @@ impl Cpu {
         }
     }
 
-    pub(super) fn op_div16(&mut self, machine: &mut MACHINE_t, valdiv: u32, divisor: u16) {
+    pub(super) fn op_div16(&mut self, databus: &mut DataBus, valdiv: u32, divisor: u16) {
         unsafe {
             if divisor == 0 {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
             if (valdiv / divisor as u32) > 0xFFFF {
-                machine.intcall(0);
+                self.intcall(databus, 0);
                 return;
             }
 
@@ -897,7 +1051,7 @@ impl Cpu {
         }
     }
 
-    pub(super) fn op_grp5(&mut self, machine: &mut MACHINE_t) {
+    pub(super) fn op_grp5(&mut self, databus: &mut DataBus) {
         match self.reg {
             0 => {
                 /* inc ev */
@@ -905,7 +1059,7 @@ impl Cpu {
                 self.tempcf = self.cf;
                 self.op_add16();
                 self.cf = self.tempcf;
-                self.writerm16(machine, self.rm, self.res16);
+                self.writerm16(databus, self.rm, self.res16);
             }
             1 => {
                 /* dec ev */
@@ -913,23 +1067,23 @@ impl Cpu {
                 self.tempcf = self.cf;
                 self.op_sub16();
                 self.cf = self.tempcf;
-                self.writerm16(machine, self.rm, self.res16);
+                self.writerm16(databus, self.rm, self.res16);
             }
             2 => {
                 /* call ev */
-                self.push(machine, self.ip);
+                self.push(databus, self.ip);
                 self.ip = self.oper1;
             }
             3 => {
                 /* call mp */
-                self.push(machine, self.segregs[regcs]);
-                self.push(machine, self.ip);
+                self.push(databus, self.segregs[regcs]);
+                self.push(databus, self.ip);
                 self.calculate_effective_address(self.rm);
-                let v1 = machine.read_memmap(self.ea) as u16;
-                let v2 = (machine.read_memmap(self.ea.wrapping_add(1)) as u16) << 8;
+                let v1 = databus.read8(self.ea) as u16;
+                let v2 = (databus.read8(self.ea.wrapping_add(1)) as u16) << 8;
                 self.ip = v1 | v2;
-                let v3 = machine.read_memmap(self.ea.wrapping_add(2)) as u16;
-                let v4 = (machine.read_memmap(self.ea.wrapping_add(3)) as u16) << 8;
+                let v3 = databus.read8(self.ea.wrapping_add(2)) as u16;
+                let v4 = (databus.read8(self.ea.wrapping_add(3)) as u16) << 8;
                 self.segregs[regcs] = v3 | v4;
             }
             4 => {
@@ -939,16 +1093,16 @@ impl Cpu {
             5 => {
                 /* jmp mp */
                 self.calculate_effective_address(self.rm);
-                let v1 = machine.read_memmap(self.ea) as u16;
-                let v2 = (machine.read_memmap(self.ea.wrapping_add(1)) as u16) << 8;
+                let v1 = databus.read8(self.ea) as u16;
+                let v2 = (databus.read8(self.ea.wrapping_add(1)) as u16) << 8;
                 self.ip = v1 | v2;
-                let v3 = machine.read_memmap(self.ea.wrapping_add(2)) as u16;
-                let v4 = (machine.read_memmap(self.ea.wrapping_add(3)) as u16) << 8;
+                let v3 = databus.read8(self.ea.wrapping_add(2)) as u16;
+                let v4 = (databus.read8(self.ea.wrapping_add(3)) as u16) << 8;
                 self.segregs[regcs] = v3 | v4;
             }
             6 => {
                 /* push ev */
-                self.push(machine, self.oper1);
+                self.push(databus, self.oper1);
             }
             _ => {}
         }
@@ -992,15 +1146,5 @@ impl Cpu {
     #[inline]
     pub(super) fn signext32(value: i16) -> i32 {
         value as i32
-    }
-
-    #[inline]
-    pub(super) fn set_mem8(machine: &mut MACHINE_t, x: u16, y: u16, z: u8) {
-        machine.write_memmap(Self::segbase(x) + y as u32, z);
-    }
-
-    #[inline]
-    pub(super) fn set_mem16(machine: &mut MACHINE_t, x: u16, y: u16, z: u16) {
-        Self::writew(machine, Self::segbase(x) + y as u32, z);
     }
 }

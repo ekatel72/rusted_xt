@@ -5,6 +5,7 @@
 mod args;
 mod chipset;
 mod cpu;
+mod data_bus;
 mod machine;
 mod machine_impl;
 mod memory_map;
