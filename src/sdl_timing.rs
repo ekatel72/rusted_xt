@@ -1,9 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
+use crate::{SdlAudio, SdlConsole};
 use crate::{
-    machine::MACHINE_t,
-    modules::{audio::sdlaudio::SdlAudio, video::sdlconsole::SdlConsole},
-    rtc::now_us_from_epoch,
+    machine::{MACHINE_t, now_us_from_epoch},
     types::{Timer, TimerCalleeId, TimerRequest},
 };
 

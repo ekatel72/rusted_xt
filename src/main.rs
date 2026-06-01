@@ -3,18 +3,11 @@
 #![allow(non_upper_case_globals)]
 
 mod args;
-mod chipset;
-mod cpu;
-mod data_bus;
 mod machine;
-mod machine_impl;
-mod memory_map;
-mod modules;
-mod ports;
-mod rtc;
 mod sdl_timing;
+mod sdlaudio;
+mod sdlconsole;
 mod speed_control;
-mod timing;
 mod types;
 
 extern crate mish;
@@ -22,10 +15,9 @@ extern crate sdl2;
 
 use crate::args::apply_args;
 use crate::machine::Machine;
-use crate::modules::audio::sdlaudio::SdlAudio;
-use crate::modules::video::sdlconsole::ConsoleEventType;
-use crate::modules::video::sdlconsole::SdlConsole;
 use crate::sdl_timing::SdlTiming;
+use crate::sdlaudio::SdlAudio;
+use crate::sdlconsole::{ConsoleEventType, SdlConsole};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;

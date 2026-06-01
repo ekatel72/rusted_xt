@@ -1,10 +1,8 @@
-use crate::chipset::uart::Uart;
 use crate::machine::{
-    MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
+    BootDrive, MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
-    Machine,
+    Machine, Uart,
 };
-use crate::modules::disk::biosdisk::BootDrive;
 use crate::types::{Timer, TimerCalleeId};
 use anyhow::Result;
 use clap::{Parser, ValueEnum};

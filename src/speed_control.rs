@@ -1,4 +1,4 @@
-use crate::timing::Timing;
+use crate::machine::Timing;
 use crate::types::{Timer, TimerCalleeId};
 
 pub struct SpeedControl {
