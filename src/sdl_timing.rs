@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use crate::{SdlAudio, SdlConsole};
 use crate::{
-    machine::{MACHINE_t, now_us_from_epoch},
+    machine::{_Machine, now_us_from_epoch},
     types::{Timer, TimerCalleeId, TimerRequest},
 };
 
@@ -76,7 +76,7 @@ impl SdlTiming {
     pub fn tick(
         &mut self,
         callees: Vec<TimerCalleeId>,
-        machine: &mut MACHINE_t,
+        machine: &mut _Machine,
         console: &mut SdlConsole,
         audio: &mut SdlAudio,
     ) {

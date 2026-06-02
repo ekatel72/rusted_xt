@@ -48,9 +48,9 @@ fn machine_loop(
                     machine.spd_ctrl.add_ops();
                     machine.spd_ctrl.set_goCPU(false);
                 }
-                let callees = machine.timing.update();
+                let callees = machine.databus.update_timing();
                 machine.tick_machine(callees);
-                machine.vga.render();
+                machine.databus.render_vga();
             }
         }
     }
@@ -77,7 +77,7 @@ fn main() -> Result<()> {
 
     let mut timing = machine.timing_clone();
     machine.0.lock().unwrap().spd_ctrl.init(&mut timing);
-    let speed = machine.0.lock().unwrap().speed;
+    let speed = machine.0.lock().unwrap().speed();
     let (limitCPU, timer) = machine.0.lock().unwrap().spd_ctrl.set_speed(speed);
     if let Some(timer_id) = timer {
         timing.timerEnable(timer_id);
@@ -96,7 +96,7 @@ fn main() -> Result<()> {
             *interrupt.write().unwrap() = true;
             if let Ok(mut machine) = machine.0.lock() {
                 sdl_timing.tick(callees, &mut *machine, &mut console, &mut sdl_audio);
-                if let Some((pixels, stride)) = machine.vga.texture_data() {
+                if let Some((pixels, stride)) = machine.databus.vga_texture_data() {
                     console.blit(pixels, stride);
                 }
                 machine.update_sample_timing(&mut sdl_audio);
@@ -110,7 +110,7 @@ fn main() -> Result<()> {
                     ConsoleEventType::MouseMove
                     | ConsoleEventType::MouseLeft
                     | ConsoleEventType::MouseRight => {
-                        machine.mouse.action(evt);
+                        machine.databus.handle_mouse_event(evt);
                     }
                     _ => {}
                 }

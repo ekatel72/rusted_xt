@@ -1,7 +1,7 @@
 #![allow(unused)]
 
 use crate::machine::{
-    MACHINE_t,
+    _Machine,
     memory_map::{MemoryError, MemoryMap},
     ports::{Ports, PortsPair},
 };

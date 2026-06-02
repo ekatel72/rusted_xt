@@ -3,7 +3,7 @@
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 use sdl2::{AudioSubsystem, Sdl};
 
-use crate::machine::MACHINE_t;
+use crate::machine::_Machine;
 use crate::sdl_timing::SdlTiming;
 use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId, TimerRequest};
 use core::ffi::c_void;
@@ -80,7 +80,7 @@ impl SdlAudio {
         }
     }
 
-    pub fn tick(&mut self, machine: &mut MACHINE_t) {
+    pub fn tick(&mut self, machine: &mut _Machine) {
         //Should debug later
         // let mut val: i16 = machine.speaker_sample() / 3;
         // if machine.mixOPL() != 0 {

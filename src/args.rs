@@ -1,16 +1,15 @@
 use crate::machine::{
     BootDrive, MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
     MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
-    Machine, Uart,
+    Machine,
 };
-use crate::types::{Timer, TimerCalleeId};
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use std::path::PathBuf;
 
 #[derive(Debug, Copy, Clone, ValueEnum)]
 #[clap(rename_all = "lowercase")]
-enum UartType {
+pub enum UartType {
     None,
     Mouse,
 }
@@ -95,40 +94,6 @@ Specify [port] to listen on if using tcpmodem type."#
     hw: Option<Vec<HardwareOption>>,
 }
 
-fn init_uart(
-    machine: &mut Machine,
-    idx: usize,
-    base: u16,
-    irq: u8,
-    baudrate: u32,
-    type_: &UartType,
-) {
-    let mut timing = machine.timing_clone();
-    match type_ {
-        UartType::Mouse => {
-            let mut ref_mut = machine.0.lock().unwrap();
-            ref_mut.uart[idx].init(irq, true);
-            let (rp, wp) = Uart::port_ranges(base);
-            ref_mut.ports.reqister_ranges(rp, Some(wp));
-
-            ref_mut.mouse.init(idx);
-            let timer = Timer {
-                interval: (baudrate as f64 / 9.0) as u64,
-                previous: 0,
-                callee_id: TimerCalleeId::Mouse,
-                enabled: true,
-            };
-            timing.addTimer(timer);
-        }
-        UartType::None => {
-            let mut ref_mut = machine.0.lock().unwrap();
-            ref_mut.uart[idx].init(irq, false);
-            let (rp, wp) = Uart::port_ranges(base);
-            ref_mut.ports.reqister_ranges(rp, Some(wp));
-        }
-    }
-}
-
 pub fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
     let mut dsk_inserted = false;
     if let Some(dsk_path) = &args.fd0 {
@@ -169,27 +134,21 @@ pub fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
 
     if let Some(v) = args.fpslock {
         if (1.0..=144.0).contains(&v) {
-            machine.0.lock().unwrap().vga.set_lockFPS(v);
+            machine.0.lock().unwrap().databus.vga_set_lock_fps(v);
         }
     }
     machine.0.lock().unwrap().set_showMIPS(args.mips);
     machine.0.lock().unwrap().set_baudrate(args.baud);
 
     if let Some(uart0) = &args.uart0 {
-        machine
-            .0
-            .lock()
-            .unwrap()
-            .set_hwflags_or(MACHINE_HW_SKIP_UART0);
-        init_uart(machine, 0, 0x3f8, 4, args.baud, uart0);
+        let mut ref_mut = machine.0.lock().unwrap();
+        ref_mut.set_hwflags_or(MACHINE_HW_SKIP_UART0);
+        ref_mut.databus.init_uart(0, 0x3f8, 4, args.baud, uart0);
     }
     if let Some(uart1) = &args.uart1 {
-        machine
-            .0
-            .lock()
-            .unwrap()
-            .set_hwflags_or(MACHINE_HW_SKIP_UART1);
-        init_uart(machine, 1, 0x2F8, 3, args.baud, uart1);
+        let mut ref_mut = machine.0.lock().unwrap();
+        ref_mut.set_hwflags_or(MACHINE_HW_SKIP_UART1);
+        ref_mut.databus.init_uart(1, 0x2F8, 3, args.baud, uart1);
     }
     if let Some(opts) = &args.hw {
         let mut ref_mut = machine.0.lock().unwrap();
