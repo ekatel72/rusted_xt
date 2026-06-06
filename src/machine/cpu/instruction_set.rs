@@ -28,43 +28,33 @@ const PARITY: [u8; 0x100] = [
 
 impl Cpu {
     pub(crate) fn modregrm(&mut self, databus: &mut DataBus) {
-        let cs = self.segregs[regcs];
-        let ip = self.ip;
-        self.addrbyte = databus.read_seg8(cs, ip);
+        self.addrbyte = databus.read_seg8(self.segregs[regcs], self.ip);
         self.step_ip(1);
-        let addrbyte = self.addrbyte;
-        self.mode = addrbyte >> 6;
-        self.reg = (addrbyte >> 3) & 7;
-        self.rm = addrbyte & 7;
-        let ip = self.ip;
-        let rm = self.rm;
-        let segoverride = self.segoverride;
-        let mode = self.mode;
-        match mode {
+        self.mode = self.addrbyte >> 6;
+        self.reg = (self.addrbyte >> 3) & 7;
+        self.rm = self.addrbyte & 7;
+        match self.mode {
             0 => {
-                if rm == 6 {
-                    self.disp16 = databus.read_seg16(cs, ip);
+                if self.rm == 6 {
+                    self.disp16 = databus.read_seg16(self.segregs[regcs], self.ip);
                     self.step_ip(2);
                 }
-                if ((rm == 2) || (rm == 3)) && segoverride == 0 {
-                    let ss = self.segregs[regss];
-                    self.useseg = ss;
+                if ((self.rm == 2) || (self.rm == 3)) && !self.segoverride {
+                    self.useseg = self.segregs[regss];
                 }
             }
             1 => {
-                self.disp16 = Self::signext(databus.read_seg8(cs, ip)) as u16;
+                self.disp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
                 self.step_ip(1);
-                if ((rm == 2) || (rm == 3) || (rm == 6)) && segoverride == 0 {
-                    let ss = self.segregs[regss];
-                    self.useseg = ss;
+                if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
+                    self.useseg = self.segregs[regss];
                 }
             }
             2 => {
-                self.disp16 = databus.read_seg16(cs, ip);
+                self.disp16 = databus.read_seg16(self.segregs[regcs], self.ip);
                 self.step_ip(2);
-                if ((rm == 2) || (rm == 3) || (rm == 6)) && segoverride == 0 {
-                    let ss = self.segregs[regss];
-                    self.useseg = ss;
+                if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
+                    self.useseg = self.segregs[regss];
                 }
             }
             _ => {
@@ -285,11 +275,9 @@ impl Cpu {
 
     pub(super) fn readrm8(&mut self, databus: &mut DataBus, rmval: u8) -> u8 {
         unsafe {
-            let mode = self.mode;
-            if mode < 3 {
+            if self.mode < 3 {
                 self.calculate_effective_address(rmval);
-                let ea = self.ea;
-                return databus.read8(ea);
+                return databus.read8(self.ea);
             }
             self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize]
         }
@@ -532,14 +520,14 @@ impl Cpu {
 
     #[inline]
     pub(super) fn op_sbb8(&mut self) {
-        self.res8 = self.oper1b - (self.oper2b + self.cf);
+        self.res8 = self.oper1b.wrapping_sub(self.oper2b + self.cf);
         self.flag_sbb8(self.oper1b, self.oper2b, self.cf);
     }
 
     pub(super) fn flag_sbb8(&mut self, v1: u8, v2: u8, v3: u8) {
         /* v1 = destination operand, v2 = source operand, v3 = carry flag */
         let v2 = v2 + v3;
-        let dst = v1 as u16 - v2 as u16;
+        let dst = (v1 as u16).wrapping_sub(v2 as u16);
         self.flag_szp8(dst as u8);
         self.cf = ((dst & 0xFF00) != 0) as u8;
         self.of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) == 0x80) as u8;

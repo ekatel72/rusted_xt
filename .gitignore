@@ -27,6 +27,7 @@ _ReSharper*/
 .DS_Store
 /bindgen
 /roms
+config.toml
 
 # Added by cargo
 

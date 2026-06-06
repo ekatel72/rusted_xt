@@ -1,8 +1,6 @@
 use super::{
-    BootDrive, _Machine, Machine, Timing,
-    cpu::{
-        Cpu, regax, regbp, regbx, regcs, regcx, regdi, regds, regdx, reges, regsi, regsp, regss,
-    },
+    _Machine, BootDrive, Machine, Timing,
+    cpu::{regax, regbp, regbx, regcs, regcx, regdi, regds, regdx, reges, regsi, regsp, regss},
 };
 use crate::sdlaudio::SdlAudio;
 use crate::types::TimerCalleeId;
@@ -26,11 +24,11 @@ impl Machine {
 impl _Machine {
     pub fn check_interruption(&mut self) {
         /* get next interrupt from the i8259, if any */
-        if self.cpu.trap_toggle() == 0
+        if !self.cpu.trap_toggle()
             && (self.cpu.ifl() != 0
                 && (self.databus.pic8259_irr() & !self.databus.pic8259_imr()) != 0)
         {
-            self.cpu.set_hltstate(0);
+            self.cpu.set_hltstate(false);
             let nextintr = self.databus.pic8259_nextintr();
             self.cpu.intcall(&mut self.databus, nextintr);
         }
@@ -40,17 +38,16 @@ impl _Machine {
         let execloops = self.instructionsperloop();
         let mut loopcount: u32 = 0;
         while loopcount < execloops {
-            if self.cpu.trap_toggle() != 0 {
+            if self.cpu.trap_toggle() {
                 self.cpu.intcall(&mut self.databus, 1);
             }
-            self.cpu
-                .set_trap_toggle(if self.cpu.tf() != 0 { 1 } else { 0 });
-            if self.cpu.hltstate() != 0 {
+            self.cpu.set_trap_toggle(self.cpu.tf() != 0);
+            if self.cpu.hltstate() {
                 loopcount += 1;
                 continue;
             }
             self.cpu.set_reptype(0);
-            self.cpu.set_segoverride(0);
+            self.cpu.set_segoverride(false);
             self.cpu.set_useseg(self.cpu.segregs(regds));
             self.cpu.set_firstip(self.cpu.ip());
 
@@ -62,8 +59,9 @@ impl _Machine {
                 self.cpu.set_ip(self.cpu.ip() & 0xFFFF);
                 self.cpu.set_savecs(self.cpu.segregs(regcs));
                 self.cpu.set_saveip(self.cpu.ip());
-                let x = self.cpu.segregs(regcs);
-                opcode = self.databus.read8(Cpu::segbase(x) + self.cpu.ip() as u32);
+                opcode = self
+                    .databus
+                    .read_seg8(self.cpu.segregs(regcs), self.cpu.ip());
                 self.cpu.set_opcode(opcode);
                 self.cpu.step_ip(1);
 
@@ -363,7 +361,7 @@ impl _Machine {
                     0xEE => self.cpu.xEE(&mut self.databus),
                     0xEF => self.cpu.xEF(&mut self.databus),
                     0xF0 => { /* LOCK */ }
-                    0xF4 => self.cpu.set_hltstate(1), /* HLT */
+                    0xF4 => self.cpu.set_hltstate(true), /* HLT */
                     0xF5 => self.cpu.set_cf(if self.cpu.cf() == 0 { 1 } else { 0 }), /* CMC */
                     0xF6 => self.cpu.xF6(&mut self.databus),
                     0xF7 => self.cpu.xF7(&mut self.databus),
@@ -484,7 +482,7 @@ impl _Machine {
     }
 
     pub fn speed(&mut self) -> f64 {
-        self.speed
+        self.config.get().unwrap().speed
     }
 
     // pub fn speaker_sample(&self) -> i16 {
@@ -503,10 +501,6 @@ impl _Machine {
     //     self.mixOPL
     // }
 
-    pub fn set_hwflags_or(&mut self, v: u64) {
-        self.hwflags |= v;
-    }
-
     pub fn set_baudrate(&mut self, rate: u32) {
         self.databus.set_baudrate(rate);
     }
@@ -521,10 +515,6 @@ impl _Machine {
 
     pub fn set_showMIPS(&mut self, b: bool) {
         self.spd_ctrl.set_showMIPS(b);
-    }
-
-    pub fn set_speed(&mut self, value: f64) {
-        self.speed = value;
     }
 
     fn instructionsperloop(&mut self) -> u32 {

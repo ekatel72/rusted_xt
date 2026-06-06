@@ -9,11 +9,7 @@ mod ports;
 mod rtc;
 mod timing;
 
-pub use machine_definition::{
-    MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
-    MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
-    _Machine, Machine,
-};
+pub use machine_definition::{_Machine, Machine};
 pub use modules::disk::biosdisk::BootDrive;
 pub use ports::{PortsCalleeId, PortsPair};
 pub use rtc::*;

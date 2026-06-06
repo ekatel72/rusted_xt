@@ -1,6 +1,7 @@
 pub const STR_TITLE: &str = "XTulator";
 pub const STR_VERSION: &str = "0.24.5.24";
 pub const SAMPLE_RATE: f64 = 48000.0;
+pub const MACHINE_CONFIG_FILE: &str = "config.toml";
 
 #[derive(Clone, Copy)]
 pub enum TimerCalleeId {

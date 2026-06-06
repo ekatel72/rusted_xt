@@ -1,51 +1,17 @@
-use crate::machine::{
-    BootDrive, MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
-    MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
-    Machine,
-};
+use crate::machine::{BootDrive, Machine};
 use anyhow::Result;
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 use std::path::PathBuf;
-
-#[derive(Debug, Copy, Clone, ValueEnum)]
-#[clap(rename_all = "lowercase")]
-pub enum UartType {
-    None,
-    Mouse,
-}
-impl std::fmt::Display for UartType {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let s = match self {
-            Self::None => "none",
-            Self::Mouse => "mouse",
-        };
-        write!(f, "{}", s)
-    }
-}
-
-#[derive(Debug, Copy, Clone, ValueEnum)]
-#[clap(rename_all = "lowercase")]
-enum HardwareOption {
-    Opl,
-    NoOpl,
-    Blaster,
-    NoBlaster,
-    Rtc,
-    NoRtc,
-}
 
 #[derive(Debug, Parser)]
 pub struct Args {
     #[arg(
         long,
-        default_value_t = 0.0,
         help = r#"Run the emulated CPU at approximately <mhz> MHz. 
 There is currently no clock ticks counted per instruction, so the emulator is just going
 to estimate how many instructions would come out to approximately the desired speed.
 There will be more accurate speed-throttling at some point in the future."#
     )]
-    speed: f64,
-
     #[arg(long, help = "Insert <file> disk image as floppy 0.")]
     fd0: Option<PathBuf>,
 
@@ -63,35 +29,9 @@ There will be more accurate speed-throttling at some point in the future."#
 
     #[arg(
         long,
-        help = r#"Attempt to lock video refresh to <FPS> frames per second.
-(Default is to base FPS on video adapter timings and is dynamic)"#
+        help = "Path to the configuration TOML file. (Default: ./config.toml)"
     )]
-    fpslock: Option<f64>,
-
-    #[arg(
-        long,
-        help = r#"Emulate 8250 UART on 3F8h, IRQ 4 (COM1) and connect it to <type> device.
-Specify [port] to listen on if using tcpmodem type."#
-    )]
-    uart0: Option<UartType>,
-
-    #[arg(
-        long,
-        help = r#"Emulate 8250 UART on 2F8h, IRQ 3 (COM2) and connect it to <type> device.
-Specify [port] to listen on if using tcpmodem type."#
-    )]
-    uart1: Option<UartType>,
-
-    #[arg(long, help = "Display live MIPS being emulated.")]
-    mips: bool,
-
-    #[arg(long, default_value_t = 115200,
-        value_parser = clap::value_parser!(u32).range(300..=115200),
-        help="Baud rate must be between 300 and 115200.")]
-    baud: u32,
-
-    #[arg(long, help = "Hardware Options")]
-    hw: Option<Vec<HardwareOption>>,
+    config: Option<PathBuf>,
 }
 
 pub fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
@@ -130,38 +70,11 @@ pub fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
     } else {
         args.boot.clone().unwrap()
     };
+    if let Some(config) = &args.config {
+        machine.0.lock().unwrap().config_path = config.to_path_buf();
+    }
+
     machine.0.lock().unwrap().set_bootdrive(bootdrive);
 
-    if let Some(v) = args.fpslock {
-        if (1.0..=144.0).contains(&v) {
-            machine.0.lock().unwrap().databus.vga_set_lock_fps(v);
-        }
-    }
-    machine.0.lock().unwrap().set_showMIPS(args.mips);
-    machine.0.lock().unwrap().set_baudrate(args.baud);
-
-    if let Some(uart0) = &args.uart0 {
-        let mut ref_mut = machine.0.lock().unwrap();
-        ref_mut.set_hwflags_or(MACHINE_HW_SKIP_UART0);
-        ref_mut.databus.init_uart(0, 0x3f8, 4, args.baud, uart0);
-    }
-    if let Some(uart1) = &args.uart1 {
-        let mut ref_mut = machine.0.lock().unwrap();
-        ref_mut.set_hwflags_or(MACHINE_HW_SKIP_UART1);
-        ref_mut.databus.init_uart(1, 0x2F8, 3, args.baud, uart1);
-    }
-    if let Some(opts) = &args.hw {
-        let mut ref_mut = machine.0.lock().unwrap();
-        for opt in opts {
-            match opt {
-                HardwareOption::Opl => ref_mut.set_hwflags_or(MACHINE_HW_OPL),
-                HardwareOption::NoOpl => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_OPL),
-                HardwareOption::Blaster => ref_mut.set_hwflags_or(MACHINE_HW_BLASTER),
-                HardwareOption::NoBlaster => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_BLASTER),
-                HardwareOption::Rtc => ref_mut.set_hwflags_or(MACHINE_HW_RTC),
-                HardwareOption::NoRtc => ref_mut.set_hwflags_or(MACHINE_HW_SKIP_RTC),
-            }
-        }
-    }
     Ok(())
 }

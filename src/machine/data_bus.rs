@@ -1,14 +1,7 @@
 use crate::{
-    args::UartType,
     machine::{
-        MACHINE_HW_BLASTER, MACHINE_HW_OPL, MACHINE_HW_RTC, MACHINE_HW_SKIP_BLASTER,
-        MACHINE_HW_SKIP_OPL, MACHINE_HW_SKIP_RTC, MACHINE_HW_SKIP_UART0, MACHINE_HW_SKIP_UART1,
         chipset::pit8253::Pit8253Response,
-        machine_definition::{
-            MACHINE_HW_UART0_MOUSE, MACHINE_HW_UART0_NONE, MACHINE_HW_UART1_MOUSE,
-            MACHINE_HW_UART1_NONE, MACHINE_MEM_RAM, MACHINE_MEM_ROM, MACHINE_ROM_ISNOTROM,
-            MACHINE_ROM_REQUIRED, MACHINEMEM_t,
-        },
+        machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{audio::blaster::BlasterResponse, input::mouse::MouseResponse},
         rtc_init,
     },
@@ -83,48 +76,33 @@ impl DataBus {
         }
     }
 
-    pub fn init(&mut self, hwflags: u64) {
-        let arr = [
-            MACHINEMEM_t {
-                memtype: MACHINE_MEM_RAM,
-                start: 0x00000,
-                size: 0xA0000,
-                required: MACHINE_ROM_ISNOTROM,
-                filename: "",
-            },
-            MACHINEMEM_t {
-                memtype: MACHINE_MEM_ROM,
-                start: 0xD0000,
-                size: 0x02000,
-                required: MACHINE_ROM_REQUIRED,
-                filename: "roms/disk/ide_xt.bin",
-            },
-            MACHINEMEM_t {
-                memtype: MACHINE_MEM_ROM,
-                start: 0xFE000,
-                size: 0x02000,
-                required: MACHINE_ROM_REQUIRED,
-                filename: "roms/machine/generic_xt/pcxtbios.bin",
-            },
-        ];
+    pub fn init(&mut self, config: &MachineConfig) {
         //Initialize machine memory map
-        for mem in arr.iter() {
-            let mut temp: Vec<u8> = vec![0; mem.size as usize];
-            if mem.memtype == MACHINE_MEM_RAM {
-                self.memmap.register_memory(temp, mem.start, false);
-            } else if mem.memtype == MACHINE_MEM_ROM {
-                if let Ok(buf) = fs::read(mem.filename) {
-                    if buf.len() != mem.size as usize {
-                        panic!("Mismatch! readed size:{} memsize: {}", buf.len(), mem.size);
-                    }
-                    temp = buf;
-                } else if mem.required == MACHINE_ROM_REQUIRED {
-                    panic!("Reading ROM failed");
+        for mem_config in config.mem_configs.iter() {
+            match mem_config.memtype {
+                MemoryType::Ram => {
+                    let temp: Vec<u8> = vec![0; mem_config.size as usize];
+                    self.memmap.register_memory(temp, mem_config.start, false);
                 }
-                self.memmap.register_memory(temp, mem.start, true);
+                MemoryType::Rom => {
+                    let path = mem_config.filename.clone().unwrap();
+                    if let Ok(buf) = fs::read(path.as_str()) {
+                        if buf.len() != mem_config.size as usize {
+                            panic!(
+                                "Mismatch! readed size:{} memsize: {}",
+                                buf.len(),
+                                mem_config.size
+                            );
+                        }
+                        self.memmap.register_memory(buf, mem_config.start, true);
+                    } else {
+                        panic!("Reading ROM failed");
+                    }
+                }
+                _ => {}
             }
         }
-        self.init_generic_xt(hwflags);
+        self.init_generic_xt(config);
     }
 
     pub fn update_timing(&mut self) -> Vec<TimerCalleeId> {
@@ -520,32 +498,7 @@ impl DataBus {
         self.write_ports8(portnum + 1, (value >> 8) as u8);
     }
 
-    pub fn init_uart(&mut self, idx: usize, base: u16, irq: u8, baudrate: u32, type_: &UartType) {
-        let mut timing = self.timing();
-        match type_ {
-            UartType::Mouse => {
-                self.uart[idx].init(irq, true);
-                let (rp, wp) = Uart::port_ranges(base);
-                self.ports.reqister_ranges(rp, Some(wp));
-
-                self.mouse.init(idx);
-                let timer = Timer {
-                    interval: (baudrate as f64 / 9.0) as u64,
-                    previous: 0,
-                    callee_id: TimerCalleeId::Mouse,
-                    enabled: true,
-                };
-                timing.addTimer(timer);
-            }
-            UartType::None => {
-                self.uart[idx].init(irq, false);
-                let (rp, wp) = Uart::port_ranges(base);
-                self.ports.reqister_ranges(rp, Some(wp));
-            }
-        }
-    }
-
-    fn init_generic_xt(&mut self, hwflags: u64) {
+    fn init_generic_xt(&mut self, config: &MachineConfig) {
         let mut timing = self.timing.clone();
 
         self.pic8259.init();
@@ -568,7 +521,7 @@ impl DataBus {
         self.pcspeaker.init(timing.clone());
 
         //check machine HW flags and init devices accordingly
-        if (hwflags & MACHINE_HW_BLASTER) != 0 && (hwflags & MACHINE_HW_SKIP_BLASTER) == 0 {
+        if config.attributes.contains(&MachineAttribute::HasBlaster) {
             self.blaster.init(timing.clone(), 1, 5);
             let (rp, wp) = Blaster::port_ranges(0x220);
             self.ports.reqister_ranges(rp, Some(wp));
@@ -578,24 +531,20 @@ impl DataBus {
             self.ports.reqister_ranges(rp, Some(wp));
             self.mixBlaster = 1;
             self.mixOPL = 1;
-        } else if (hwflags & MACHINE_HW_OPL) != 0 && (hwflags & MACHINE_HW_SKIP_OPL) == 0 {
+        } else if config.attributes.contains(&MachineAttribute::HasOpl) {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
             self.opl3.init();
             let (rp, wp) = Opl3::port_ranges();
             self.ports.reqister_ranges(rp, Some(wp));
             self.mixOPL = 1;
         }
-        if (hwflags & MACHINE_HW_RTC) != 0 && (hwflags & MACHINE_HW_SKIP_RTC) == 0 {
+        if config.attributes.contains(&MachineAttribute::HasRtc) {
             let read8_pair = rtc_init();
             self.ports.reqister_ranges(read8_pair, None);
         }
 
-        if (hwflags & MACHINE_HW_UART0_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0 {
-            self.uart[0].init(4, false);
-            let (rp, wp) = Uart::port_ranges(0x3F8);
-            self.ports.reqister_ranges(rp, Some(wp));
-        } else if (hwflags & MACHINE_HW_UART0_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART0) == 0
-        {
+        let mut has_mouse = false;
+        if config.attributes.contains(&MachineAttribute::HasMouseUart0) {
             self.uart[0].init(4, true);
             let (rp, wp) = Uart::port_ranges(0x3F8);
             self.ports.reqister_ranges(rp, Some(wp));
@@ -609,14 +558,13 @@ impl DataBus {
                 enabled: true,
             };
             timing.addTimer(timer);
-        }
-
-        if (hwflags & MACHINE_HW_UART1_NONE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0 {
-            self.uart[1].init(3, false);
-            let (rp, wp) = Uart::port_ranges(0x2F8);
+            has_mouse = true;
+        } else {
+            self.uart[0].init(4, false);
+            let (rp, wp) = Uart::port_ranges(0x3F8);
             self.ports.reqister_ranges(rp, Some(wp));
-        } else if (hwflags & MACHINE_HW_UART1_MOUSE) != 0 && (hwflags & MACHINE_HW_SKIP_UART1) == 0
-        {
+        }
+        if !has_mouse && config.attributes.contains(&MachineAttribute::HasMouseUart1) {
             self.uart[1].init(3, true);
             let (rp, wp) = Uart::port_ranges(0x2F8);
             self.ports.reqister_ranges(rp, Some(wp));
@@ -630,14 +578,31 @@ impl DataBus {
                 enabled: true,
             };
             timing.addTimer(timer);
+        } else {
+            self.uart[1].init(3, false);
+            let (rp, wp) = Uart::port_ranges(0x2F8);
+            self.ports.reqister_ranges(rp, Some(wp));
         }
+
         self.vga.init(timing);
         let (rp, wp) = Vga::port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
-        let (start, len) = Vga::vram_range();
-        self.memmap.register_vram_range(start, len);
-        if let Ok((rom, start_addr)) = Vga::vrom() {
-            self.memmap.register_memory(rom, start_addr, true);
+        for mem_config in config.mem_configs.iter() {
+            match mem_config.memtype {
+                MemoryType::VideoRam => {
+                    self.memmap
+                        .register_vram_range(mem_config.start, mem_config.size);
+                }
+                MemoryType::VideoRom => {
+                    let path = mem_config.filename.clone().unwrap();
+                    if let Ok(buf) = fs::read(path.as_str()) {
+                        if buf.len() == mem_config.size as usize {
+                            self.memmap.register_memory(buf, mem_config.start, true);
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
     }
 

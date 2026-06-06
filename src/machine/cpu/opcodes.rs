@@ -8,30 +8,26 @@ impl Cpu {
     #[inline]
     pub fn x2E(&mut self) {
         /* segment self.segregs[regcs] */
-        let cs = self.segregs[regcs];
-        self.useseg = cs;
-        self.segoverride = 1;
+        self.useseg = self.segregs[regcs];
+        self.segoverride = true;
     }
     #[inline]
     pub fn x3E(&mut self) {
         /* segment self.segregs[regds] */
-        let ds = self.segregs[regds];
-        self.useseg = ds;
-        self.segoverride = 1;
+        self.useseg = self.segregs[regds];
+        self.segoverride = true;
     }
     #[inline]
     pub fn x26(&mut self) {
         /* segment self.segregs[reges] */
-        let es = self.segregs[reges];
-        self.useseg = es;
-        self.segoverride = 1;
+        self.useseg = self.segregs[reges];
+        self.segoverride = true;
     }
     #[inline]
     pub fn x36(&mut self) {
         /* segment self.segregs[regss] */
-        let ss = self.segregs[regss];
-        self.useseg = ss;
-        self.segoverride = 1;
+        self.useseg = self.segregs[regss];
+        self.segoverride = true;
     }
     #[inline]
     pub fn xF3(&mut self) {
@@ -570,7 +566,7 @@ impl Cpu {
             /* 3F AAS ASCII */
             if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af == 1) {
                 self.regs.wordregs[regax] = self.regs.wordregs[regax] - 6;
-                self.regs.byteregs[regah] = self.regs.byteregs[regah] - 1;
+                self.regs.byteregs[regah] = (self.regs.byteregs[regah]).wrapping_sub(1);
                 self.af = 1;
                 self.cf = 1;
             } else {

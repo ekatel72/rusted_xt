@@ -7,12 +7,6 @@ use crate::types::{Timer, TimerCalleeId, TimerRequest};
 
 use core::cmp::{max, min};
 use core::mem::size_of;
-use std::fs;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum VgaError {
-    VRomLoadError,
-}
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum VgaMode {
@@ -180,19 +174,6 @@ impl Vga {
         let read8_pair: PortsPair = (range.clone(), PortsCalleeId::VgaReadPort);
         let write8_pair: PortsPair = (range, PortsCalleeId::VgaWritePort);
         (read8_pair, write8_pair)
-    }
-
-    pub fn vram_range() -> (u32, u32) {
-        (0xA0000, 0x20000)
-    }
-
-    pub fn vrom() -> Result<(Vec<u8>, u32), VgaError> {
-        if let Ok(buf) = fs::read("roms/video/et4000.bin") {
-            if buf.len() == 32768 {
-                return Ok((buf, 0xC0000));
-            }
-        }
-        Err(VgaError::VRomLoadError)
     }
 
     pub fn init(&mut self, mut timing: Timing) {

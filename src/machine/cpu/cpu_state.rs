@@ -36,9 +36,9 @@ pub(super) union _bytewordregs_ {
 pub struct Cpu {
     pub(super) regs: _bytewordregs_,
     pub(super) opcode: u8,
-    pub(super) segoverride: u8,
+    pub(super) segoverride: bool,
     pub(super) reptype: u8,
-    pub(super) hltstate: u8,
+    pub(super) hltstate: bool,
     pub(super) segregs: [u16; 4usize],
     pub(super) savecs: u16,
     pub(super) saveip: u16,
@@ -83,7 +83,7 @@ pub struct Cpu {
     pub(super) tempaddr32: u32,
     pub(super) ea: u32,
     pub(super) result: i32,
-    pub(super) trap_toggle: u16,
+    pub(super) trap_toggle: bool,
     pub(super) totalexec: u64,
     pub(super) firstip: u16,
 }
@@ -95,9 +95,9 @@ impl Cpu {
                 wordregs: [0; 8usize],
             },
             opcode: 0,
-            segoverride: 0,
+            segoverride: false,
             reptype: 0,
-            hltstate: 0,
+            hltstate: false,
             segregs: [0; 4usize],
             savecs: 0,
             saveip: 0,
@@ -142,7 +142,7 @@ impl Cpu {
             tempaddr32: 0,
             ea: 0,
             result: 0,
-            trap_toggle: 0,
+            trap_toggle: false,
             totalexec: 0,
             firstip: 0,
         }
@@ -184,7 +184,7 @@ impl Cpu {
         self.ifl
     }
 
-    pub fn trap_toggle(&self) -> u16 {
+    pub fn trap_toggle(&self) -> bool {
         self.trap_toggle
     }
 
@@ -200,7 +200,7 @@ impl Cpu {
         self.cf = value;
     }
 
-    pub fn set_hltstate(&mut self, value: u8) {
+    pub fn set_hltstate(&mut self, value: bool) {
         self.hltstate = value;
     }
 
@@ -216,7 +216,7 @@ impl Cpu {
         self.tf = value;
     }
 
-    pub fn set_trap_toggle(&mut self, value: u16) {
+    pub fn set_trap_toggle(&mut self, value: bool) {
         self.trap_toggle = value;
     }
 
@@ -224,7 +224,7 @@ impl Cpu {
         self.tf
     }
 
-    pub fn hltstate(&self) -> u8 {
+    pub fn hltstate(&self) -> bool {
         self.hltstate
     }
 
@@ -240,7 +240,7 @@ impl Cpu {
         self.reptype = value
     }
 
-    pub fn set_segoverride(&mut self, value: u8) {
+    pub fn set_segoverride(&mut self, value: bool) {
         self.segoverride = value;
     }
 
@@ -271,12 +271,12 @@ impl Cpu {
     pub fn reset(&mut self) {
         self.segregs[regcs] = 0xFFFF;
         self.ip = 0x0000;
-        self.hltstate = 0;
-        self.trap_toggle = 0;
+        self.hltstate = false;
+        self.trap_toggle = false;
     }
 
     pub fn step_ip(&mut self, x: u16) {
-        self.ip += x;
+        self.ip = self.ip.wrapping_add(x);
     }
 
     pub fn build_flags_word(&self) -> u16 {
