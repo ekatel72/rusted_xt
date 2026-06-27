@@ -8,6 +8,11 @@ use crate::types::{Timer, TimerCalleeId, TimerRequest};
 use core::cmp::{max, min};
 use core::mem::size_of;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VGAError {
+    NotInitialized,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum VgaMode {
     Text = 0,
@@ -467,9 +472,9 @@ impl Vga {
         ret
     }
 
-    pub fn writememory(&mut self, addr: u32, value: u8) {
+    pub fn writememory(&mut self, addr: u32, value: u8) -> Result<(), VGAError> {
         if (self.misc & 0x02) == 0 {
-            return; //RAM writes are disabled
+            return Err(VGAError::NotInitialized); //RAM writes are disabled
         }
 
         let mut addr = addr as usize - 0xA0000;
@@ -480,13 +485,13 @@ impl Vga {
         if (gfxd05 & 0x10) != 0 {
             //host odd/even mode (text)
             self.RAM[addr & 1][addr >> 1] = value;
-            return;
+            return Ok(());
         }
         let seqd04 = self.seqd[0x04];
         if (seqd04 & 0x08) != 0 {
             //chain-4
             self.RAM[addr & 3][addr >> 2] = value;
-            return;
+            return Ok(());
         }
 
         let wmode = self.wmode;
@@ -559,13 +564,14 @@ impl Vga {
             }
             _ => {}
         }
+        return Ok(());
     }
 
     pub fn readmemory(&mut self, addr: u32) -> u8 {
         let mut addr = addr as usize - 0xA0000;
         let membase = self.membase as usize;
         let memmask = self.memmask as usize;
-        addr = (addr - membase) & memmask;
+        addr = addr.wrapping_sub(membase) & memmask;
 
         let gfxd05 = self.gfxd[0x05];
         if (gfxd05 & 0x10) != 0 {

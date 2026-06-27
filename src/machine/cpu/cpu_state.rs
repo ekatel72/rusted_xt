@@ -232,8 +232,16 @@ impl Cpu {
         self.firstip
     }
 
+    pub fn totalexec(&self) -> u64 {
+        self.totalexec
+    }
+
     pub fn increase_totalexec(&mut self) {
         self.totalexec += 1;
+    }
+
+    pub fn reptype(&mut self) -> u8 {
+        self.reptype
     }
 
     pub fn set_reptype(&mut self, value: u8) {

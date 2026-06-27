@@ -3,6 +3,7 @@ use super::cpu_state::{
     regdx, regsi, regsp, regss,
 };
 use crate::machine::{cpu::reges, data_bus::DataBus, modules::disk::biosdisk::SECTOR_SIZE};
+use std::num::Wrapping;
 
 const BYTEREGTABLE: [u8; 8] = [
     regal as u8,
@@ -79,7 +80,8 @@ impl Cpu {
         self.push(databus, self.build_flags_word());
         self.push(databus, self.segregs(regcs));
         self.push(databus, self.ip());
-        let v = databus.read_seg16(0, (intnum.wrapping_mul(4) + 2) as u16);
+        let y = (Wrapping(intnum) * Wrapping(4) + Wrapping(2)).0 as u16;
+        let v = databus.read_seg16(0, y);
         self.set_segregs(regcs, v);
         let ip = databus.read_seg16(0, (intnum.wrapping_mul(4)) as u16);
         self.set_ip(ip);
@@ -90,10 +92,9 @@ impl Cpu {
     pub(crate) fn push(&mut self, databus: &mut DataBus, pushval: u16) {
         unsafe {
             self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_sub(2);
-            databus.write16(
-                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
-                pushval,
-            );
+            let addr32 =
+                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32);
+            databus.write16(addr32, pushval);
         }
     }
 
@@ -354,8 +355,7 @@ impl Cpu {
     pub(super) fn op_add8(&mut self) {
         let oper1b = self.oper1b;
         let oper2b = self.oper2b;
-        let v = oper1b.wrapping_add(oper2b);
-        self.res8 = v;
+        self.res8 = oper1b.wrapping_add(oper2b);
         self.flag_add8(oper1b, oper2b);
     }
 
@@ -699,7 +699,7 @@ impl Cpu {
                     s = s | (self.cf as u16);
                 }
                 self.of = if cnt == 1 {
-                    if ((s & 0x80) != 0) && (self.cf != 0) {
+                    if ((s & 0x80) != 0) ^ (self.cf != 0) {
                         1
                     } else {
                         0
@@ -876,8 +876,16 @@ impl Cpu {
                 return;
             }
 
-            let d1 = if sign { (!d1 + 1) & 0xff } else { d1 };
-            let d2 = if sign { (!d2 + 1) & 0xff } else { d2 };
+            let d1 = if sign {
+                ((!d1).wrapping_add(1)) & 0xff
+            } else {
+                d1
+            };
+            let d2 = if sign {
+                ((!d2).wrapping_add(1)) & 0xff
+            } else {
+                d2
+            };
 
             self.regs.byteregs[regah] = d2 as u8;
             self.regs.byteregs[regal] = d1 as u8;
@@ -946,12 +954,15 @@ impl Cpu {
                     self.temp3 = self.temp1.wrapping_mul(self.temp2);
                     self.regs.wordregs[regax] = (self.temp3 & 0xffff) as u16;
                     self.regs.wordregs[regdx] = (self.temp3 >> 16) as u16;
-                    if self.regs.wordregs[regdx] != 0 {
-                        self.cf = 1;
-                        self.of = 1;
-                    } else {
+
+                    let ax = self.regs.wordregs[regax];
+                    let dx = self.regs.wordregs[regdx];
+                    if (dx == 0 && (ax & 0x8000) == 0) || (dx == 0xFFFF && (ax & 0x8000) != 0) {
                         self.cf = 0;
                         self.of = 0;
+                    } else {
+                        self.cf = 1;
+                        self.of = 1;
                     }
                 }
                 6 => {
@@ -977,48 +988,18 @@ impl Cpu {
 
     pub(super) fn op_idiv16(&mut self, databus: &mut DataBus, valdiv: u32, divisor: u16) {
         unsafe {
-            let mut d1: u32;
-            let mut d2: u32;
-            let mut s1: u32;
-            let mut s2: u32;
-            let sign: bool;
-
             if divisor == 0 {
                 self.intcall(databus, 0);
                 return;
             }
-
-            s1 = valdiv;
-            s2 = divisor as u32;
-            s2 = if (s2 & 0x8000) != 0 {
-                s2 | 0xffff0000
-            } else {
-                s2
-            };
-            sign = ((s1 ^ s2) & 0x80000000) != 0;
-            s1 = if s1 < 0x80000000 {
-                s1
-            } else {
-                (!s1 + 1) & 0xffffffff
-            };
-            s2 = if s2 < 0x80000000 {
-                s2
-            } else {
-                (!s2 + 1) & 0xffffffff
-            };
-            d1 = s1 / s2;
-            d2 = s1 % s2;
-            if (d1 & 0xFFFF0000) != 0 {
+            let dvsr32 = divisor as i32;
+            let quotient: i32 = valdiv as i32 / dvsr32;
+            if quotient > 0x7FFF || quotient < -32768 {
                 self.intcall(databus, 0);
                 return;
             }
-
-            if sign {
-                d1 = (!d1.wrapping_add(1)) & 0xffff;
-                d2 = (!d2.wrapping_add(1)) & 0xffff;
-            }
-            self.regs.wordregs[regax] = d1 as u16;
-            self.regs.wordregs[regdx] = d2 as u16;
+            self.regs.wordregs[regax] = quotient as u16;
+            self.regs.wordregs[regdx] = ((valdiv as i32) % dvsr32) as u16;
         }
     }
 
@@ -1134,5 +1115,10 @@ impl Cpu {
     #[inline]
     pub(super) fn signext32(value: i16) -> i32 {
         value as i32
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn mod_reg_rm(&mut self) -> u8 {
+        ((self.mode << 6) & 0xC0) | ((self.reg << 3) & 0x38) | (self.rm & 0x07)
     }
 }

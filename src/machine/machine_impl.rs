@@ -6,6 +6,9 @@ use crate::sdlaudio::SdlAudio;
 use crate::types::TimerCalleeId;
 use anyhow::Result;
 
+#[cfg(debug_assertions)]
+use crate::cpu_logger::ms_write_prototype_log;
+
 impl Machine {
     pub fn timing_clone(&mut self) -> Timing {
         self.0.lock().unwrap().databus.timing()
@@ -54,14 +57,12 @@ impl _Machine {
             let mut opcode = 0;
             let mut docontinue = false;
             while !docontinue {
-                self.cpu
-                    .set_segregs(regcs, self.cpu.segregs(regcs) & 0xFFFF);
-                self.cpu.set_ip(self.cpu.ip() & 0xFFFF);
                 self.cpu.set_savecs(self.cpu.segregs(regcs));
                 self.cpu.set_saveip(self.cpu.ip());
                 opcode = self
                     .databus
                     .read_seg8(self.cpu.segregs(regcs), self.cpu.ip());
+
                 self.cpu.set_opcode(opcode);
                 self.cpu.step_ip(1);
 
@@ -78,6 +79,11 @@ impl _Machine {
                         docontinue = true;
                     }
                 }
+                #[cfg(debug_assertions)]
+                if log::log_enabled!(log::Level::Debug) {
+                    self.log_machine_state(opcode, docontinue, true);
+                }
+
             }
             {
                 self.cpu.increase_totalexec(); // += 1;
@@ -276,7 +282,7 @@ impl _Machine {
                     0x9B => { /* 9B WAIT */ }
                     0x9C => self
                         .cpu
-                        .push(&mut self.databus, self.cpu.build_flags_word() | 0xF800), /* 9C PUSHF */
+                        .push(&mut self.databus, self.cpu.build_flags_word()), /* 9C PUSHF */
                     0x9D => self.cpu.x9D(&mut self.databus),
                     0x9E => self.cpu.x9E(),
                     0x9F => self.cpu.x9F(),
@@ -338,7 +344,7 @@ impl _Machine {
                     0xD3 => self.cpu.xD3(&mut self.databus),
                     0xD4 => self.cpu.xD4(&mut self.databus),
                     0xD5 => self.cpu.xD5(&mut self.databus),
-                    0xD6 => {} /* D6 XLAT on V20/V30, SALC on 8086/8088 */
+                    0xD6 => self.cpu.xD6(),
                     0xD7 => self.cpu.xD7(&mut self.databus),
                     0xD8 | 0xD9 | 0xDA | 0xDB | 0xDC | 0xDE | 0xDD | 0xDF => {
                         /* escape to x87 FPU (unsupported) */
@@ -376,15 +382,22 @@ impl _Machine {
                     _ => {
                         self.cpu.intcall(&mut self.databus, 6); /* trip invalid opcode exception. this occurs on the 80186+, 8086/8088 CPUs treat them as NOPs. */
                         /* technically they aren't exactly like NOPs in most cases, but for our pursoses, that's accurate enough. */
-                        println!(
-                            "[CPU] Invalid opcode exception at {:04X}:{:04X}",
+                        #[cfg(debug_assertions)]
+                        log::warn!(
+                            "Invalid opcode {:02X}h exception at {:04X}:{:04X}",
+                            opcode,
                             self.cpu.segregs(regcs),
                             self.cpu.firstip()
                         );
                     }
                 }
             }
-            loopcount += 1; // remove this when replace while to for.
+            #[cfg(debug_assertions)]
+            if log::log_enabled!(log::Level::Debug) {
+                self.log_machine_state(opcode, docontinue, false);
+            }
+
+            loopcount += 1;
         }
     }
 
@@ -519,5 +532,46 @@ impl _Machine {
 
     fn instructionsperloop(&mut self) -> u32 {
         self.spd_ctrl.instructionsperloop()
+    }
+}
+
+#[cfg(debug_assertions)]
+impl _Machine {
+    fn set_state(&mut self, opcode: u8) {
+        self.state.opcode = opcode;
+        self.state.a_reg.word = self.cpu.register16(regax);
+        self.state.c_reg.word = self.cpu.register16(regcx);
+        self.state.d_reg.word = self.cpu.register16(regdx);
+        self.state.b_reg.word = self.cpu.register16(regbx);
+        self.state.code_seg = self.cpu.segregs(regcs);
+        self.state.data_seg = self.cpu.segregs(regds);
+        self.state.stack_seg = self.cpu.segregs(regss);
+        self.state.extra_seg = self.cpu.segregs(reges);
+        self.state.stack_ptr = self.cpu.register16(regsp);
+        self.state.base_ptr = self.cpu.register16(regbp);
+        self.state.src_idx = self.cpu.register16(regsi);
+        self.state.dst_idx = self.cpu.register16(regdi);
+        self.state.inst_ptr = self.cpu.ip();
+        self.state.flags.bits = self.cpu.build_flags_word();
+        let sp = self.state.stack_ptr as u32;
+        let addr = ((self.state.stack_seg as u32) << 4) | sp;
+        let size = if sp == 0 { 0 } else { 0xF000 - sp };
+        for i in 0u32..16 {
+            self.state.stack[i as usize] = if i < size {
+                self.databus.read8(addr + i)
+            } else {
+                0
+            };
+        }
+        self.state.post_code = self.databus.post_code();
+        self.state.mod_reg_rm = self.cpu.mod_reg_rm();
+    }
+
+    fn log_machine_state(&mut self, opcode: u8, docontinue: bool, is_pre: bool) {
+        if !is_pre || (!docontinue && !self.repeating) {
+            self.set_state(opcode);
+            unsafe { ms_write_prototype_log(&mut self.state) };
+        }
+        self.repeating = self.cpu.reptype() != 0;
     }
 }

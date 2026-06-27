@@ -4,6 +4,8 @@ use std::ops::Range;
 
 #[derive(Clone, Copy)]
 pub enum PortsCalleeId {
+    PostRead,
+    PostWrite,
     I8237ReadPort,
     I8237ReadPage,
     I8237WritePort,

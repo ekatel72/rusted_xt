@@ -1,12 +1,13 @@
 use crate::{
     machine::{
+        PortsPair,
         chipset::pit8253::Pit8253Response,
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{audio::blaster::BlasterResponse, input::mouse::MouseResponse},
         rtc_init,
     },
     sdlconsole::ConsoleEvent,
-    types::{Timer, TimerCalleeId, TimerRequest},
+    types::{POST_PORT, Timer, TimerCalleeId, TimerRequest},
 };
 use anyhow::Result;
 use std::fs;
@@ -50,6 +51,7 @@ pub struct DataBus {
     mixOPL: u8,
     mixBlaster: u8,
     baudrate: u32,
+    post_code: u8,
 }
 
 impl DataBus {
@@ -73,6 +75,7 @@ impl DataBus {
             mixOPL: 0,
             mixBlaster: 0,
             baudrate: 0,
+            post_code: 0,
         }
     }
 
@@ -299,13 +302,18 @@ impl DataBus {
     }
 
     pub fn read8(&mut self, addr32: u32) -> u8 {
-        if let Ok((value, is_vram)) = self.memmap.read(addr32) {
-            if is_vram {
-                return self.vga.readmemory(addr32);
+        match self.memmap.read(addr32) {
+            Ok((value, is_vram)) => {
+                if is_vram {
+                    return self.vga.readmemory(addr32);
+                }
+                return value;
             }
-            return value;
+            Err(e) => {
+                log::warn!("Memory read error at address 0x{:05X}: {:?}", addr32, e);
+                return 0xFF;
+            }
         }
-        0xFF
     }
 
     pub fn read16(&mut self, addr32: u32) -> u16 {
@@ -315,9 +323,24 @@ impl DataBus {
     }
 
     pub fn write8(&mut self, addr32: u32, value: u8) {
-        if let Ok(is_vram) = self.memmap.write(addr32, value) {
-            if is_vram {
-                self.vga.writememory(addr32 as u32, value);
+        match self.memmap.write(addr32, value) {
+            Ok(is_vram) => {
+                if is_vram {
+                    match self.vga.writememory(addr32 as u32, value) {
+                        Ok(()) => {
+                            #[cfg(debug_assertions)]
+                            if log::log_enabled!(log::Level::Debug) {
+                                log::debug!("VRam address 0x{:05X}", addr32);
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("{:?}", e);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                log::warn!("Memory write error at address 0x{:05X}: {:?}", addr32, e);
             }
         }
     }
@@ -346,6 +369,7 @@ impl DataBus {
     pub fn read_ports8(&mut self, portnum: u16) -> u8 {
         if let Some(id) = self.ports.callee_id_r8(portnum) {
             match id {
+                PortsCalleeId::PostRead => return self.post_code,
                 PortsCalleeId::I8237ReadPort => return self.i8237.readport(portnum),
                 PortsCalleeId::I8237ReadPage => return self.i8237.readpage(portnum),
                 PortsCalleeId::Pit8253Read => return self.pit8253.read(portnum),
@@ -380,6 +404,9 @@ impl DataBus {
 
     pub fn read_ports16(&mut self, portnum: u16) -> u16 {
         let portnum = portnum & 0x0FFF;
+        if portnum == POST_PORT {
+            return self.post_code as u16 | ((self.read_ports8(portnum + 1) as u16) << 8);
+        }
         let lo = self.read_ports8(portnum) as u16;
         lo | ((self.read_ports8(portnum + 1) as u16) << 8)
     }
@@ -387,6 +414,10 @@ impl DataBus {
     pub fn write_ports8(&mut self, portnum: u16, value: u8) {
         if let Some(id) = self.ports.callee_id_w8(portnum) {
             match id {
+                PortsCalleeId::PostWrite => {
+                    self.post_code = value;
+                    return;
+                }
                 PortsCalleeId::I8237WritePort => {
                     self.i8237.writeport(portnum, value);
                     return;
@@ -494,12 +525,20 @@ impl DataBus {
 
     pub fn write_ports16(&mut self, portnum: u16, value: u16) {
         let portnum = portnum & 0x0FFF;
+        if portnum == POST_PORT {
+            self.post_code = value as u8;
+            self.write_ports8(portnum + 1, (value >> 8) as u8);
+            return;
+        }
         self.write_ports8(portnum, value as u8);
         self.write_ports8(portnum + 1, (value >> 8) as u8);
     }
 
     fn init_generic_xt(&mut self, config: &MachineConfig) {
         let mut timing = self.timing.clone();
+
+        let (rp, wp) = Self::post_port_ranges();
+        self.ports.reqister_ranges(rp, Some(wp));
 
         self.pic8259.init();
         let (rp, wp) = Pic8259A::port_ranges();
@@ -609,4 +648,18 @@ impl DataBus {
     fn segbase(x: u16) -> u32 {
         (x as u32) << 4
     }
+
+    fn post_port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = POST_PORT;
+        let range = start..start + 1;
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::PostRead);
+        let write8_pair: PortsPair = (range, PortsCalleeId::PostWrite);
+        (read8_pair, write8_pair)
+    }
+
+    #[allow(unused)]
+    pub fn post_code(&self) -> u8 {
+        return self.post_code;
+    }
+
 }

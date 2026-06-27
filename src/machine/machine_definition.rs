@@ -10,6 +10,9 @@ use std::{
 };
 use toml;
 
+#[cfg(debug_assertions)]
+use crate::cpu_logger::{MachineState, ms_create_machine_state};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConfigurationError {
     FileReadFailed,
@@ -61,6 +64,11 @@ pub struct _Machine {
     pub speed: f64,
     pub config: OnceCell<MachineConfig>,
     pub config_path: PathBuf,
+
+    #[cfg(debug_assertions)]
+    pub state: MachineState,
+    #[cfg(debug_assertions)]
+    pub repeating: bool,
 }
 
 #[derive(Clone)]
@@ -68,6 +76,9 @@ pub struct Machine(pub(crate) Arc<Mutex<_Machine>>);
 unsafe impl Send for Machine {}
 impl Machine {
     pub fn new() -> Machine {
+        #[cfg(debug_assertions)]
+        let state = unsafe { ms_create_machine_state() };
+
         Machine(Arc::new(Mutex::new(_Machine {
             databus: DataBus::new(),
             spd_ctrl: SpeedControl::new(),
@@ -75,6 +86,11 @@ impl Machine {
             speed: 0.0,
             config: OnceCell::new(),
             config_path: PathBuf::from_str(MACHINE_CONFIG_FILE).unwrap(),
+
+            #[cfg(debug_assertions)]
+            state,
+            #[cfg(debug_assertions)]
+            repeating: false,
         })))
     }
 
@@ -134,7 +150,7 @@ impl Machine {
             }
         }
         if let Err(_) = fs::write(dest_path, modified) {
-            println!("Cannot open {}", dest_path);
+            log::warn!("Cannot open {}", dest_path);
         }
     }
 

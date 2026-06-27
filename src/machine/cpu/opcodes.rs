@@ -416,22 +416,27 @@ impl Cpu {
     pub fn x2F(&mut self) {
         unsafe {
             /* 2F DAS */
-            let old_al: u8;
-            old_al = self.regs.byteregs[regal];
-            if ((self.regs.byteregs[regal] & 0x0F) > 9) || self.af != 0 {
-                self.oper1 = self.regs.byteregs[regal] as u16 - 0x06;
+            let old_al = self.regs.byteregs[regal];
+            let old_cf = self.cf;
+            if ((old_al & 0x0F) > 9) || self.af != 0 {
+                self.cf = if old_cf != 0 || (old_al & 0x0F) < 6 {
+                    1
+                } else {
+                    0
+                };
+                self.oper1 = (old_al as u16).wrapping_sub(0x06);
                 self.regs.byteregs[regal] = (self.oper1 & 0xFF) as u8;
-                if self.oper1 & 0xFF00 != 0 {
-                    self.cf = 1;
-                }
-                if (self.oper1 & 0x000F) >= (old_al & 0x0F) as u16 {
-                    self.af = 1;
-                }
+                self.af = 1;
+            } else {
+                self.af = 0;
+                self.cf = old_cf;
             }
-            if (self.regs.byteregs[regal] & 0xF0) > 0x90 || self.cf != 0 {
-                self.oper1 = self.regs.byteregs[regal] as u16 - 0x60;
+            if old_al > 0x99 || old_cf != 0 {
+                self.oper1 = (self.regs.byteregs[regal] as u16).wrapping_sub(0x60);
                 self.regs.byteregs[regal] = (self.oper1 & 0xFF) as u8;
-                self.cf = if self.oper1 & 0xFF00 != 0 { 1 } else { 0 };
+                self.cf = 1;
+            } else {
+                self.cf = 0;
             }
             self.flag_szp8(self.regs.byteregs[regal]);
         }
@@ -497,7 +502,7 @@ impl Cpu {
     pub fn x37(&mut self) {
         unsafe {
             /* 37 AAA ASCII */
-            if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af == 1) {
+            if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af != 0) {
                 self.regs.wordregs[regax] = self.regs.wordregs[regax] + 0x106;
                 self.af = 1;
                 self.cf = 1;
@@ -877,17 +882,15 @@ impl Cpu {
     }
     pub fn x6C(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
         unsafe {
-            /* 6E INSB */
+            /* 6C INSB */
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
             let z = databus.read_ports8(self.regs.wordregs[regdx]);
             databus.write_seg8(self.segregs[reges], self.regs.wordregs[regdi], z);
             if self.df != 0 {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
             } else {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_add(1);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_add(1);
             }
             if self.reptype != 0 {
@@ -903,17 +906,15 @@ impl Cpu {
     }
     pub fn x6D(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
         unsafe {
-            /* 6F INSW */
+            /* 6D INSW */
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
             let z = databus.read_ports8(self.regs.wordregs[regdx]) as u16;
             databus.write_seg16(self.segregs[reges], self.regs.wordregs[regdi], z);
             if self.df != 0 {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
             } else {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_add(2);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_add(2);
             }
             if self.reptype != 0 {
@@ -936,10 +937,8 @@ impl Cpu {
             databus.write_ports8(self.regs.wordregs[regdx], v);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
             } else {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_add(1);
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_add(1);
             }
             if self.reptype != 0 {
                 self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
@@ -961,10 +960,8 @@ impl Cpu {
             databus.write_ports16(self.regs.wordregs[regdx], v);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
             } else {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_add(2);
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_add(2);
             }
             if self.reptype != 0 {
                 self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
@@ -2031,6 +2028,14 @@ impl Cpu {
             self.regs.byteregs[regah] = 0;
             self.flag_szp16(v1.wrapping_mul(self.oper1).wrapping_add(v2));
             self.sf = 0;
+        }
+    }
+    #[inline]
+    pub fn xD6(&mut self) {
+        /* SALC */
+        unsafe {
+            /* D6 XLAT on V20/V30, SALC on 8086/8088 */
+            self.regs.byteregs[regal] = if self.cf == 1 { 0xFF } else { 0 };
         }
     }
     #[inline]

@@ -2,6 +2,7 @@
 name = "rusted_xt"
 version = "0.1.0"
 edition = "2024"
+build = "build.rs"
 
 [profile.dev]
 opt-level = 0
@@ -14,6 +15,8 @@ anyhow = "1.0.102"
 bytemuck = { version = "1.25.0", features = ["derive"] }
 chrono = "0.4.44"
 clap = { version = "4.6.1", features = ["derive"] }
+env_logger = "0.11.10"
+log = "0.4.32"
 mish = "0.2.1"
 sdl2 = "0.38.0"
 serde = { version = "1.0.228", features = ["derive"] }

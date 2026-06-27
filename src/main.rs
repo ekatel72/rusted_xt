@@ -10,6 +10,9 @@ mod sdlconsole;
 mod speed_control;
 mod types;
 
+#[cfg(debug_assertions)]
+mod cpu_logger;
+
 extern crate mish;
 extern crate sdl2;
 
@@ -57,6 +60,9 @@ fn machine_loop(
 }
 
 fn main() -> Result<()> {
+    // env_logger::init();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
+
     let mut machine = Machine::new();
     let running = Arc::new(RwLock::new(true));
     let interrupt = Arc::new(RwLock::new(false));

@@ -49,8 +49,8 @@ impl I8237A {
         let range = start..(start + NUM_PORTS as u16);
         let read8_pair1: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPort);
         let write8_pair1: PortsPair = (range, PortsCalleeId::I8237WritePort);
-        let start: u16 = 0x80;
-        let range = start..(start + NUM_PORTS as u16);
+        let start: u16 = 0x81;
+        let range = start..(start + (NUM_PORTS - 1) as u16);
         let read8_pair2: PortsPair = (range.clone(), PortsCalleeId::I8237ReadPage);
         let write8_pair2: PortsPair = (range, PortsCalleeId::I8237WritePage);
 
