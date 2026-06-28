@@ -1,7 +1,7 @@
 use crate::{
     machine::{
         PortsPair,
-        chipset::pit8253::Pit8253Response,
+        chipset::{i8255::I8255Response, pit8253::Pit8253Response},
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{audio::blaster::BlasterResponse, input::mouse::MouseResponse},
         rtc_init,
@@ -327,7 +327,8 @@ impl DataBus {
             Ok(is_vram) => {
                 if is_vram {
                     match self.vga.writememory(addr32 as u32, value) {
-                        Ok(()) => {
+                        Ok(()) =>
+                        {
                             #[cfg(debug_assertions)]
                             if log::log_enabled!(log::Level::Debug) {
                                 log::debug!("VRam address 0x{:05X}", addr32);
@@ -431,25 +432,20 @@ impl DataBus {
                     return;
                 }
                 PortsCalleeId::I8255WritePort => {
-                    match portnum & 7 {
-                        0 => {
-                            self.set_scancode(0xAA);
-                        }
-                        1 => {
-                            let portB = self.i8255.portB();
-                            if value & 0x01 != 0 {
-                                self.pcspeaker.selectGate(PC_SPEAKER_USE_TIMER2);
-                            } else {
-                                self.pcspeaker.selectGate(PC_SPEAKER_USE_DIRECT);
+                    let responses = self.i8255.writeport(portnum, value);
+                    for res in responses {
+                        match res {
+                            I8255Response::SetScancode(code) => self.set_scancode(code),
+                            I8255Response::PcSpeakerGate(req) => {
+                                if req.use_timer2 {
+                                    self.pcspeaker.selectGate(PC_SPEAKER_USE_TIMER2);
+                                } else {
+                                    self.pcspeaker.selectGate(PC_SPEAKER_USE_DIRECT);
+                                }
+                                self.pcspeaker
+                                    .setGateState(PC_SPEAKER_GATE_DIRECT, req.direct_gate);
                             }
-                            self.pcspeaker
-                                .setGateState(PC_SPEAKER_GATE_DIRECT, (value >> 1) & 1 as u8);
-                            if (value & 0x40 != 0) && (portB & 0x40) == 0 {
-                                self.set_scancode(0xAA);
-                            }
-                            self.i8255.set_portB((value & 0xEF) | (portB & 0x10));
                         }
-                        _ => {}
                     }
                     return;
                 }
@@ -661,5 +657,4 @@ impl DataBus {
     pub fn post_code(&self) -> u8 {
         return self.post_code;
     }
-
 }
