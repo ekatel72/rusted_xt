@@ -87,7 +87,15 @@ impl Pit8253 {
                         //square wave generator
                         self.counter[i] -= 50;
                         if self.counter[i] <= 0 {
-                            self.out[i] ^= 1;
+                            let reload = self.reload[i].max(1);
+                            let mut toggle_count = 0;
+                            while self.counter[i] <= 0 {
+                                self.counter[i] += reload;
+                                toggle_count += 1;
+                            }
+                            if toggle_count % 2 != 0 {
+                                self.out[i] ^= 1;
+                            }
                             if self.out[i] == 0 && i == 0 {
                                 response.i8259_irq = Some(0);
                             }
@@ -96,7 +104,6 @@ impl Pit8253 {
                                 response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
                                 response.speaker_value = val;
                             }
-                            self.counter[i] += self.reload[i];
                         }
                     }
                     _ => {}
@@ -116,12 +123,20 @@ impl Pit8253 {
                     1 => {
                         //MSB only
                         self.reload[portnum] = (value as i32) << 8;
+                        if self.reload[portnum] == 0 {
+                            self.reload[portnum] = 65536;
+                        }
+                        self.counter[portnum] = self.reload[portnum];
                         self.active[portnum] = 1;
                         loaded = true;
                     }
                     2 => {
                         //LSB only
                         self.reload[portnum] = value as i32;
+                        if self.reload[portnum] == 0 {
+                            self.reload[portnum] = 65536;
+                        }
+                        self.counter[portnum] = self.reload[portnum];
                         self.active[portnum] = 1;
                         loaded = true;
                     }
@@ -137,6 +152,7 @@ impl Pit8253 {
                             self.counter[portnum] = self.reload[portnum];
                             if self.reload[portnum] == 0 {
                                 self.reload[portnum] = 65536;
+                                self.counter[portnum] = 65536;
                             }
                             self.active[portnum] = 1;
                             loaded = true;
@@ -201,12 +217,13 @@ impl Pit8253 {
             }
             _ => {
                 //LSB, then MSB (case 3, but say default so MSVC stops warning me about control paths not all returning a value)
-                self.dataflipflop[portnum] ^= 1;
                 if self.dataflipflop[portnum] == 0 {
                     //LSB
+                    self.dataflipflop[portnum] = 1;
                     self.latch[portnum] as u8
                 } else {
                     //MSB
+                    self.dataflipflop[portnum] = 0;
                     (self.latch[portnum] >> 8) as u8
                 }
             }
