@@ -1,17 +1,22 @@
 use super::{cpu::Cpu, data_bus::DataBus};
-use crate::{LOGGING_ENABLED, speed_control::SpeedControl, types::MACHINE_CONFIG_FILE};
+use crate::{speed_control::SpeedControl, types::MACHINE_CONFIG_FILE};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::OnceCell,
     fs::{self},
     path::PathBuf,
     str::FromStr,
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{Arc, Mutex},
 };
 use toml;
 
 #[cfg(debug_assertions)]
-use crate::cpu_logger::{MachineState, ms_create_machine_state};
+use crate::{
+    LOGGING_ENABLED,
+    cpu_logger::{MachineState, ms_create_machine_state},
+};
+#[cfg(debug_assertions)]
+use std::sync::atomic::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConfigurationError {
@@ -150,6 +155,7 @@ impl Machine {
             }
         }
         if let Err(_) = fs::write(dest_path, modified) {
+            #[cfg(debug_assertions)]
             if LOGGING_ENABLED.load(Ordering::Relaxed) {
                 log::warn!("Cannot open {}", dest_path);
             }

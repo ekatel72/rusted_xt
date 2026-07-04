@@ -68,7 +68,7 @@ impl I8237A {
         }
 
         let addr = self.chan[ch].page + self.chan[ch].addr;
-        self.chan[ch].addr += self.chan[ch].addrinc;
+        self.chan[ch].addr = self.chan[ch].addr.wrapping_add(self.chan[ch].addrinc) & 0xFFFF;
         self.chan[ch].count = self.chan[ch].count.wrapping_sub(1);
         if self.chan[ch].count == 0xFFFF {
             if self.chan[ch].autoinit != 0 {
@@ -88,9 +88,8 @@ impl I8237A {
         }
 
         let addr = self.chan[ch].page + self.chan[ch].addr;
-        self.chan[ch].addr += self.chan[ch].addrinc;
-        let v = self.chan[ch].count.saturating_sub(1); // caused sub overflow in PofP demo.
-        self.chan[ch].count = v;
+        self.chan[ch].addr = self.chan[ch].addr.wrapping_add(self.chan[ch].addrinc) & 0xFFFF;
+        self.chan[ch].count = self.chan[ch].count.wrapping_sub(1);
         if self.chan[ch].count == 0xFFFF {
             if self.chan[ch].autoinit != 0 {
                 self.chan[ch].count = self.chan[ch].reloadcount;

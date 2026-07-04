@@ -63,7 +63,7 @@ impl Pit8253 {
                 match self.mode[i] {
                     0 => {
                         //interrupt on terminal count
-                        self.counter[i] -= 25;
+                        self.counter[i] = self.counter[i].wrapping_sub(25);
                         if self.counter[i] <= 0 {
                             self.counter[i] = 0;
                             self.out[i] = 1;
@@ -74,7 +74,7 @@ impl Pit8253 {
                     }
                     2 => {
                         //rate generator
-                        self.counter[i] -= 25;
+                        self.counter[i] = self.counter[i].wrapping_sub(25);
                         if self.counter[i] <= 0 {
                             self.out[i] ^= 1;
                             if i == 0 {
@@ -85,7 +85,7 @@ impl Pit8253 {
                     }
                     3 => {
                         //square wave generator
-                        self.counter[i] -= 50;
+                        self.counter[i] = self.counter[i].wrapping_sub(50);
                         if self.counter[i] <= 0 {
                             let reload = self.reload[i].max(1);
                             let mut toggle_count = 0;

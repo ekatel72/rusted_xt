@@ -212,7 +212,9 @@ impl Cpu {
                     self.set_register8(regah, 0);
                     self.set_register8(regch, (disk.cyls - 1) as u8);
                     self.set_register8(regcl, (disk.sects & 63) as u8);
-                    let v = self.register8(regcl) as u8 + ((disk.cyls / 256) * 64) as u8;
+                    let v = self
+                        .register8(regcl)
+                        .wrapping_add(((disk.cyls / 256) * 64) as u8);
                     self.set_register8(regcl, v);
                     self.set_register8(regdh, (disk.heads - 1) as u8);
                     if curdisk < 2 {
@@ -866,8 +868,16 @@ impl Cpu {
             s1 = valdiv;
             s2 = divisor as u16;
             sign = ((s1 ^ s2) & 0x8000) != 0;
-            let s1 = if s1 < 0x8000 { s1 } else { (!s1 + 1) & 0xffff };
-            let s2 = if s2 < 0x8000 { s2 } else { (!s2 + 1) & 0xffff };
+            let s1 = if s1 < 0x8000 {
+                s1
+            } else {
+                (!s1).wrapping_add(1) & 0xffff
+            };
+            let s2 = if s2 < 0x8000 {
+                s2
+            } else {
+                (!s2).wrapping_add(1) & 0xffff
+            };
             d1 = s1 / s2;
             d2 = s1 % s2;
             if (d1 & 0xFF00) != 0 {

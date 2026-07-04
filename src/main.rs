@@ -24,13 +24,12 @@ use crate::sdlconsole::{ConsoleEventType, SdlConsole};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
 #[cfg(debug_assertions)]
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(debug_assertions)]
 static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -119,14 +118,24 @@ fn main() -> Result<()> {
                 match evt.type_ {
                     ConsoleEventType::Quit => *running.write().unwrap() = false,
                     ConsoleEventType::Debug1 => {
-                        let b = LOGGING_ENABLED.load(Ordering::Relaxed);
-                        LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+                        #[cfg(debug_assertions)]
+                        {
+                            let b = LOGGING_ENABLED.load(Ordering::Relaxed);
+                            LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+                        }
                     }
                     ConsoleEventType::Debug2 => {
-                        let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
-                        LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
-                        let msg = if enabled {"Start logging to the file"} else {"Stop logging to the file"};
-                        log::info!("{}", msg);
+                        #[cfg(debug_assertions)]
+                        {
+                            let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
+                            LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
+                            let msg = if enabled {
+                                "Start logging to the file"
+                            } else {
+                                "Stop logging to the file"
+                            };
+                            log::info!("{}", msg);
+                        }
                     }
                     ConsoleEventType::EventKey => {
                         machine.set_scancode(console.scancode());

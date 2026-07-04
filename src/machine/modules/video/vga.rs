@@ -242,7 +242,13 @@ impl Vga {
         let w = self.w;
         let h = self.h;
         if doRender {
-            self.update(0, 0, w - 1, h - 1);
+            if w == 0 || h == 0 {
+                self.doRender = false;
+                return;
+            }
+            let end_x = w.wrapping_sub(1);
+            let end_y = h.wrapping_sub(1);
+            self.update(0, 0, end_x, end_y);
             self.doRender = false;
         }
     }
@@ -477,10 +483,10 @@ impl Vga {
             return Err(VGAError::NotInitialized); //RAM writes are disabled
         }
 
-        let mut addr = addr as usize - 0xA0000;
+        let mut addr = (addr as usize).wrapping_sub(0xA0000);
         let membase = self.membase as usize;
         let memmask = self.memmask as usize;
-        addr = (addr - membase) & memmask;
+        addr = addr.wrapping_sub(membase) & memmask;
         let gfxd05 = self.gfxd[0x05];
         if (gfxd05 & 0x10) != 0 {
             //host odd/even mode (text)
@@ -568,7 +574,7 @@ impl Vga {
     }
 
     pub fn readmemory(&mut self, addr: u32) -> u8 {
-        let mut addr = addr as usize - 0xA0000;
+        let mut addr = (addr as usize).wrapping_sub(0xA0000);
         let membase = self.membase as usize;
         let memmask = self.memmask as usize;
         addr = addr.wrapping_sub(membase) & memmask;
@@ -685,7 +691,7 @@ impl Vga {
             (hblankstart, hblankend)
         };
         let (vblankend, vblankstart) = {
-            self.hblanklen = hblankend - hblankstart;
+            self.hblanklen = hblankend.wrapping_sub(hblankstart);
             self.vblankstart = crtcd10 | (crtcd07 & 0x04) << 6 | (crtcd07 & 0x80) << 2;
             self.vblankend = crtcd06 | (crtcd07 & 0x01) << 8 | (crtcd07 & 0x20) << 4;
             let vblankstart = self.vblankstart;
@@ -693,11 +699,11 @@ impl Vga {
             (vblankend, vblankstart)
         };
         let (vblanklen, hblanklen, htotal) = {
-            self.vblanklen = vblankend - vblankstart;
+            self.vblanklen = vblankend.wrapping_sub(vblankstart);
             self.htotal = crtcd00;
             self.targetFPS = pixelclock / ((crtcd00 as f64 + 5.0) * dots as f64 * vblankend as f64);
             let hblanklen = self.hblanklen;
-            (vblankend - vblankstart, hblanklen, crtcd00)
+            (vblankend.wrapping_sub(vblankstart), hblanklen, crtcd00)
         };
 
         let pixelclock_ratio = timing_freq / pixelclock; //get ratio of pixel clock vs our timer frequency for interval calculations
@@ -774,7 +780,10 @@ impl Vga {
             (crtcd01, crtcd05, crtcd07, crtcd12, dots)
         };
         {
-            self.w = (1 + crtcd01 - ((crtcd05 & 0x60) >> 5)) * dots;
+            self.w = (1u32)
+                .wrapping_add(crtcd01)
+                .wrapping_sub((crtcd05 & 0x60) >> 5)
+                .wrapping_mul(dots);
             self.h = (1 + crtcd12)
                 | (if (crtcd07 & 2) != 0 { 0x100 } else { 0 })
                 | (if (crtcd07 & 64) != 0 { 0x200 } else { 0 });

@@ -1,6 +1,7 @@
 use std::cmp::min;
-use std::fs::File;
-use std::io::Write;
+
+#[cfg(debug_assertions)]
+use std::{fs::File, io::Write};
 
 pub const MEMORY_RANGE: usize = 0x100000;
 pub const MEMORY_MASK: u32 = 0x0FFFFF;

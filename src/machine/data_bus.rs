@@ -1,7 +1,6 @@
 #[cfg(debug_assertions)]
-use crate::cpu_logger::Pic8259State;
+use crate::{LOGGING_ENABLED, cpu_logger::Pic8259State};
 use crate::{
-    LOGGING_ENABLED,
     machine::{
         PortsPair,
         chipset::{i8255::I8255Response, pit8253::Pit8253Response},
@@ -13,7 +12,10 @@ use crate::{
     types::{POST_PORT, Timer, TimerCalleeId, TimerRequest},
 };
 use anyhow::Result;
-use std::{fs, sync::atomic::Ordering};
+use std::fs;
+
+#[cfg(debug_assertions)]
+use std::sync::atomic::Ordering;
 
 use super::{
     chipset::{i8237::I8237A, i8255::I8255, pic8259::Pic8259A, pit8253::Pit8253, uart::Uart},
@@ -312,7 +314,9 @@ impl DataBus {
                 }
                 return value;
             }
+            #[allow(unused)]
             Err(e) => {
+                #[cfg(debug_assertions)]
                 if LOGGING_ENABLED.load(Ordering::Relaxed) {
                     log::warn!("Memory read error at address 0x{:05X}: {:?}", addr32, e);
                 }
@@ -339,7 +343,10 @@ impl DataBus {
                                 log::debug!("VRam address 0x{:05X}", addr32);
                             }
                         }
-                        Err(e) => {
+                        #[allow(unused)]
+                        Err(e) =>
+                        {
+                            #[cfg(debug_assertions)]
                             if LOGGING_ENABLED.load(Ordering::Relaxed) {
                                 log::warn!("{:?}", e);
                             }
@@ -347,7 +354,10 @@ impl DataBus {
                     }
                 }
             }
-            Err(e) => {
+            #[allow(unused)]
+            Err(e) =>
+            {
+                #[cfg(debug_assertions)]
                 if LOGGING_ENABLED.load(Ordering::Relaxed) {
                     log::warn!("Memory write error at address 0x{:05X}: {:?}", addr32, e);
                 }

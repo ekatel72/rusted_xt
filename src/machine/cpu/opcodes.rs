@@ -503,7 +503,7 @@ impl Cpu {
         unsafe {
             /* 37 AAA ASCII */
             if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af != 0) {
-                self.regs.wordregs[regax] = self.regs.wordregs[regax] + 0x106;
+                self.regs.wordregs[regax] = self.regs.wordregs[regax].wrapping_add(0x106);
                 self.af = 1;
                 self.cf = 1;
             } else {
@@ -570,7 +570,7 @@ impl Cpu {
         unsafe {
             /* 3F AAS ASCII */
             if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af == 1) {
-                self.regs.wordregs[regax] = self.regs.wordregs[regax] - 6;
+                self.regs.wordregs[regax] = self.regs.wordregs[regax].wrapping_sub(6);
                 self.regs.byteregs[regah] = (self.regs.byteregs[regah]).wrapping_sub(1);
                 self.af = 1;
                 self.cf = 1;
@@ -870,7 +870,7 @@ impl Cpu {
             self.temp2 = self.temp2 | 0xFFFF0000;
         }
 
-        self.temp3 = self.temp1 * self.temp2;
+        self.temp3 = self.temp1.wrapping_mul(self.temp2);
         self.set_reg16(self.reg, (self.temp3 & 0xFFFF) as u16);
         if self.temp3 & 0xFFFF0000 != 0 {
             self.cf = 1;
@@ -1238,7 +1238,7 @@ impl Cpu {
         self.calculate_effective_address(self.rm);
         self.set_reg16(
             self.reg,
-            (self.ea as u32 - Self::segbase(self.useseg)) as u16,
+            (self.ea.wrapping_sub(Self::segbase(self.useseg))) as u16,
         );
     }
     #[inline]
@@ -2043,9 +2043,10 @@ impl Cpu {
         unsafe {
             /* XLAT */
             self.regs.byteregs[regal] = databus.read8(
-                self.useseg as u32 * 16
-                    + self.regs.wordregs[regbx] as u32
-                    + self.regs.byteregs[regal] as u32,
+                (self.useseg as u32)
+                    .wrapping_mul(16)
+                    .wrapping_add(self.regs.wordregs[regbx] as u32)
+                    .wrapping_add(self.regs.byteregs[regal] as u32),
             );
         }
     }
