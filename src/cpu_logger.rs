@@ -12,6 +12,7 @@ pub const IF_MASK: u16 = 0b001000000000;
 pub const DF_MASK: u16 = 0b010000000000;
 pub const OF_MASK: u16 = 0b100000000000;
 
+pub const MS_HAS_8259: u16 = 0b000000000001;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union Register {
@@ -44,10 +45,10 @@ impl Serialize for EFlags {
         serializer.serialize_u16(value)
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Serialize)]
-pub struct MachineState {
+pub struct CpuState {
+    pub prefix: u8,
     pub opcode: u8,
     pub a_reg: Register,
     pub c_reg: Register,
@@ -67,31 +68,28 @@ pub struct MachineState {
     pub post_code: u8,
     pub mod_reg_rm: u8,
 }
+#[repr(C)]
+#[derive(Copy, Clone, Serialize, Default)]
+pub struct Pic8259State {
+    pub imr: u8,
+    pub irr: u8,
+    pub isr: u8,
+    pub icw_step: u8,
+    pub icw: [u8; 5usize],
+    pub ocw: [u8; 5usize],
+    pub int_offset: u8,
+    pub readmode: u8,
+}
 
+#[repr(C)]
+#[derive(Copy, Clone, Serialize)]
+pub struct MachineState {
+    pub cpu_state: CpuState,
+    pub has_pic_state: bool,
+    pub pic_state: Pic8259State,
+}
 unsafe extern "C" {
-    pub fn ms_get_carry(state: *const MachineState) -> u16;
-    pub fn ms_get_parity(state: *const MachineState) -> u16;
-    pub fn ms_get_adjust(state: *const MachineState) -> u16;
-    pub fn ms_get_zero(state: *const MachineState) -> u16;
-    pub fn ms_get_sign(state: *const MachineState) -> u16;
-    pub fn ms_get_trap(state: *const MachineState) -> u16;
-    pub fn ms_get_int_enable(state: *const MachineState) -> u16;
-    pub fn ms_get_direction(state: *const MachineState) -> u16;
-    pub fn ms_get_overflow(state: *const MachineState) -> u16;
-
-    pub fn ms_set_carry(state: *mut MachineState, value: u8);
-    pub fn ms_set_parity(state: *mut MachineState, value: u8);
-    pub fn ms_set_adjust(state: *mut MachineState, value: u8);
-    pub fn ms_set_zero(state: *mut MachineState, value: u8);
-    pub fn ms_set_sign(state: *mut MachineState, value: u8);
-    pub fn ms_set_trap(state: *mut MachineState, value: u8);
-    pub fn ms_set_int_enable(state: *mut MachineState, value: u8);
-    pub fn ms_set_direction(state: *mut MachineState, value: u8);
-    pub fn ms_set_overflow(state: *mut MachineState, value: u8);
-    pub fn ms_set_stack(state: *mut MachineState, ptr: *mut u8);
-
-    pub fn ms_create_machine_state() -> MachineState;
-    pub fn ms_reset_machine_state(state: *mut MachineState);
+    pub fn ms_create_machine_state(opt_flags: u16) -> MachineState;
     pub fn ms_write_model_log(state: *mut MachineState);
     pub fn ms_write_prototype_log(state: *mut MachineState);
 }

@@ -1,12 +1,12 @@
 use super::{cpu::Cpu, data_bus::DataBus};
-use crate::{speed_control::SpeedControl, types::MACHINE_CONFIG_FILE};
+use crate::{LOGGING_ENABLED, speed_control::SpeedControl, types::MACHINE_CONFIG_FILE};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::OnceCell,
     fs::{self},
     path::PathBuf,
     str::FromStr,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering},
 };
 use toml;
 
@@ -67,8 +67,6 @@ pub struct _Machine {
 
     #[cfg(debug_assertions)]
     pub state: MachineState,
-    #[cfg(debug_assertions)]
-    pub repeating: bool,
 }
 
 #[derive(Clone)]
@@ -77,7 +75,11 @@ unsafe impl Send for Machine {}
 impl Machine {
     pub fn new() -> Machine {
         #[cfg(debug_assertions)]
-        let state = unsafe { ms_create_machine_state() };
+        let state = unsafe {
+            use crate::cpu_logger::MS_HAS_8259;
+
+            ms_create_machine_state(MS_HAS_8259)
+        };
 
         Machine(Arc::new(Mutex::new(_Machine {
             databus: DataBus::new(),
@@ -89,8 +91,6 @@ impl Machine {
 
             #[cfg(debug_assertions)]
             state,
-            #[cfg(debug_assertions)]
-            repeating: false,
         })))
     }
 
@@ -150,7 +150,9 @@ impl Machine {
             }
         }
         if let Err(_) = fs::write(dest_path, modified) {
-            log::warn!("Cannot open {}", dest_path);
+            if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                log::warn!("Cannot open {}", dest_path);
+            }
         }
     }
 

@@ -24,9 +24,18 @@ use crate::sdlconsole::{ConsoleEventType, SdlConsole};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
+
+#[cfg(debug_assertions)]
+use std::sync::atomic::AtomicBool;
+
+#[cfg(debug_assertions)]
+static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
+#[cfg(debug_assertions)]
+static LOGFILE_OUTPUT_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn machine_loop(
     running: Arc<RwLock<bool>>,
@@ -60,8 +69,8 @@ fn machine_loop(
 }
 
 fn main() -> Result<()> {
-    // env_logger::init();
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
+    env_logger::init();
+    // env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
 
     let mut machine = Machine::new();
     let running = Arc::new(RwLock::new(true));
@@ -109,6 +118,16 @@ fn main() -> Result<()> {
                 let evt = console.poll_event();
                 match evt.type_ {
                     ConsoleEventType::Quit => *running.write().unwrap() = false,
+                    ConsoleEventType::Debug1 => {
+                        let b = LOGGING_ENABLED.load(Ordering::Relaxed);
+                        LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+                    }
+                    ConsoleEventType::Debug2 => {
+                        let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
+                        LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
+                        let msg = if enabled {"Start logging to the file"} else {"Stop logging to the file"};
+                        log::info!("{}", msg);
+                    }
                     ConsoleEventType::EventKey => {
                         machine.set_scancode(console.scancode());
                         machine.do_irq_i8259(1);

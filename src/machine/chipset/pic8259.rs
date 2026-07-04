@@ -1,3 +1,5 @@
+#[cfg(debug_assertions)]
+use crate::cpu_logger::Pic8259State;
 use crate::machine::{PortsCalleeId, PortsPair};
 
 const NUM_PORTS: usize = 2;
@@ -131,5 +133,19 @@ impl Pic8259A {
             }
         }
         self.imr
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn set_state(&self, pic_state: &mut Pic8259State) {
+        pic_state.imr = self.imr;
+        pic_state.irr = self.irr;
+        pic_state.isr = self.isr;
+        pic_state.icw_step = self.icwstep;
+        pic_state.int_offset = self.intoffset;
+        pic_state.readmode = self.readmode;
+        for i in 0..5 {
+            pic_state.icw[i] = self.icw[i];
+            pic_state.ocw[i] = self.ocw[i];
+        }
     }
 }

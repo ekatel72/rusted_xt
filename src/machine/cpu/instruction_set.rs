@@ -3,7 +3,6 @@ use super::cpu_state::{
     regdx, regsi, regsp, regss,
 };
 use crate::machine::{cpu::reges, data_bus::DataBus, modules::disk::biosdisk::SECTOR_SIZE};
-use std::num::Wrapping;
 
 const BYTEREGTABLE: [u8; 8] = [
     regal as u8,
@@ -80,10 +79,10 @@ impl Cpu {
         self.push(databus, self.build_flags_word());
         self.push(databus, self.segregs(regcs));
         self.push(databus, self.ip());
-        let y = (Wrapping(intnum) * Wrapping(4) + Wrapping(2)).0 as u16;
-        let v = databus.read_seg16(0, y);
-        self.set_segregs(regcs, v);
-        let ip = databus.read_seg16(0, (intnum.wrapping_mul(4)) as u16);
+        let y = (intnum as u16).wrapping_mul(4).wrapping_add(2);
+        let cs = databus.read_seg16(0, y);
+        self.set_segregs(regcs, cs);
+        let ip = databus.read_seg16(0, (intnum as u16).wrapping_mul(4));
         self.set_ip(ip);
         self.set_ifl(0);
         self.set_tf(0);
@@ -520,13 +519,13 @@ impl Cpu {
 
     #[inline]
     pub(super) fn op_sbb8(&mut self) {
-        self.res8 = self.oper1b.wrapping_sub(self.oper2b + self.cf);
+        self.res8 = self.oper1b.wrapping_sub(self.oper2b.wrapping_add(self.cf));
         self.flag_sbb8(self.oper1b, self.oper2b, self.cf);
     }
 
     pub(super) fn flag_sbb8(&mut self, v1: u8, v2: u8, v3: u8) {
         /* v1 = destination operand, v2 = source operand, v3 = carry flag */
-        let v2 = v2 + v3;
+        let v2 = v2.wrapping_add(v3);
         let dst = (v1 as u16).wrapping_sub(v2 as u16);
         self.flag_szp8(dst as u8);
         self.cf = ((dst & 0xFF00) != 0) as u8;

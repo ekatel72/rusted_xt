@@ -1,4 +1,6 @@
 use std::cmp::min;
+use std::fs::File;
+use std::io::Write;
 
 pub const MEMORY_RANGE: usize = 0x100000;
 pub const MEMORY_MASK: u32 = 0x0FFFFF;
@@ -78,5 +80,12 @@ impl MemoryMap {
         for i in start..end {
             self.memory_types[i] = MemoryType::Vram;
         }
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn dump_memory(&self, filename: &str) -> std::io::Result<()> {
+        let mut file = File::create(filename)?;
+        file.write_all(&*self.memory)?;
+        Ok(())
     }
 }

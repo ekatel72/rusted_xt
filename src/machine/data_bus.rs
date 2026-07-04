@@ -1,4 +1,7 @@
+#[cfg(debug_assertions)]
+use crate::cpu_logger::Pic8259State;
 use crate::{
+    LOGGING_ENABLED,
     machine::{
         PortsPair,
         chipset::{i8255::I8255Response, pit8253::Pit8253Response},
@@ -10,7 +13,7 @@ use crate::{
     types::{POST_PORT, Timer, TimerCalleeId, TimerRequest},
 };
 use anyhow::Result;
-use std::fs;
+use std::{fs, sync::atomic::Ordering};
 
 use super::{
     chipset::{i8237::I8237A, i8255::I8255, pic8259::Pic8259A, pit8253::Pit8253, uart::Uart},
@@ -310,7 +313,9 @@ impl DataBus {
                 return value;
             }
             Err(e) => {
-                log::warn!("Memory read error at address 0x{:05X}: {:?}", addr32, e);
+                if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                    log::warn!("Memory read error at address 0x{:05X}: {:?}", addr32, e);
+                }
                 return 0xFF;
             }
         }
@@ -330,18 +335,22 @@ impl DataBus {
                         Ok(()) =>
                         {
                             #[cfg(debug_assertions)]
-                            if log::log_enabled!(log::Level::Debug) {
+                            if LOGGING_ENABLED.load(Ordering::Relaxed) {
                                 log::debug!("VRam address 0x{:05X}", addr32);
                             }
                         }
                         Err(e) => {
-                            log::warn!("{:?}", e);
+                            if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                                log::warn!("{:?}", e);
+                            }
                         }
                     }
                 }
             }
             Err(e) => {
-                log::warn!("Memory write error at address 0x{:05X}: {:?}", addr32, e);
+                if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                    log::warn!("Memory write error at address 0x{:05X}: {:?}", addr32, e);
+                }
             }
         }
     }
@@ -652,9 +661,24 @@ impl DataBus {
         let write8_pair: PortsPair = (range, PortsCalleeId::PostWrite);
         (read8_pair, write8_pair)
     }
+}
 
-    #[allow(unused)]
+#[allow(unused)]
+#[cfg(debug_assertions)]
+impl DataBus {
     pub fn post_code(&self) -> u8 {
         return self.post_code;
+    }
+
+    pub fn set_pic_state(&self, pic_state: &mut Pic8259State) {
+        self.pic8259.set_state(pic_state);
+    }
+
+    pub fn dump_memory(&self, filename: &str) {
+        if let Err(e) = self.memmap.dump_memory(filename) {
+            if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                log::error!("dump_memory() failed: {:?}", e);
+            }
+        }
     }
 }

@@ -1,3 +1,6 @@
+#[cfg(debug_assertions)]
+use std::sync::atomic::Ordering;
+
 use super::{
     _Machine, BootDrive, Machine, Timing,
     cpu::{regax, regbp, regbx, regcs, regcx, regdi, regds, regdx, reges, regsi, regsp, regss},
@@ -7,7 +10,7 @@ use crate::types::TimerCalleeId;
 use anyhow::Result;
 
 #[cfg(debug_assertions)]
-use crate::cpu_logger::ms_write_prototype_log;
+use crate::{LOGFILE_OUTPUT_ENABLED, LOGGING_ENABLED, cpu_logger::ms_write_prototype_log};
 
 impl Machine {
     pub fn timing_clone(&mut self) -> Timing {
@@ -80,10 +83,9 @@ impl _Machine {
                     }
                 }
                 #[cfg(debug_assertions)]
-                if log::log_enabled!(log::Level::Debug) {
+                if LOGGING_ENABLED.load(Ordering::Relaxed) {
                     self.log_machine_state(opcode, docontinue, true);
                 }
-
             }
             {
                 self.cpu.increase_totalexec(); // += 1;
@@ -383,17 +385,19 @@ impl _Machine {
                         self.cpu.intcall(&mut self.databus, 6); /* trip invalid opcode exception. this occurs on the 80186+, 8086/8088 CPUs treat them as NOPs. */
                         /* technically they aren't exactly like NOPs in most cases, but for our pursoses, that's accurate enough. */
                         #[cfg(debug_assertions)]
-                        log::warn!(
-                            "Invalid opcode {:02X}h exception at {:04X}:{:04X}",
-                            opcode,
-                            self.cpu.segregs(regcs),
-                            self.cpu.firstip()
-                        );
+                        if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                            log::warn!(
+                                "Invalid opcode {:02X}h exception at {:04X}:{:04X}",
+                                opcode,
+                                self.cpu.segregs(regcs),
+                                self.cpu.firstip()
+                            );
+                        }
                     }
                 }
             }
             #[cfg(debug_assertions)]
-            if log::log_enabled!(log::Level::Debug) {
+            if LOGGING_ENABLED.load(Ordering::Relaxed) {
                 self.log_machine_state(opcode, docontinue, false);
             }
 
@@ -537,41 +541,47 @@ impl _Machine {
 
 #[cfg(debug_assertions)]
 impl _Machine {
-    fn set_state(&mut self, opcode: u8) {
-        self.state.opcode = opcode;
-        self.state.a_reg.word = self.cpu.register16(regax);
-        self.state.c_reg.word = self.cpu.register16(regcx);
-        self.state.d_reg.word = self.cpu.register16(regdx);
-        self.state.b_reg.word = self.cpu.register16(regbx);
-        self.state.code_seg = self.cpu.segregs(regcs);
-        self.state.data_seg = self.cpu.segregs(regds);
-        self.state.stack_seg = self.cpu.segregs(regss);
-        self.state.extra_seg = self.cpu.segregs(reges);
-        self.state.stack_ptr = self.cpu.register16(regsp);
-        self.state.base_ptr = self.cpu.register16(regbp);
-        self.state.src_idx = self.cpu.register16(regsi);
-        self.state.dst_idx = self.cpu.register16(regdi);
-        self.state.inst_ptr = self.cpu.ip();
-        self.state.flags.bits = self.cpu.build_flags_word();
-        let sp = self.state.stack_ptr as u32;
-        let addr = ((self.state.stack_seg as u32) << 4) | sp;
-        let size = if sp == 0 { 0 } else { 0xF000 - sp };
+    fn cpu_set_state(&mut self, opcode: u8) {
+        self.state.cpu_state.opcode = opcode;
+        self.state.cpu_state.a_reg.word = self.cpu.register16(regax);
+        self.state.cpu_state.c_reg.word = self.cpu.register16(regcx);
+        self.state.cpu_state.d_reg.word = self.cpu.register16(regdx);
+        self.state.cpu_state.b_reg.word = self.cpu.register16(regbx);
+        self.state.cpu_state.code_seg = self.cpu.segregs(regcs);
+        self.state.cpu_state.data_seg = self.cpu.segregs(regds);
+        self.state.cpu_state.stack_seg = self.cpu.segregs(regss);
+        self.state.cpu_state.extra_seg = self.cpu.segregs(reges);
+        self.state.cpu_state.stack_ptr = self.cpu.register16(regsp);
+        self.state.cpu_state.base_ptr = self.cpu.register16(regbp);
+        self.state.cpu_state.src_idx = self.cpu.register16(regsi);
+        self.state.cpu_state.dst_idx = self.cpu.register16(regdi);
+        self.state.cpu_state.inst_ptr = self.cpu.ip();
+        self.state.cpu_state.flags.bits = self.cpu.build_flags_word();
+        let sp = self.state.cpu_state.stack_ptr as u32;
+        let addr = ((self.state.cpu_state.stack_seg as u32) << 4) | sp;
+        let size = (0x10000u32 - sp).min(16);
         for i in 0u32..16 {
-            self.state.stack[i as usize] = if i < size {
+            self.state.cpu_state.stack[i as usize] = if i < size {
                 self.databus.read8(addr + i)
             } else {
                 0
             };
         }
-        self.state.post_code = self.databus.post_code();
-        self.state.mod_reg_rm = self.cpu.mod_reg_rm();
+        self.state.cpu_state.post_code = self.databus.post_code();
+        self.state.cpu_state.mod_reg_rm = self.cpu.mod_reg_rm();
     }
 
     fn log_machine_state(&mut self, opcode: u8, docontinue: bool, is_pre: bool) {
-        if !is_pre || (!docontinue && !self.repeating) {
-            self.set_state(opcode);
+        if is_pre {
+            self.state.cpu_state.prefix = if docontinue { 0 } else { opcode };
+            return;
+        }
+        self.cpu_set_state(opcode);
+        if self.state.has_pic_state {
+            self.databus.set_pic_state(&mut self.state.pic_state);
+        }
+        if LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed) {
             unsafe { ms_write_prototype_log(&mut self.state) };
         }
-        self.repeating = self.cpu.reptype() != 0;
     }
 }

@@ -840,7 +840,7 @@ impl Cpu {
         if (self.temp2 & 0x8000) == 0x8000 {
             self.temp2 = self.temp2 | 0xFFFF0000;
         }
-        self.temp3 = self.temp1 * self.temp2;
+        self.temp3 = self.temp1.wrapping_mul(self.temp2);
         self.set_reg16(self.reg, (self.temp3 & 0xFFFF) as u16);
         if (self.temp3 & 0xFFFF0000) != 0 {
             self.cf = 1;
