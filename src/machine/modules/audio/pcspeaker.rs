@@ -70,7 +70,21 @@ impl PcSpeaker {
         }
     }
 
-    // pub fn getSample(&self) -> i16 {
-    //     self.0.borrow().amplitude
-    // }
+    pub fn amplitude(&self) -> i16 {
+        if self.gateSelect == PC_SPEAKER_USE_TIMER2 {
+            if self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
+                && self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
+            {
+                5000
+            } else {
+                -5000
+            }
+        } else {
+            if self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
+                5000
+            } else {
+                -5000
+            }
+        }
+    }
 }

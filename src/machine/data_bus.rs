@@ -185,6 +185,10 @@ impl DataBus {
         self.pcspeaker.tick();
     }
 
+    pub fn speaker_sample(&self) -> i16 {
+        self.pcspeaker.amplitude()
+    }
+
     pub fn set_pcspeaker_gatestate(&mut self, gate: u8, value: u8) {
         self.pcspeaker.setGateState(gate, value);
     }

@@ -85,7 +85,7 @@ impl Pit8253 {
                     }
                     3 => {
                         //square wave generator
-                        self.counter[i] = self.counter[i].wrapping_sub(50);
+                        self.counter[i] = self.counter[i].wrapping_sub(25);
                         if self.counter[i] <= 0 {
                             let reload = self.reload[i].max(1);
                             let mut toggle_count = 0;

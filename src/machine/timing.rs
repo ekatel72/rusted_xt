@@ -40,10 +40,6 @@ impl Timing {
                 if cur >= (previous + interval) {
                     if enabled {
                         callees.push(callee_id);
-                        // if let Some(res) = cb.borrow_mut()(machine) {
-                        //     requests.push(res);
-                        // }
-
                         let mut ref_mut = self.0.borrow_mut();
                         ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
                         let previous = previous + interval;
@@ -55,13 +51,6 @@ impl Timing {
             }
         }
         callees
-        // for req in requests {
-        //     if req.enabled {
-        //         self.timerEnable(req.id);
-        //     } else {
-        //         self.timerDisable(req.id);
-        //     }
-        // }
     }
 
     pub fn addTimer(&mut self, mut timer: Timer) -> u32 {

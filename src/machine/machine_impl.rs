@@ -491,7 +491,7 @@ impl _Machine {
     }
 
     pub fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
-        SdlAudio::updateSampleTiming(sdl_audio);
+        SdlAudio::update_sample_timing(sdl_audio);
     }
 
     pub fn do_irq_i8259(&mut self, val: u8) {
@@ -502,9 +502,9 @@ impl _Machine {
         self.config.get().unwrap().speed
     }
 
-    // pub fn speaker_sample(&self) -> i16 {
-    //     self.pcspeaker.getSample()
-    // }
+    pub fn speaker_sample(&self) -> i16 {
+        self.databus.speaker_sample()
+    }
 
     // pub fn mixBlaster(&self) -> u8 {
     //     self.mixBlaster

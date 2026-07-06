@@ -1,4 +1,5 @@
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::{SdlAudio, SdlConsole};
 use crate::{
@@ -39,11 +40,14 @@ impl SdlTiming {
             };
             if cur >= (previous + interval) {
                 if enabled {
+                    let mut p = previous;
+                    while cur >= p + interval {
+                        callees.push(callee_id.clone());
+                        p += interval;
+                    }
                     let mut ref_mut = self.0.borrow_mut();
-                    callees.push(callee_id);
-                    ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
-                    let previous = previous + interval;
-                    if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
+                    ref_mut.timers.get_mut(tmr_idx).unwrap().previous = p;
+                    if cur.wrapping_sub(previous) >= (interval * 100) {
                         ref_mut.timers.get_mut(tmr_idx).unwrap().previous = cur;
                     }
                 }
