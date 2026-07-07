@@ -1,5 +1,263 @@
 #![allow(unused)]
 
+/* these come from the Intel 80186 datasheet */
+pub(super) const CYCLES_80186: [u16; 189] = [
+    45, 28, /* exception, IRET */
+    0, 2, 4, 3, /* INTs */
+    2, /* segment overrides */
+    2, 2, 3, /* flag operations */
+    8, 7, 19, 15, /* arithmetic adjusts */
+    4, 4, /* decimal adjusts */
+    2, 4, /* sign extension */
+    2, 18, 6, 2, 6, 11, /* misc */
+    14, 14, 14, /* direct JMPs */
+    11, 17, 26, /* indirect JMPs */
+    15, 23, /* direct CALLs */
+    13, 19, 38, /* indirect CALLs */
+    16, 22, 18, 25, /* returns */
+    4, 13, 5, 15, /* conditional JMPs */
+    6, 16, 6, 16, /* loops */
+    10, 10, 8, 8, /* port reads */
+    9, 9, 7, 7, /* port writes */
+    2, 9, 12, /* move, 8-bit */
+    3, 12, /* move, 8-bit immediate */
+    2, 9, 12, /* move, 16-bit */
+    4, 13, /* move, 16-bit immediate */
+    8, 8, 9, 9, /* move, AL/AX memory */
+    2, 11, 2, 11, /* move, segment registers */
+    4, 17, /* exchange, 8-bit */
+    4, 17, 3, /* exchange, 16-bit */
+    10, 16, 9, 9, /* pushes */
+    10, 20, 8, 8, /* pops */
+    3, 10, 10, /* ALU ops, 8-bit */
+    4, 16, 10, /* ALU ops, 8-bit immediate */
+    3, 10, 10, /* ALU ops, 16-bit */
+    4, 16, 10, /* ALU ops, 16-bit immediate */
+    4, 16, 10, /* ALU ops, 16-bit w/8-bit immediate */
+    26, 35, 32, 41, /* MUL */
+    25, 34, 31, 40, /* IMUL */
+    29, 38, 35, 44, /* DIV */
+    44, 53, 50, 59, /* IDIV */
+    3, 3, 15, 15, /* INC/DEC */
+    3, 3, 10, 10, /* NEG/NOT */
+    2, 5, 1, /* reg shift/rotate */
+    15, 17, 1, /* m8 shift/rotate */
+    15, 17, 1, /* m16 shift/rotate */
+    22, 5, 22, /* CMPS 8-bit */
+    22, 5, 22, /* CMPS 16-bit */
+    15, 5, 15, /* SCAS 8-bit */
+    15, 5, 15, /* SCAS 16-bit */
+    12, 6, 11, /* LODS 8-bit */
+    12, 6, 11, /* LODS 16-bit */
+    10, 6, 9, /* STOS 8-bit */
+    10, 6, 9, /* STOS 16-bit */
+    14, 8, 8, /* MOVS 8-bit */
+    14, 8, 8, /* MOVS 16-bit */
+    14, 8, 8, /* (80186) INS 8-bit */
+    14, 8, 8, /* (80186) INS 16-bit */
+    14, 8, 8, /* (80186) OUTS 8-bit */
+    14, 8, 8, /* (80186) OUTS 16-bit */
+    14, 68, 83, /* (80186) PUSH immediate, PUSHA/POPA */
+    22, 29, /* (80186) IMUL immediate 8-bit */
+    25, 32, /* (80186) IMUL immediate 16-bit */
+    15, 25, 4, 16, 8,  /* (80186) ENTER/LEAVE */
+    33, /* (80186) BOUND */
+];
+/* these come from the MAME Project */
+#[repr(u8)]
+#[derive(Copy, Clone)]
+pub(super) enum TimingType {
+    Exception = 0,
+    Iret = 1,
+    Int3,
+    IntImm,
+    IntoNt,
+    IntoT,
+    Override,
+    FlagOps,
+    Lahf,
+    Sahf,
+    Aaa,
+    Aas,
+    Aam,
+    Aad,
+    Daa,
+    Das,
+    Cbw,
+    Cwd,
+    Hlt,
+    LoadPtr,
+    Lea,
+    Nop,
+    Wait,
+    Xlat,
+    JmpShort,
+    JmpNear,
+    JmpFar,
+    JmpR16,
+    JmpM16,
+    JmpM32,
+    CallNear,
+    CallFar,
+    CallR16,
+    CallM16,
+    CallM32,
+    RetNear,
+    RetFar,
+    RetNearImm,
+    RetFarImm,
+    JccNt,
+    JccT,
+    JcxzNt,
+    JcxzT,
+    LoopNt,
+    LoopT,
+    LoopeNt,
+    LoopeT,
+    InImm8,
+    InImm16,
+    InDx8,
+    InDx16,
+    OutImm8,
+    OutImm16,
+    OutDx8,
+    OutDx16,
+    MovRr8,
+    MovRm8,
+    MovMr8,
+    MovRi8,
+    MovMi8,
+    MovRr16,
+    MovRm16,
+    MovMr16,
+    MovRi16,
+    MovMi16,
+    MovAm8,
+    MovAm16,
+    MovMa8,
+    MovMa16,
+    MovSr,
+    MovSm,
+    MovRs,
+    MovMs,
+    XchgRr8,
+    XchgRm8,
+    XchgRr16,
+    XchgRm16,
+    XchgAr16,
+    PushR16,
+    PushM16,
+    PushSeg,
+    Pushf,
+    PopR16,
+    PopM16,
+    PopSeg,
+    Popf,
+    AluRr8,
+    AluRm8,
+    AluMr8,
+    AluRi8,
+    AluMi8,
+    AluMi8Ro,
+    AluRr16,
+    AluRm16,
+    AluMr16,
+    AluRi16,
+    AluMi16,
+    AluMi16Ro,
+    AluR16i8,
+    AluM16i8,
+    AluM16i8Ro,
+    MulR8,
+    MulR16,
+    MulM8,
+    MulM16,
+    ImulR8,
+    ImulR16,
+    ImulM8,
+    ImulM16,
+    DivR8,
+    DivR16,
+    DivM8,
+    DivM16,
+    IdivR8,
+    IdivR16,
+    IdivM8,
+    IdivM16,
+    IncdecR8,
+    IncdecR16,
+    IncdecM8,
+    IncdecM16,
+    NegnotR8,
+    NegnotR16,
+    NegnotM8,
+    NegnotM16,
+    RotReg1,
+    RotRegBase,
+    RotRegBit,
+    RotM8_1,
+    RotM8Base,
+    RotM8Bit,
+    RotM16_1,
+    RotM16Base,
+    RotM16Bit,
+    Cmps8,
+    RepCmps8Base,
+    RepCmps8Count,
+    Cmps16,
+    RepCmps16Base,
+    RepCmps16Count,
+    Scas8,
+    RepScas8Base,
+    RepScas8Count,
+    Scas16,
+    RepScas16Base,
+    RepScas16Count,
+    Lods8,
+    RepLods8Base,
+    RepLods8Count,
+    Lods16,
+    RepLods16Base,
+    RepLods16Count,
+    Stos8,
+    RepStos8Base,
+    RepStos8Count,
+    Stos16,
+    RepStos16Base,
+    RepStos16Count,
+    Movs8,
+    RepMovs8Base,
+    RepMovs8Count,
+    Movs16,
+    RepMovs16Base,
+    RepMovs16Count,
+    Ins8,
+    RepIns8Base,
+    RepIns8Count,
+    Ins16,
+    RepIns16Base,
+    RepIns16Count,
+    Outs8,
+    RepOuts8Base,
+    RepOuts8Count,
+    Outs16,
+    RepOuts16Base,
+    RepOuts16Count,
+    PushImm,
+    Pusha,
+    Popa,
+    ImulRri8,
+    ImulRmi8,
+    ImulRri16,
+    ImulRmi16,
+    Enter0,
+    Enter1,
+    EnterBase,
+    EnterCount,
+    Leave,
+    Bound,
+}
+
 use crate::machine::{
     _Machine,
     memory_map::{MemoryError, MemoryMap},
@@ -86,6 +344,7 @@ pub struct Cpu {
     pub(super) trap_toggle: bool,
     pub(super) totalexec: u64,
     pub(super) firstip: u16,
+    pub(super) cycles: u64,
 }
 
 impl Cpu {
@@ -145,6 +404,7 @@ impl Cpu {
             trap_toggle: false,
             totalexec: 0,
             firstip: 0,
+            cycles: 0,
         }
     }
 
@@ -297,5 +557,18 @@ impl Cpu {
             | (self.ifl as u16) << 9
             | (self.df as u16) << 10
             | (self.of as u16) << 11
+    }
+
+    pub fn cycles(&self) -> u64 {
+        self.cycles
+    }
+
+    pub fn add_cycles(&mut self, cycles: u16) {
+        self.cycles += cycles as u64;
+    }
+
+    pub fn add_cycles_m(&mut self, reg_cyl: u16, mem_cyl: u16) {
+        let cycles = if self.mode == 0b11 { reg_cyl } else { mem_cyl };
+        self.cycles += cycles as u64;
     }
 }

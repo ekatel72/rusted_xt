@@ -1,1122 +1,13 @@
 use super::cpu_state::{
     Cpu, regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regcx, regdh, regdi,
-    regdl, regds, regdx, reges, regsi, regsp, regss,
+    regdl, regds, regdx, reges, regsi, regsp,
 };
-use crate::machine::data_bus::DataBus;
+use crate::machine::{
+    cpu::{CYCLES_80186, TimingType},
+    data_bus::DataBus,
+};
 
 impl Cpu {
-    #[inline]
-    pub fn x2E(&mut self) {
-        /* segment self.segregs[regcs] */
-        self.useseg = self.segregs[regcs];
-        self.segoverride = true;
-    }
-    #[inline]
-    pub fn x3E(&mut self) {
-        /* segment self.segregs[regds] */
-        self.useseg = self.segregs[regds];
-        self.segoverride = true;
-    }
-    #[inline]
-    pub fn x26(&mut self) {
-        /* segment self.segregs[reges] */
-        self.useseg = self.segregs[reges];
-        self.segoverride = true;
-    }
-    #[inline]
-    pub fn x36(&mut self) {
-        /* segment self.segregs[regss] */
-        self.useseg = self.segregs[regss];
-        self.segoverride = true;
-    }
-    #[inline]
-    pub fn xF3(&mut self) {
-        /* REP/REPE/REPZ */
-        self.reptype = 1;
-    }
-    #[inline]
-    pub fn xF2(&mut self) {
-        /* REPNE/REPNZ */
-        self.reptype = 2;
-    }
-    #[inline]
-    pub fn x00(&mut self, databus: &mut DataBus) {
-        /* 00 ADD Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_add8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x01(&mut self, databus: &mut DataBus) {
-        /* 01 ADD Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_add16();
-        self.writerm16(databus, self.rm, self.res16 as u16);
-    }
-    #[inline]
-    pub fn x02(&mut self, databus: &mut DataBus) {
-        /* 02 ADD Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_add8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x03(&mut self, databus: &mut DataBus) {
-        /* 03 ADD Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_add16();
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x04(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 04 ADD self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_add8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x05(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 05 ADD self.regs.wordregs[regax] Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_add16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x08(&mut self, databus: &mut DataBus) {
-        /* 08 OR Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_or8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x09(&mut self, databus: &mut DataBus) {
-        /* 09 OR Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_or16();
-        self.writerm16(databus, self.rm, self.res16);
-    }
-    #[inline]
-    pub fn x0A(&mut self, databus: &mut DataBus) {
-        /* 0A OR Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_or8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x0B(&mut self, databus: &mut DataBus) {
-        /* 0B OR Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_or16();
-        if self.oper1 == 0xF802 && self.oper2 == 0xF802 {
-            self.sf = 0; /* cheap hack to make Wolf 3D think we're a 286 so it plays */
-        }
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x0C(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 0C OR self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_or8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x0D(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 0D OR eAX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_or16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x10(&mut self, databus: &mut DataBus) {
-        /* 10 ADC Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_adc8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x11(&mut self, databus: &mut DataBus) {
-        /* 11 ADC Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_adc16();
-        self.writerm16(databus, self.rm, self.res16);
-    }
-    #[inline]
-    pub fn x12(&mut self, databus: &mut DataBus) {
-        /* 12 ADC Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_adc8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x13(&mut self, databus: &mut DataBus) {
-        /* 13 ADC Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_adc16();
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x14(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 14 ADC self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_adc8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x15(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 15 ADC eAX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_adc16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x18(&mut self, databus: &mut DataBus) {
-        /* 18 SBB Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_sbb8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x19(&mut self, databus: &mut DataBus) {
-        /* 19 SBB Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_sbb16();
-        self.writerm16(databus, self.rm, self.res16);
-    }
-    #[inline]
-    pub fn x1A(&mut self, databus: &mut DataBus) {
-        /* 1A SBB Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_sbb8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x1B(&mut self, databus: &mut DataBus) {
-        /* 1B SBB Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_sbb16();
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x1C(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 1C SBB self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_sbb8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x1D(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 1D SBB eAX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_sbb16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x20(&mut self, databus: &mut DataBus) {
-        /* 20 AND Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_and8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x21(&mut self, databus: &mut DataBus) {
-        /* 21 AND Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_and16();
-        self.writerm16(databus, self.rm, self.res16);
-    }
-    #[inline]
-    pub fn x22(&mut self, databus: &mut DataBus) {
-        /* 22 AND Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_and8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x23(&mut self, databus: &mut DataBus) {
-        /* 23 AND Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_and16();
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x24(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 24 AND self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_and8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x25(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 25 AND eAX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_and16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    pub fn x27(&mut self) {
-        unsafe {
-            /* 27 DAA */
-            let old_al: u8;
-            old_al = self.regs.byteregs[regal];
-            if ((self.regs.byteregs[regal] & 0x0F) > 9) || self.af != 0 {
-                self.oper1 = self.regs.byteregs[regal] as u16 + 0x06;
-                self.regs.byteregs[regal] = (self.oper1 & 0xFF) as u8;
-                if self.oper1 & 0xFF00 != 0 {
-                    self.cf = 1;
-                }
-                if (self.oper1 & 0x000F) < ((old_al as u16) & 0x0F) {
-                    self.af = 1;
-                }
-            }
-            if ((self.regs.byteregs[regal] & 0xF0) > 0x90) || self.cf != 0 {
-                self.oper1 = self.regs.byteregs[regal] as u16 + 0x60;
-                self.regs.byteregs[regal] = (self.oper1 & 0xFF) as u8;
-                self.cf = if self.oper1 & 0xFF00 != 0 { 1 } else { 0 };
-            }
-            self.flag_szp8(self.regs.byteregs[regal]);
-        }
-    }
-    #[inline]
-    pub fn x28(&mut self, databus: &mut DataBus) {
-        /* 28 SUB Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_sub8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x29(&mut self, databus: &mut DataBus) {
-        /* 29 SUB Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_sub16();
-        self.writerm16(databus, self.rm, self.res16);
-    }
-    #[inline]
-    pub fn x2A(&mut self, databus: &mut DataBus) {
-        /* 2A SUB Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_sub8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x2B(&mut self, databus: &mut DataBus) {
-        /* 2B SUB Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_sub16();
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x2C(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 2C SUB self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_sub8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x2D(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 2D SUB eAX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_sub16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    pub fn x2F(&mut self) {
-        unsafe {
-            /* 2F DAS */
-            let old_al = self.regs.byteregs[regal];
-            let old_cf = self.cf;
-            if ((old_al & 0x0F) > 9) || self.af != 0 {
-                self.cf = if old_cf != 0 || (old_al & 0x0F) < 6 {
-                    1
-                } else {
-                    0
-                };
-                self.oper1 = (old_al as u16).wrapping_sub(0x06);
-                self.regs.byteregs[regal] = (self.oper1 & 0xFF) as u8;
-                self.af = 1;
-            } else {
-                self.af = 0;
-                self.cf = old_cf;
-            }
-            if old_al > 0x99 || old_cf != 0 {
-                self.oper1 = (self.regs.byteregs[regal] as u16).wrapping_sub(0x60);
-                self.regs.byteregs[regal] = (self.oper1 & 0xFF) as u8;
-                self.cf = 1;
-            } else {
-                self.cf = 0;
-            }
-            self.flag_szp8(self.regs.byteregs[regal]);
-        }
-    }
-    #[inline]
-    pub fn x30(&mut self, databus: &mut DataBus) {
-        /* 30 XOR Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.op_xor8();
-        self.writerm8(databus, self.rm, self.res8);
-    }
-    #[inline]
-    pub fn x31(&mut self, databus: &mut DataBus) {
-        /* 31 XOR Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.op_xor16();
-        self.writerm16(databus, self.rm, self.res16);
-    }
-    #[inline]
-    pub fn x32(&mut self, databus: &mut DataBus) {
-        /* 32 XOR Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.op_xor8();
-        self.set_reg8(self.reg, self.res8 as u16);
-    }
-    #[inline]
-    pub fn x33(&mut self, databus: &mut DataBus) {
-        /* 33 XOR Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.op_xor16();
-        self.set_reg16(self.reg, self.res16);
-    }
-    #[inline]
-    pub fn x34(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 34 XOR self.regs.byteregs[regal] Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.op_xor8();
-            self.regs.byteregs[regal] = self.res8;
-        }
-    }
-    #[inline]
-    pub fn x35(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 35 XOR eAX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.op_xor16();
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    pub fn x37(&mut self) {
-        unsafe {
-            /* 37 AAA ASCII */
-            if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af != 0) {
-                self.regs.wordregs[regax] = self.regs.wordregs[regax].wrapping_add(0x106);
-                self.af = 1;
-                self.cf = 1;
-            } else {
-                self.af = 0;
-                self.cf = 0;
-            }
-            self.regs.byteregs[regal] = self.regs.byteregs[regal] & 0xF;
-            self.flag_szp8(self.regs.byteregs[regal]);
-        }
-    }
-    #[inline]
-    pub fn x38(&mut self, databus: &mut DataBus) {
-        /* 38 CMP Eb Gb */
-        self.modregrm(databus);
-        self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = self.reg8(self.reg);
-        self.flag_sub8(self.oper1b, self.oper2b);
-    }
-    #[inline]
-    pub fn x39(&mut self, databus: &mut DataBus) {
-        /* 39 CMP Ev Gv */
-        self.modregrm(databus);
-        self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = self.reg16(self.reg);
-        self.flag_sub16(self.oper1, self.oper2);
-    }
-    #[inline]
-    pub fn x3A(&mut self, databus: &mut DataBus) {
-        /* 3A CMP Gb Eb */
-        self.modregrm(databus);
-        self.oper1b = self.reg8(self.reg);
-        self.oper2b = self.readrm8(databus, self.rm);
-        self.flag_sub8(self.oper1b, self.oper2b);
-    }
-    #[inline]
-    pub fn x3B(&mut self, databus: &mut DataBus) {
-        /* 3B CMP Gv Ev */
-        self.modregrm(databus);
-        self.oper1 = self.reg16(self.reg);
-        self.oper2 = self.readrm16(databus, self.rm);
-        self.flag_sub16(self.oper1, self.oper2);
-    }
-    #[inline]
-    pub fn x3C(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 3C CMP AL Ib */
-            self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
-            self.step_ip(1);
-            self.flag_sub8(self.oper1b, self.oper2b);
-        }
-    }
-    #[inline]
-    pub fn x3D(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 3D CMP AX Iv */
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-            self.flag_sub16(self.oper1, self.oper2);
-        }
-    }
-    pub fn x3F(&mut self) {
-        unsafe {
-            /* 3F AAS ASCII */
-            if ((self.regs.byteregs[regal] & 0xF) > 9) || (self.af == 1) {
-                self.regs.wordregs[regax] = self.regs.wordregs[regax].wrapping_sub(6);
-                self.regs.byteregs[regah] = (self.regs.byteregs[regah]).wrapping_sub(1);
-                self.af = 1;
-                self.cf = 1;
-            } else {
-                self.af = 0;
-                self.cf = 0;
-            }
-            self.regs.byteregs[regal] = self.regs.byteregs[regal] & 0xF;
-        }
-    }
-    #[inline]
-    pub fn x40(&mut self) {
-        unsafe {
-            /* 40 INC eAX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x41(&mut self) {
-        unsafe {
-            /* 41 INC eCX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regcx];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regcx] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x42(&mut self) {
-        unsafe {
-            /* 42 INC eDX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regdx];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regdx] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x43(&mut self) {
-        unsafe {
-            /* 43 INC eBX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regbx];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regbx] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x44(&mut self) {
-        unsafe {
-            /* 44 INC eSP */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regsp];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regsp] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x45(&mut self) {
-        unsafe {
-            /* 45 INC eBP */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regbp];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regbp] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x46(&mut self) {
-        unsafe {
-            /* 46 INC eSI */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regsi];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regsi] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x47(&mut self) {
-        unsafe {
-            /* 47 INC eDI */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regdi];
-            self.oper2 = 1;
-            self.op_add16();
-            self.cf = oldcf;
-            self.regs.wordregs[regdi] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x48(&mut self) {
-        unsafe {
-            /* 48 DEC eAX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regax] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x49(&mut self) {
-        unsafe {
-            /* 49 DEC eCX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regcx];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regcx] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x4A(&mut self) {
-        unsafe {
-            /* 4A DEC eDX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regdx];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regdx] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x4B(&mut self) {
-        unsafe {
-            /* 4B DEC eBX */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regbx];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regbx] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x4C(&mut self) {
-        unsafe {
-            /* 4C DEC eSP */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regsp];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regsp] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x4D(&mut self) {
-        unsafe {
-            /* 4D DEC eBP */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regbp];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regbp] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x4E(&mut self) {
-        unsafe {
-            /* 4E DEC eSI */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regsi];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regsi] = self.res16;
-        }
-    }
-    #[inline]
-    pub fn x4F(&mut self) {
-        unsafe {
-            /* 4F DEC eDI */
-            let oldcf = self.cf;
-            self.oper1 = self.regs.wordregs[regdi];
-            self.oper2 = 1;
-            self.op_sub16();
-            self.cf = oldcf;
-            self.regs.wordregs[regdi] = self.res16;
-        }
-    }
-    pub fn x60(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 60 PUSHA (80186+) */
-            self.oldsp = self.regs.wordregs[regsp];
-            self.push(databus, self.regs.wordregs[regax]);
-            self.push(databus, self.regs.wordregs[regcx]);
-            self.push(databus, self.regs.wordregs[regdx]);
-            self.push(databus, self.regs.wordregs[regbx]);
-            self.push(databus, self.oldsp);
-            self.push(databus, self.regs.wordregs[regbp]);
-            self.push(databus, self.regs.wordregs[regsi]);
-            self.push(databus, self.regs.wordregs[regdi]);
-        }
-    }
-    pub fn x61(&mut self, databus: &mut DataBus) {
-        unsafe {
-            /* 61 POPA (80186+) */
-            self.regs.wordregs[regdi] = self.pop(databus);
-            self.regs.wordregs[regsi] = self.pop(databus);
-            self.regs.wordregs[regbp] = self.pop(databus);
-            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(2);
-            self.regs.wordregs[regbx] = self.pop(databus);
-            self.regs.wordregs[regdx] = self.pop(databus);
-            self.regs.wordregs[regcx] = self.pop(databus);
-            self.regs.wordregs[regax] = self.pop(databus);
-        }
-    }
-    pub fn x62(&mut self, databus: &mut DataBus) {
-        /* 62 BOUND Gv, Ev (80186+) */
-        self.modregrm(databus);
-        self.calculate_effective_address(self.rm);
-        if Self::signext32(self.reg16(self.reg) as i16)
-            < Self::signext32(
-                databus.read_seg16((self.ea >> 4) as u16, (self.ea & 15) as u16) as i16,
-            )
-        {
-            self.intcall(databus, 5); //bounds check exception
-        } else {
-            self.ea = self.ea.wrapping_add(2);
-            if Self::signext32((self.reg16(self.reg)) as i16)
-                > Self::signext32(
-                    databus.read_seg16((self.ea >> 4) as u16, (self.ea & 15) as u16) as i16,
-                )
-            {
-                self.intcall(databus, 5); //bounds check exception
-            }
-        }
-    }
-    #[inline]
-    pub fn x68(&mut self, databus: &mut DataBus) {
-        /* 68 PUSH Iv (80186+) */
-        let v = databus.read_seg16(self.segregs[regcs], self.ip);
-        self.push(databus, v);
-        self.step_ip(2);
-    }
-    pub fn x69(&mut self, databus: &mut DataBus) {
-        /* 69 IMUL Gv Ev Iv (80186+) */
-        self.modregrm(databus);
-        self.temp1 = self.readrm16(databus, self.rm) as u32;
-        self.temp2 = databus.read_seg16(self.segregs[regcs], self.ip) as u32;
-        self.step_ip(2);
-        if (self.temp1 & 0x8000) == 0x8000 {
-            self.temp1 = self.temp1 | 0xFFFF0000;
-        }
-        if (self.temp2 & 0x8000) == 0x8000 {
-            self.temp2 = self.temp2 | 0xFFFF0000;
-        }
-        self.temp3 = self.temp1.wrapping_mul(self.temp2);
-        self.set_reg16(self.reg, (self.temp3 & 0xFFFF) as u16);
-        if (self.temp3 & 0xFFFF0000) != 0 {
-            self.cf = 1;
-            self.of = 1;
-        } else {
-            self.cf = 0;
-            self.of = 0;
-        }
-    }
-    #[inline]
-    pub fn x6A(&mut self, databus: &mut DataBus) {
-        /* 6A PUSH Ib (80186+) */
-        let v = databus.read_seg8(self.segregs[regcs], self.ip);
-        self.push(databus, Self::signext(v) as u16);
-        self.step_ip(1);
-    }
-    pub fn x6B(&mut self, databus: &mut DataBus) {
-        /* 6B IMUL Gv Eb Ib (80186+) */
-        self.modregrm(databus);
-        self.temp1 = self.readrm16(databus, self.rm) as u32;
-        self.temp2 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as i32 as u32;
-        self.step_ip(1);
-        if (self.temp1 & 0x8000) == 0x8000 {
-            self.temp1 = self.temp1 | 0xFFFF0000;
-        }
-        if (self.temp2 & 0x8000) == 0x8000 {
-            self.temp2 = self.temp2 | 0xFFFF0000;
-        }
-
-        self.temp3 = self.temp1.wrapping_mul(self.temp2);
-        self.set_reg16(self.reg, (self.temp3 & 0xFFFF) as u16);
-        if self.temp3 & 0xFFFF0000 != 0 {
-            self.cf = 1;
-            self.of = 1;
-        } else {
-            self.cf = 0;
-            self.of = 0;
-        }
-    }
-    pub fn x6C(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
-        unsafe {
-            /* 6C INSB */
-            if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
-                return;
-            }
-            let z = databus.read_ports8(self.regs.wordregs[regdx]);
-            databus.write_seg8(self.segregs[reges], self.regs.wordregs[regdi], z);
-            if self.df != 0 {
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
-            } else {
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_add(1);
-            }
-            if self.reptype != 0 {
-                self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
-            }
-
-            *loopcount = loopcount.wrapping_add(1);
-            if self.reptype == 0 {
-                return;
-            }
-            self.ip = self.firstip;
-        }
-    }
-    pub fn x6D(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
-        unsafe {
-            /* 6D INSW */
-            if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
-                return;
-            }
-            let z = databus.read_ports8(self.regs.wordregs[regdx]) as u16;
-            databus.write_seg16(self.segregs[reges], self.regs.wordregs[regdi], z);
-            if self.df != 0 {
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
-            } else {
-                self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_add(2);
-            }
-            if self.reptype != 0 {
-                self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
-            }
-            *loopcount = loopcount.wrapping_add(1);
-            if self.reptype == 0 {
-                return;
-            }
-            self.ip = self.firstip;
-        }
-    }
-    pub fn x6E(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
-        unsafe {
-            /* 6E OUTSB */
-            if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
-                return;
-            }
-            let v = databus.read_seg8(self.useseg, self.regs.wordregs[regsi]);
-            databus.write_ports8(self.regs.wordregs[regdx], v);
-            if self.df != 0 {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
-            } else {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_add(1);
-            }
-            if self.reptype != 0 {
-                self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
-            }
-            *loopcount = loopcount.wrapping_add(1);
-            if self.reptype == 0 {
-                return;
-            }
-            self.ip = self.firstip;
-        }
-    }
-    pub fn x6F(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
-        /* 6F OUTSW */
-        unsafe {
-            if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
-                return;
-            }
-            let v = databus.read_seg16(self.useseg, self.regs.wordregs[regsi]);
-            databus.write_ports16(self.regs.wordregs[regdx], v);
-            if self.df != 0 {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
-            } else {
-                self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_add(2);
-            }
-            if self.reptype != 0 {
-                self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
-            }
-            *loopcount = loopcount.wrapping_add(1);
-            if self.reptype == 0 {
-                return;
-            }
-            self.ip = self.firstip;
-        }
-    }
-    #[inline]
-    pub fn x70(&mut self, databus: &mut DataBus) {
-        /* 70 JO Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.of != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x71(&mut self, databus: &mut DataBus) {
-        /* 71 JNO Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.of == 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x72(&mut self, databus: &mut DataBus) {
-        /* 72 JB Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.cf != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x73(&mut self, databus: &mut DataBus) {
-        /* 73 JNB Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.cf == 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x74(&mut self, databus: &mut DataBus) {
-        /* 74 JZ Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.zf != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x75(&mut self, databus: &mut DataBus) {
-        /* 75 JNZ Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.zf == 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x76(&mut self, databus: &mut DataBus) {
-        /* 76 JBE Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.cf != 0 || self.zf != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x77(&mut self, databus: &mut DataBus) {
-        /* 77 JA Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.cf == 0 && self.zf == 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x78(&mut self, databus: &mut DataBus) {
-        /* 78 JS Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.sf != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x79(&mut self, databus: &mut DataBus) {
-        /* 79 JNS Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.sf == 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x7A(&mut self, databus: &mut DataBus) {
-        /* 7A JPE Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.pf != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x7B(&mut self, databus: &mut DataBus) {
-        /* 7B JPO Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.pf == 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x7C(&mut self, databus: &mut DataBus) {
-        /* 7C JL Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.sf != self.of {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x7D(&mut self, databus: &mut DataBus) {
-        /* 7D JGE Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.sf == self.of {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x7E(&mut self, databus: &mut DataBus) {
-        /* 7E JLE Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.sf != self.of || self.zf != 0 {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
-    #[inline]
-    pub fn x7F(&mut self, databus: &mut DataBus) {
-        /* 7F JG Jb */
-        self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-        self.step_ip(1);
-        if self.zf == 0 && (self.sf == self.of) {
-            self.ip = self.ip.wrapping_add(self.temp16);
-        }
-    }
     pub fn x8082(&mut self, databus: &mut DataBus) {
         /* 80/82 GRP1 Eb Ib */
         self.modregrm(databus);
@@ -1137,18 +28,20 @@ impl Cpu {
         if self.reg < 7 {
             self.writerm8(databus, self.rm, self.res8);
         }
+        if self.mode == 0b11 {
+            self.add_cycles(CYCLES_80186[TimingType::AluRi8 as usize]);
+        } else if self.reg == 7 {
+            self.add_cycles(CYCLES_80186[TimingType::AluMi8Ro as usize]);
+        } else {
+            self.add_cycles(CYCLES_80186[TimingType::AluMi8 as usize]);
+        }
     }
-    pub fn x8183(&mut self, databus: &mut DataBus) {
-        /* 81 GRP1 Ev Iv / 83 GRP1 Ev Ib */
+    pub fn x81(&mut self, databus: &mut DataBus) {
+        /* 81 GRP1 Ev Iv */
         self.modregrm(databus);
         self.oper1 = self.readrm16(databus, self.rm);
-        if self.opcode == 0x81 {
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.step_ip(2);
-        } else {
-            self.oper2 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
-            self.step_ip(1);
-        }
+        self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.step_ip(2);
         match self.reg {
             0 => self.op_add16(),
             1 => self.op_or16(),
@@ -1158,10 +51,45 @@ impl Cpu {
             5 => self.op_sub16(),
             6 => self.op_xor16(),
             7 => self.flag_sub16(self.oper1, self.oper2),
-            _ => {} /* to avoid compiler warnings */
+            _ => {}
         }
         if self.reg < 7 {
             self.writerm16(databus, self.rm, self.res16);
+        }
+        if self.mode == 0b11 {
+            self.add_cycles(CYCLES_80186[TimingType::AluRi16 as usize]);
+        } else if self.reg == 7 {
+            self.add_cycles(CYCLES_80186[TimingType::AluMi16Ro as usize]);
+        } else {
+            self.add_cycles(CYCLES_80186[TimingType::AluMi16 as usize]);
+        }
+    }
+    pub fn x83(&mut self, databus: &mut DataBus) {
+        /* 83 GRP1 Ev Ib */
+        self.modregrm(databus);
+        self.oper1 = self.readrm16(databus, self.rm);
+        self.oper2 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+        self.step_ip(1);
+        match self.reg {
+            0 => self.op_add16(),
+            1 => self.op_or16(),
+            2 => self.op_adc16(),
+            3 => self.op_sbb16(),
+            4 => self.op_and16(),
+            5 => self.op_sub16(),
+            6 => self.op_xor16(),
+            7 => self.flag_sub16(self.oper1, self.oper2),
+            _ => {}
+        }
+        if self.reg < 7 {
+            self.writerm16(databus, self.rm, self.res16);
+        }
+        if self.mode == 0b11 {
+            self.add_cycles(CYCLES_80186[TimingType::AluR16i8 as usize]);
+        } else if self.reg == 7 {
+            self.add_cycles(CYCLES_80186[TimingType::AluM16i8Ro as usize]);
+        } else {
+            self.add_cycles(CYCLES_80186[TimingType::AluM16i8 as usize]);
         }
     }
     #[inline]
@@ -1171,6 +99,10 @@ impl Cpu {
         self.oper1b = self.reg8(self.reg);
         self.oper2b = self.readrm8(databus, self.rm);
         self.flag_log8(self.oper1b & self.oper2b);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::AluRr8 as usize],
+            CYCLES_80186[TimingType::AluRm8 as usize],
+        );
     }
     #[inline]
     pub fn x85(&mut self, databus: &mut DataBus) {
@@ -1179,6 +111,10 @@ impl Cpu {
         self.oper1 = self.reg16(self.reg);
         self.oper2 = self.readrm16(databus, self.rm);
         self.flag_log16(self.oper1 & self.oper2);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::AluRr16 as usize],
+            CYCLES_80186[TimingType::AluRm16 as usize],
+        );
     }
     #[inline]
     pub fn x86(&mut self, databus: &mut DataBus) {
@@ -1188,6 +124,10 @@ impl Cpu {
         let v = self.readrm8(databus, self.rm) as u16;
         self.set_reg8(self.reg, v);
         self.writerm8(databus, self.rm, self.oper1b);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::XchgRr8 as usize],
+            CYCLES_80186[TimingType::XchgRm8 as usize],
+        );
     }
     #[inline]
     pub fn x87(&mut self, databus: &mut DataBus) {
@@ -1197,6 +137,10 @@ impl Cpu {
         let v = self.readrm16(databus, self.rm);
         self.set_reg16(self.reg, v);
         self.writerm16(databus, self.rm, self.oper1);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::XchgRr16 as usize],
+            CYCLES_80186[TimingType::XchgRm16 as usize],
+        );
     }
     #[inline]
     pub fn x88(&mut self, databus: &mut DataBus) {
@@ -1204,12 +148,20 @@ impl Cpu {
         self.modregrm(databus);
         let v = self.reg8(self.reg);
         self.writerm8(databus, self.rm, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRr8 as usize],
+            CYCLES_80186[TimingType::MovMr8 as usize],
+        );
     }
     #[inline]
     pub fn x89(&mut self, databus: &mut DataBus) {
         /* 89 MOV Ev Gv */
         self.modregrm(databus);
         self.writerm16(databus, self.rm, self.reg16(self.reg));
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRr16 as usize],
+            CYCLES_80186[TimingType::MovMr16 as usize],
+        );
     }
     #[inline]
     pub fn x8A(&mut self, databus: &mut DataBus) {
@@ -1217,6 +169,10 @@ impl Cpu {
         self.modregrm(databus);
         let v = self.readrm8(databus, self.rm) as u16;
         self.set_reg8(self.reg, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRr8 as usize],
+            CYCLES_80186[TimingType::MovRm8 as usize],
+        );
     }
     #[inline]
     pub fn x8B(&mut self, databus: &mut DataBus) {
@@ -1224,12 +180,20 @@ impl Cpu {
         self.modregrm(databus);
         let v = self.readrm16(databus, self.rm);
         self.set_reg16(self.reg, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRr16 as usize],
+            CYCLES_80186[TimingType::MovRm16 as usize],
+        );
     }
     #[inline]
     pub fn x8C(&mut self, databus: &mut DataBus) {
         /* 8C MOV Ew Sw */
         self.modregrm(databus);
         self.writerm16(databus, self.rm, self.segreg(self.reg));
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRs as usize],
+            CYCLES_80186[TimingType::MovMs as usize],
+        );
     }
     #[inline]
     pub fn x8D(&mut self, databus: &mut DataBus) {
@@ -1240,6 +204,7 @@ impl Cpu {
             self.reg,
             (self.ea.wrapping_sub(Self::segbase(self.useseg))) as u16,
         );
+        self.add_cycles(CYCLES_80186[TimingType::Lea as usize]);
     }
     #[inline]
     pub fn x8E(&mut self, databus: &mut DataBus) {
@@ -1247,6 +212,10 @@ impl Cpu {
         self.modregrm(databus);
         let v = self.readrm16(databus, self.rm);
         self.set_segreg(self.reg, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovSr as usize],
+            CYCLES_80186[TimingType::MovSm as usize],
+        );
     }
     #[inline]
     pub fn x8F(&mut self, databus: &mut DataBus) {
@@ -1254,6 +223,15 @@ impl Cpu {
         self.modregrm(databus);
         let v = self.pop(databus);
         self.writerm16(databus, self.rm, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::PopR16 as usize],
+            CYCLES_80186[TimingType::PopM16 as usize],
+        );
+    }
+    #[inline]
+    pub fn x90(&mut self) {
+        /* 90 NOP */
+        self.add_cycles(CYCLES_80186[TimingType::Nop as usize]);
     }
     #[inline]
     pub fn x91(&mut self) {
@@ -1262,6 +240,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regcx];
             self.regs.wordregs[regcx] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1271,6 +250,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regdx];
             self.regs.wordregs[regdx] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1280,6 +260,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regbx];
             self.regs.wordregs[regbx] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1289,6 +270,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regsp];
             self.regs.wordregs[regsp] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1298,6 +280,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regbp];
             self.regs.wordregs[regbp] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1307,6 +290,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regsi];
             self.regs.wordregs[regsi] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1316,6 +300,7 @@ impl Cpu {
             self.oper1 = self.regs.wordregs[regdi];
             self.regs.wordregs[regdi] = self.regs.wordregs[regax];
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::XchgAr16 as usize]);
         }
     }
     #[inline]
@@ -1327,6 +312,7 @@ impl Cpu {
             } else {
                 self.regs.byteregs[regah] = 0;
             }
+            self.add_cycles(CYCLES_80186[TimingType::Cbw as usize]);
         }
     }
     #[inline]
@@ -1338,6 +324,7 @@ impl Cpu {
             } else {
                 self.regs.wordregs[regdx] = 0;
             }
+            self.add_cycles(CYCLES_80186[TimingType::Cwd as usize]);
         }
     }
     #[inline]
@@ -1351,12 +338,25 @@ impl Cpu {
         self.push(databus, self.ip);
         self.ip = self.oper1;
         self.segregs[regcs] = self.oper2;
+        self.add_cycles(CYCLES_80186[TimingType::CallFar as usize]);
+    }
+    #[inline]
+    pub fn x9B(&mut self) {
+        /* 9B WAIT */
+        self.add_cycles(CYCLES_80186[TimingType::Wait as usize]);
+    }
+    #[inline]
+    pub fn x9C(&mut self, databus: &mut DataBus) {
+        /* 9C PUSHF */
+        self.push(databus, self.build_flags_word());
+        self.add_cycles(CYCLES_80186[TimingType::Pushf as usize]);
     }
     #[inline]
     pub fn x9D(&mut self, databus: &mut DataBus) {
         /* 9D POPF */
         self.temp16 = self.pop(databus);
         self.perse_flags_word(self.temp16);
+        self.add_cycles(CYCLES_80186[TimingType::Popf as usize]);
     }
     #[inline]
     pub fn x9E(&mut self) {
@@ -1365,6 +365,7 @@ impl Cpu {
             self.perse_flags_word(
                 (self.build_flags_word() & 0xFF00) | self.regs.byteregs[regah] as u16,
             );
+            self.add_cycles(CYCLES_80186[TimingType::Sahf as usize]);
         }
     }
     #[inline]
@@ -1372,6 +373,7 @@ impl Cpu {
         unsafe {
             /* 9F LAHF */
             self.regs.byteregs[regah] = (self.build_flags_word() & 0xFF) as u8;
+            self.add_cycles(CYCLES_80186[TimingType::Lahf as usize]);
         }
     }
     #[inline]
@@ -1381,6 +383,7 @@ impl Cpu {
             let y = databus.read_seg16(self.segregs[regcs], self.ip);
             self.regs.byteregs[regal] = databus.read_seg8(self.useseg, y);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovAm8 as usize]);
         }
     }
     #[inline]
@@ -1391,6 +394,7 @@ impl Cpu {
             self.oper1 = databus.read_seg16(self.useseg, y);
             self.step_ip(2);
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::MovAm16 as usize]);
         }
     }
     #[inline]
@@ -1400,6 +404,7 @@ impl Cpu {
             let y = databus.read_seg16(self.segregs[regcs], self.ip);
             databus.write_seg8(self.useseg, y, self.regs.byteregs[regal]);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovMa8 as usize]);
         }
     }
     #[inline]
@@ -1409,6 +414,7 @@ impl Cpu {
             let y = databus.read_seg16(self.segregs[regcs], self.ip);
             databus.write_seg16(self.useseg, y, self.regs.wordregs[regax]);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovMa16 as usize]);
         }
     }
     pub fn xA4(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1434,6 +440,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Movs8 as usize]);
         }
     }
     pub fn xA5(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1459,6 +466,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Movs16 as usize]);
         }
     }
     pub fn xA6(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1490,6 +498,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Cmps8 as usize]);
         }
     }
     pub fn xA7(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1522,6 +531,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Cmps16 as usize]);
         }
     }
     #[inline]
@@ -1532,6 +542,7 @@ impl Cpu {
             self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.flag_log8(self.oper1b & self.oper2b);
+            self.add_cycles(CYCLES_80186[TimingType::AluRi8 as usize]);
         }
     }
     #[inline]
@@ -1542,6 +553,7 @@ impl Cpu {
             self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.flag_log16(self.oper1 & self.oper2);
+            self.add_cycles(CYCLES_80186[TimingType::AluRi16 as usize]);
         }
     }
     pub fn xAA(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1567,6 +579,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Stos8 as usize]);
         }
     }
     pub fn xAB(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1593,6 +606,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Stos16 as usize]);
         }
     }
     pub fn xAC(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1615,6 +629,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Lods8 as usize]);
         }
     }
     pub fn xAD(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1638,6 +653,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Lods16 as usize]);
         }
     }
     pub fn xAE(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1667,6 +683,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Scas8 as usize]);
         }
     }
     pub fn xAF(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
@@ -1696,6 +713,7 @@ impl Cpu {
                 return;
             }
             self.ip = self.firstip;
+            self.add_cycles(CYCLES_80186[TimingType::Scas16 as usize]);
         }
     }
     #[inline]
@@ -1704,6 +722,7 @@ impl Cpu {
             /* B0 MOV self.regs.byteregs[regal] Ib */
             self.regs.byteregs[regal] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1712,6 +731,7 @@ impl Cpu {
             /* B1 MOV self.regs.byteregs[regcl] Ib */
             self.regs.byteregs[regcl] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1720,6 +740,7 @@ impl Cpu {
             /* B2 MOV self.regs.byteregs[regdl] Ib */
             self.regs.byteregs[regdl] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1728,6 +749,7 @@ impl Cpu {
             /* B3 MOV self.regs.byteregs[regbl] Ib */
             self.regs.byteregs[regbl] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1736,6 +758,7 @@ impl Cpu {
             /* B4 MOV self.regs.byteregs[regah] Ib */
             self.regs.byteregs[regah] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1744,6 +767,7 @@ impl Cpu {
             /* B5 MOV self.regs.byteregs[regch] Ib */
             self.regs.byteregs[regch] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1752,6 +776,7 @@ impl Cpu {
             /* B6 MOV self.regs.byteregs[regdh] Ib */
             self.regs.byteregs[regdh] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1760,6 +785,7 @@ impl Cpu {
             /* B7 MOV self.regs.byteregs[regbh] Ib */
             self.regs.byteregs[regbh] = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
     }
     #[inline]
@@ -1769,6 +795,7 @@ impl Cpu {
             self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regax] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1778,6 +805,7 @@ impl Cpu {
             self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regcx] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1787,6 +815,7 @@ impl Cpu {
             self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regdx] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1796,6 +825,7 @@ impl Cpu {
             self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regbx] = self.oper1;
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1804,6 +834,7 @@ impl Cpu {
             /* BC MOV eSP Iv */
             self.regs.wordregs[regsp] = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1812,6 +843,7 @@ impl Cpu {
             /* BD MOV eBP Iv */
             self.regs.wordregs[regbp] = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1820,6 +852,7 @@ impl Cpu {
             /* BE MOV eSI Iv */
             self.regs.wordregs[regsi] = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1828,6 +861,7 @@ impl Cpu {
             /* BF MOV eDI Iv */
             self.regs.wordregs[regdi] = databus.read_seg16(self.segregs[regcs], self.ip);
             self.step_ip(2);
+            self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
     }
     #[inline]
@@ -1839,6 +873,12 @@ impl Cpu {
         self.step_ip(1);
         let v = self.op_grp2_8(self.oper2b);
         self.writerm8(databus, self.rm, v);
+        let count = (self.oper2b & 0x1f) as u16;
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::RotRegBase as usize],
+            CYCLES_80186[TimingType::RotM8Base as usize],
+        );
+        self.add_cycles(CYCLES_80186[TimingType::RotRegBit as usize] * count);
     }
     #[inline]
     pub fn xC1(&mut self, databus: &mut DataBus) {
@@ -1849,6 +889,12 @@ impl Cpu {
         self.step_ip(1);
         let v = self.op_grp2_16(self.oper2 as u8);
         self.writerm16(databus, self.rm, v);
+        let count = (self.oper2 as u8 & 0x1f) as u16;
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::RotRegBase as usize],
+            CYCLES_80186[TimingType::RotM16Base as usize],
+        );
+        self.add_cycles(CYCLES_80186[TimingType::RotRegBit as usize] * count);
     }
     #[inline]
     pub fn xC2(&mut self, databus: &mut DataBus) {
@@ -1857,7 +903,15 @@ impl Cpu {
             self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
             self.ip = self.pop(databus);
             self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(self.oper1);
+            self.add_cycles(CYCLES_80186[TimingType::RetNearImm as usize]);
         }
+    }
+    #[inline]
+    pub fn xC3(&mut self, databus: &mut DataBus) {
+        /* C3 RET */
+        let v = self.pop(databus);
+        self.ip = v;
+        self.add_cycles(CYCLES_80186[TimingType::RetNear as usize]);
     }
     pub fn xC4(&mut self, databus: &mut DataBus) {
         /* C4 LES Gv Mp */
@@ -1872,6 +926,7 @@ impl Cpu {
         let v3 = databus.read8(self.ea.wrapping_add(2));
         let v4 = databus.read8(self.ea.wrapping_add(3));
         self.segregs[reges] = (v4 as u16).wrapping_mul(256).wrapping_add(v3 as u16);
+        self.add_cycles(CYCLES_80186[TimingType::LoadPtr as usize]);
     }
     pub fn xC5(&mut self, databus: &mut DataBus) {
         /* LDS Gv Mp */
@@ -1883,6 +938,7 @@ impl Cpu {
         let v3 = databus.read8(self.ea.wrapping_add(3)) as u16;
         let v4 = databus.read8(self.ea.wrapping_add(2)) as u16;
         self.segregs[regds] = v3.wrapping_mul(256).wrapping_add(v4);
+        self.add_cycles(CYCLES_80186[TimingType::LoadPtr as usize]);
     }
     #[inline]
     pub fn xC6(&mut self, databus: &mut DataBus) {
@@ -1891,6 +947,10 @@ impl Cpu {
         let v = databus.read_seg8(self.segregs[regcs], self.ip);
         self.writerm8(databus, self.rm, v);
         self.step_ip(1);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRi8 as usize],
+            CYCLES_80186[TimingType::MovMi8 as usize],
+        );
     }
     #[inline]
     pub fn xC7(&mut self, databus: &mut DataBus) {
@@ -1899,6 +959,10 @@ impl Cpu {
         let v = databus.read_seg16(self.segregs[regcs], self.ip);
         self.writerm16(databus, self.rm, v);
         self.step_ip(2);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::MovRi16 as usize],
+            CYCLES_80186[TimingType::MovMi16 as usize],
+        );
     }
     pub fn xC8(&mut self, databus: &mut DataBus) {
         unsafe {
@@ -1907,6 +971,15 @@ impl Cpu {
             self.step_ip(2);
             self.nestlev = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
+            let level = self.nestlev as u16;
+            if level == 0 {
+                self.add_cycles(CYCLES_80186[TimingType::Enter0 as usize]);
+            } else if level == 1 {
+                self.add_cycles(CYCLES_80186[TimingType::Enter1 as usize]);
+            } else {
+                self.add_cycles(CYCLES_80186[TimingType::EnterBase as usize]);
+                self.add_cycles(CYCLES_80186[TimingType::EnterCount as usize] * level);
+            }
             self.push(databus, self.regs.wordregs[regbp]);
             self.frametemp = self.regs.wordregs[regsp];
             if self.nestlev != 0 {
@@ -1929,6 +1002,7 @@ impl Cpu {
             self.regs.wordregs[regsp] = self.regs.wordregs[regbp];
             self.regs.wordregs[regbp] = self.pop(databus);
         }
+        self.add_cycles(CYCLES_80186[TimingType::Leave as usize]);
     }
     #[inline]
     pub fn xCA(&mut self, databus: &mut DataBus) {
@@ -1939,12 +1013,20 @@ impl Cpu {
             self.segregs[regcs] = self.pop(databus) as u16;
             self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(self.oper1 as u16);
         }
+        self.add_cycles(CYCLES_80186[TimingType::RetFarImm as usize]);
     }
     #[inline]
     pub fn xCB(&mut self, databus: &mut DataBus) {
         /* RETF */
         self.ip = self.pop(databus);
         self.segregs[regcs] = self.pop(databus) as u16;
+        self.add_cycles(CYCLES_80186[TimingType::RetFar as usize]);
+    }
+    #[inline]
+    pub fn xCC(&mut self, databus: &mut DataBus) {
+        /* INT 3 */
+        self.intcall(databus, 3);
+        self.add_cycles(CYCLES_80186[TimingType::Int3 as usize]);
     }
     #[inline]
     pub fn xCD(&mut self, databus: &mut DataBus) {
@@ -1952,12 +1034,16 @@ impl Cpu {
         self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
         self.step_ip(1);
         self.intcall(databus, self.oper1b);
+        self.add_cycles(CYCLES_80186[TimingType::IntImm as usize]);
     }
     #[inline]
     pub fn xCE(&mut self, databus: &mut DataBus) {
         /* INTO */
         if self.of != 0 {
             self.intcall(databus, 4);
+            self.add_cycles(CYCLES_80186[TimingType::IntoT as usize]);
+        } else {
+            self.add_cycles(CYCLES_80186[TimingType::IntoNt as usize]);
         }
     }
     #[inline]
@@ -1967,6 +1053,7 @@ impl Cpu {
         self.segregs[regcs] = self.pop(databus) as u16;
         let v = self.pop(databus);
         self.perse_flags_word(v);
+        self.add_cycles(CYCLES_80186[TimingType::Iret as usize]);
     }
     #[inline]
     pub fn xD0(&mut self, databus: &mut DataBus) {
@@ -1975,6 +1062,10 @@ impl Cpu {
         self.oper1b = self.readrm8(databus, self.rm);
         let v = self.op_grp2_8(1);
         self.writerm8(databus, self.rm, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::RotReg1 as usize],
+            CYCLES_80186[TimingType::RotM8_1 as usize],
+        );
     }
     #[inline]
     pub fn xD1(&mut self, databus: &mut DataBus) {
@@ -1983,6 +1074,10 @@ impl Cpu {
         self.oper1 = self.readrm16(databus, self.rm);
         let v = self.op_grp2_16(1);
         self.writerm16(databus, self.rm, v);
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::RotReg1 as usize],
+            CYCLES_80186[TimingType::RotM16_1 as usize],
+        );
     }
     #[inline]
     pub fn xD2(&mut self, databus: &mut DataBus) {
@@ -1992,6 +1087,14 @@ impl Cpu {
             self.oper1b = self.readrm8(databus, self.rm);
             let v = self.op_grp2_8(self.regs.byteregs[regcl]);
             self.writerm8(databus, self.rm, v);
+            self.add_cycles_m(
+                CYCLES_80186[TimingType::RotRegBase as usize],
+                CYCLES_80186[TimingType::RotM8Base as usize],
+            );
+            self.add_cycles(
+                CYCLES_80186[TimingType::RotRegBit as usize]
+                    * ((self.regs.byteregs[regcl] & 0x1f) as u16),
+            );
         }
     }
     #[inline]
@@ -2002,6 +1105,14 @@ impl Cpu {
             self.oper1 = self.readrm16(databus, self.rm);
             let v = self.op_grp2_16(self.regs.byteregs[regcl]);
             self.writerm16(databus, self.rm, v);
+            self.add_cycles_m(
+                CYCLES_80186[TimingType::RotRegBase as usize],
+                CYCLES_80186[TimingType::RotM16Base as usize],
+            );
+            self.add_cycles(
+                CYCLES_80186[TimingType::RotRegBit as usize]
+                    * ((self.regs.byteregs[regcl] & 0x1f) as u16),
+            );
         }
     }
     pub fn xD4(&mut self, databus: &mut DataBus) {
@@ -2015,6 +1126,7 @@ impl Cpu {
             self.regs.byteregs[regah] = (self.regs.byteregs[regal] as u16 / self.oper1) as u8;
             self.regs.byteregs[regal] = (self.regs.byteregs[regal] as u16 % self.oper1) as u8;
             self.flag_szp16(self.regs.wordregs[regax]);
+            self.add_cycles(CYCLES_80186[TimingType::Aam as usize]);
         }
     }
     pub fn xD5(&mut self, databus: &mut DataBus) {
@@ -2028,6 +1140,7 @@ impl Cpu {
             self.regs.byteregs[regah] = 0;
             self.flag_szp16(v1.wrapping_mul(self.oper1).wrapping_add(v2));
             self.sf = 0;
+            self.add_cycles(CYCLES_80186[TimingType::Aad as usize]);
         }
     }
     #[inline]
@@ -2036,6 +1149,7 @@ impl Cpu {
         unsafe {
             /* D6 XLAT on V20/V30, SALC on 8086/8088 */
             self.regs.byteregs[regal] = if self.cf == 1 { 0xFF } else { 0 };
+            self.add_cycles(CYCLES_80186[TimingType::AluRr8 as usize]);
         }
     }
     #[inline]
@@ -2048,7 +1162,14 @@ impl Cpu {
                     .wrapping_add(self.regs.wordregs[regbx] as u32)
                     .wrapping_add(self.regs.byteregs[regal] as u32),
             );
+            self.add_cycles(CYCLES_80186[TimingType::Xlat as usize]);
         }
+    }
+    #[inline]
+    pub fn xD8_DF(&mut self, databus: &mut DataBus) {
+        /* escape to x87 FPU (unsupported) */
+        self.modregrm(databus);
+        self.add_cycles(CYCLES_80186[TimingType::Nop as usize]);
     }
     #[inline]
     pub fn xE0(&mut self, databus: &mut DataBus) {
@@ -2059,6 +1180,9 @@ impl Cpu {
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if (self.regs.wordregs[regcx] != 0) && (self.zf == 0) {
                 self.ip = self.ip.wrapping_add(self.temp16 as u16);
+                self.add_cycles(CYCLES_80186[TimingType::LoopT as usize]);
+            } else {
+                self.add_cycles(CYCLES_80186[TimingType::LoopNt as usize]);
             }
         }
     }
@@ -2071,6 +1195,9 @@ impl Cpu {
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if (self.regs.wordregs[regcx] != 0) && (self.zf != 0) {
                 self.ip = self.ip.wrapping_add(self.temp16 as u16);
+                self.add_cycles(CYCLES_80186[TimingType::LoopeT as usize]);
+            } else {
+                self.add_cycles(CYCLES_80186[TimingType::LoopeNt as usize]);
             }
         }
     }
@@ -2083,6 +1210,9 @@ impl Cpu {
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if self.regs.wordregs[regcx] != 0 {
                 self.ip = self.ip.wrapping_add(self.temp16 as u16);
+                self.add_cycles(CYCLES_80186[TimingType::LoopT as usize]);
+            } else {
+                self.add_cycles(CYCLES_80186[TimingType::LoopNt as usize]);
             }
         }
     }
@@ -2094,6 +1224,9 @@ impl Cpu {
             self.step_ip(1);
             if self.regs.wordregs[regcx] == 0 {
                 self.ip = self.ip.wrapping_add(self.temp16 as u16);
+                self.add_cycles(CYCLES_80186[TimingType::JcxzT as usize]);
+            } else {
+                self.add_cycles(CYCLES_80186[TimingType::JcxzNt as usize]);
             }
         }
     }
@@ -2104,6 +1237,7 @@ impl Cpu {
             self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.regs.byteregs[regal] = databus.read_ports8(self.oper1b as u16);
+            self.add_cycles(CYCLES_80186[TimingType::InImm8 as usize]);
         }
     }
     #[inline]
@@ -2113,6 +1247,7 @@ impl Cpu {
             self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.regs.wordregs[regax] = databus.read_ports16(self.oper1b as u16);
+            self.add_cycles(CYCLES_80186[TimingType::InImm16 as usize]);
         }
     }
     #[inline]
@@ -2122,6 +1257,7 @@ impl Cpu {
             self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             databus.write_ports8(self.oper1b as u16, self.regs.byteregs[regal]);
+            self.add_cycles(CYCLES_80186[TimingType::OutImm8 as usize]);
         }
     }
     #[inline]
@@ -2131,6 +1267,7 @@ impl Cpu {
             self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             databus.write_ports16(self.oper1b as u16, self.regs.wordregs[regax]);
+            self.add_cycles(CYCLES_80186[TimingType::OutImm16 as usize]);
         }
     }
     #[inline]
@@ -2140,6 +1277,7 @@ impl Cpu {
         self.step_ip(2);
         self.push(databus, self.ip);
         self.ip = self.ip.wrapping_add(self.oper1);
+        self.add_cycles(CYCLES_80186[TimingType::CallNear as usize]);
     }
     #[inline]
     pub fn xE9(&mut self, databus: &mut DataBus) {
@@ -2147,6 +1285,7 @@ impl Cpu {
         self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
         self.step_ip(2);
         self.ip = self.ip.wrapping_add(self.oper1);
+        self.add_cycles(CYCLES_80186[TimingType::JmpNear as usize]);
     }
     #[inline]
     pub fn xEA(&mut self, databus: &mut DataBus) {
@@ -2156,6 +1295,7 @@ impl Cpu {
         self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
         self.ip = self.oper1;
         self.segregs[regcs] = self.oper2;
+        self.add_cycles(CYCLES_80186[TimingType::JmpFar as usize]);
     }
     #[inline]
     pub fn xEB(&mut self, databus: &mut DataBus) {
@@ -2163,6 +1303,7 @@ impl Cpu {
         self.oper1 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
         self.step_ip(1);
         self.ip = self.ip.wrapping_add(self.oper1);
+        self.add_cycles(CYCLES_80186[TimingType::JmpShort as usize]);
     }
     #[inline]
     pub fn xEC(&mut self, databus: &mut DataBus) {
@@ -2170,6 +1311,7 @@ impl Cpu {
             /* IN self.regs.byteregs[regal] regdx */
             self.oper1 = self.regs.wordregs[regdx];
             self.regs.byteregs[regal] = databus.read_ports8(self.oper1);
+            self.add_cycles(CYCLES_80186[TimingType::InDx8 as usize]);
         }
     }
     #[inline]
@@ -2178,6 +1320,7 @@ impl Cpu {
             /* IN eAX regdx */
             self.oper1 = self.regs.wordregs[regdx];
             self.regs.wordregs[regax] = databus.read_ports16(self.oper1);
+            self.add_cycles(CYCLES_80186[TimingType::InDx16 as usize]);
         }
     }
     #[inline]
@@ -2186,6 +1329,7 @@ impl Cpu {
             /* OUT regdx self.regs.byteregs[regal] */
             self.oper1 = self.regs.wordregs[regdx];
             databus.write_ports8(self.oper1, self.regs.byteregs[regal]);
+            self.add_cycles(CYCLES_80186[TimingType::OutDx8 as usize]);
         }
     }
     #[inline]
@@ -2194,16 +1338,121 @@ impl Cpu {
             /* OUT regdx eAX */
             self.oper1 = self.regs.wordregs[regdx];
             databus.write_ports16(self.oper1, self.regs.wordregs[regax]);
+            self.add_cycles(CYCLES_80186[TimingType::OutDx16 as usize]);
         }
+    }
+    #[inline]
+    pub fn xF0(&mut self) {
+        /* LOCK */
+        self.add_cycles(CYCLES_80186[TimingType::Nop as usize]);
+    }
+    #[inline]
+    pub fn xF4(&mut self) {
+        /* HLT */
+        self.hltstate = true;
+        self.add_cycles(CYCLES_80186[TimingType::Hlt as usize]);
+    }
+    #[inline]
+    pub fn xF5(&mut self) {
+        /* CMC */
+        self.cf = if self.cf == 0 { 1 } else { 0 };
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
     }
     #[inline]
     pub fn xF6(&mut self, databus: &mut DataBus) {
         /* GRP3a Eb */
         self.modregrm(databus);
         self.oper1b = self.readrm8(databus, self.rm);
-        self.op_grp3_8(databus);
-        if (self.reg > 1) && (self.reg < 4) {
-            self.writerm8(databus, self.rm, self.res8);
+        unsafe {
+            self.oper1 = Self::signext(self.oper1b) as u16;
+            self.oper2 = Self::signext(self.oper2b) as u16;
+
+            match self.reg {
+                0 | 1 => {
+                    /* TEST */
+                    self.flag_log8(self.oper1b & databus.read_seg8(self.segregs[regcs], self.ip));
+                    self.ip = self.ip.wrapping_add(1);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::AluRi8 as usize],
+                        CYCLES_80186[TimingType::AluMi8Ro as usize],
+                    );
+                }
+                2 => {
+                    /* NOT */
+                    self.res8 = !self.oper1b;
+                    self.writerm8(databus, self.rm, self.res8);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::NegnotR8 as usize],
+                        CYCLES_80186[TimingType::NegnotM8 as usize],
+                    );
+                }
+                3 => {
+                    /* NEG */
+                    self.res8 = (!self.oper1b).wrapping_add(1);
+                    self.flag_sub8(0, self.oper1b);
+                    self.cf = if self.res8 == 0 { 0 } else { 1 };
+                    self.writerm8(databus, self.rm, self.res8);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::NegnotR8 as usize],
+                        CYCLES_80186[TimingType::NegnotM8 as usize],
+                    );
+                }
+                4 => {
+                    /* MUL */
+                    self.temp1 = self.oper1b as u32 * self.regs.byteregs[regal] as u32;
+                    self.regs.wordregs[regax] = (self.temp1 & 0xFFFF) as u16;
+                    self.flag_szp8(self.temp1 as u8);
+                    if self.regs.byteregs[regah] != 0 {
+                        self.cf = 1;
+                        self.of = 1;
+                    } else {
+                        self.cf = 0;
+                        self.of = 0;
+                    }
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::MulR8 as usize],
+                        CYCLES_80186[TimingType::MulM8 as usize],
+                    );
+                }
+                5 => {
+                    /* IMUL */
+                    self.oper1 = Self::signext(self.oper1b) as u16;
+                    self.temp1 = Self::signext(self.regs.byteregs[regal]) as u32;
+                    self.temp2 = self.oper1 as u32;
+                    if (self.temp1 & 0x80) == 0x80 {
+                        self.temp1 |= 0xFFFFFF00;
+                    }
+                    if (self.temp2 & 0x80) == 0x80 {
+                        self.temp2 |= 0xFFFFFF00;
+                    }
+                    self.temp3 = self.temp1 * self.temp2;
+                    self.flag_szp8(self.temp3 as u8);
+                    self.regs.wordregs[regax] = (self.temp3 & 0xFFFF) as u16;
+                    self.cf = if (self.temp3 & 0xFF00) == 0 { 0 } else { 1 };
+                    self.of = self.cf;
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::ImulR8 as usize],
+                        CYCLES_80186[TimingType::ImulM8 as usize],
+                    );
+                }
+                6 => {
+                    /* DIV */
+                    self.op_div8(databus, self.regs.wordregs[regax], self.oper1b);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::DivR8 as usize],
+                        CYCLES_80186[TimingType::DivM8 as usize],
+                    );
+                }
+                7 => {
+                    /* IDIV */
+                    self.op_idiv8(databus, self.regs.wordregs[regax], self.oper1b);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::IdivR8 as usize],
+                        CYCLES_80186[TimingType::IdivM8 as usize],
+                    );
+                }
+                _ => {}
+            }
         }
     }
     #[inline]
@@ -2211,10 +1460,146 @@ impl Cpu {
         /* GRP3b Ev */
         self.modregrm(databus);
         self.oper1 = self.readrm16(databus, self.rm);
-        self.op_grp3_16(databus);
-        if (self.reg > 1) && (self.reg < 4) {
-            self.writerm16(databus, self.rm, self.res16);
+        unsafe {
+            match self.reg {
+                0 | 1 => {
+                    /* test */
+                    self.flag_log16(self.oper1 & databus.read_seg16(self.segregs[regcs], self.ip));
+                    self.ip = self.ip.wrapping_add(2);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::AluRi16 as usize],
+                        CYCLES_80186[TimingType::AluMi16Ro as usize],
+                    );
+                }
+                2 => {
+                    /* not */
+                    self.res16 = !self.oper1;
+                    self.writerm16(databus, self.rm, self.res16);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::NegnotR16 as usize],
+                        CYCLES_80186[TimingType::NegnotM16 as usize],
+                    );
+                }
+                3 => {
+                    /* neg */
+                    self.res16 = (!self.oper1).wrapping_add(1);
+                    self.flag_sub16(0, self.oper1);
+                    self.cf = if self.res16 != 0 { 1 } else { 0 };
+                    self.writerm16(databus, self.rm, self.res16);
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::NegnotR16 as usize],
+                        CYCLES_80186[TimingType::NegnotM16 as usize],
+                    );
+                }
+                4 => {
+                    /* mul */
+                    self.temp1 = self.oper1 as u32 * self.regs.wordregs[regax] as u32;
+                    self.regs.wordregs[regax] = (self.temp1 & 0xffff) as u16;
+                    self.regs.wordregs[regdx] = (self.temp1 >> 16) as u16;
+                    self.flag_szp16(self.temp1 as u16);
+                    if self.regs.wordregs[regdx] != 0 {
+                        self.cf = 1;
+                        self.of = 1;
+                    } else {
+                        self.cf = 0;
+                        self.of = 0;
+                    }
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::MulR16 as usize],
+                        CYCLES_80186[TimingType::MulM16 as usize],
+                    );
+                }
+                5 => {
+                    /* imul */
+                    self.temp1 = self.regs.wordregs[regax] as u32;
+                    self.temp2 = self.oper1 as u32;
+                    if (self.temp1 & 0x8000) != 0 {
+                        self.temp1 |= 0xffff0000;
+                    }
+                    if (self.temp2 & 0x8000) != 0 {
+                        self.temp2 |= 0xffff0000;
+                    }
+                    self.temp3 = self.temp1.wrapping_mul(self.temp2);
+                    self.regs.wordregs[regax] = (self.temp3 & 0xffff) as u16;
+                    self.regs.wordregs[regdx] = (self.temp3 >> 16) as u16;
+
+                    let ax = self.regs.wordregs[regax];
+                    let dx = self.regs.wordregs[regdx];
+                    if (dx == 0 && (ax & 0x8000) == 0) || (dx == 0xFFFF && (ax & 0x8000) != 0) {
+                        self.cf = 0;
+                        self.of = 0;
+                    } else {
+                        self.cf = 1;
+                        self.of = 1;
+                    }
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::ImulR16 as usize],
+                        CYCLES_80186[TimingType::ImulM16 as usize],
+                    );
+                }
+                6 => {
+                    /* div */
+                    self.op_div16(
+                        databus,
+                        (self.regs.wordregs[regdx] as u32) << 16 | self.regs.wordregs[regax] as u32,
+                        self.oper1,
+                    );
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::DivR16 as usize],
+                        CYCLES_80186[TimingType::DivM16 as usize],
+                    );
+                }
+                7 => {
+                    /* idiv */
+                    self.op_idiv16(
+                        databus,
+                        (self.regs.wordregs[regdx] as u32) << 16 | self.regs.wordregs[regax] as u32,
+                        self.oper1,
+                    );
+                    self.add_cycles_m(
+                        CYCLES_80186[TimingType::IdivR16 as usize],
+                        CYCLES_80186[TimingType::IdivM16 as usize],
+                    );
+                }
+                _ => {}
+            }
         }
+    }
+    #[inline]
+    pub fn xF8(&mut self) {
+        /* CLC */
+        self.cf = 0;
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
+    }
+    #[inline]
+    pub fn xF9(&mut self) {
+        /* STC */
+        self.cf = 1;
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
+    }
+    #[inline]
+    pub fn xFA(&mut self) {
+        /* CLI */
+        self.ifl = 0;
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
+    }
+    #[inline]
+    pub fn xFB(&mut self) {
+        /* STI */
+        self.ifl = 1;
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
+    }
+    #[inline]
+    pub fn xFC(&mut self) {
+        /* CLD */
+        self.df = 0;
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
+    }
+    #[inline]
+    pub fn xFD(&mut self) {
+        /* STD */
+        self.df = 1;
+        self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
     }
     pub fn xFE(&mut self, databus: &mut DataBus) {
         /* GRP4 Eb */
@@ -2234,12 +1619,91 @@ impl Cpu {
             self.cf = self.tempcf;
             self.writerm8(databus, self.rm, self.res8);
         }
+        self.add_cycles_m(
+            CYCLES_80186[TimingType::IncdecR8 as usize],
+            CYCLES_80186[TimingType::IncdecM8 as usize],
+        );
     }
     #[inline]
     pub fn xFF(&mut self, databus: &mut DataBus) {
         /* GRP5 Ev */
         self.modregrm(databus);
         self.oper1 = self.readrm16(databus, self.rm);
-        self.op_grp5(databus);
+        match self.reg {
+            0 => {
+                /* inc ev */
+                self.oper2 = 1;
+                self.tempcf = self.cf;
+                self.op_add16();
+                self.cf = self.tempcf;
+                self.writerm16(databus, self.rm, self.res16);
+                self.add_cycles_m(
+                    CYCLES_80186[TimingType::IncdecR16 as usize],
+                    CYCLES_80186[TimingType::IncdecM16 as usize],
+                );
+            }
+            1 => {
+                /* dec ev */
+                self.oper2 = 1;
+                self.tempcf = self.cf;
+                self.op_sub16();
+                self.cf = self.tempcf;
+                self.writerm16(databus, self.rm, self.res16);
+                self.add_cycles_m(
+                    CYCLES_80186[TimingType::IncdecR16 as usize],
+                    CYCLES_80186[TimingType::IncdecM16 as usize],
+                );
+            }
+            2 => {
+                /* call ev */
+                self.push(databus, self.ip);
+                self.ip = self.oper1;
+                self.add_cycles_m(
+                    CYCLES_80186[TimingType::CallR16 as usize],
+                    CYCLES_80186[TimingType::CallM16 as usize],
+                );
+            }
+            3 => {
+                /* call mp */
+                self.push(databus, self.segregs[regcs]);
+                self.push(databus, self.ip);
+                self.calculate_effective_address(self.rm);
+                let v1 = databus.read8(self.ea) as u16;
+                let v2 = (databus.read8(self.ea.wrapping_add(1)) as u16) << 8;
+                self.ip = v1 | v2;
+                let v3 = databus.read8(self.ea.wrapping_add(2)) as u16;
+                let v4 = (databus.read8(self.ea.wrapping_add(3)) as u16) << 8;
+                self.segregs[regcs] = v3 | v4;
+                self.add_cycles(CYCLES_80186[TimingType::CallM32 as usize]);
+            }
+            4 => {
+                /* jmp ev */
+                self.ip = self.oper1;
+                self.add_cycles_m(
+                    CYCLES_80186[TimingType::JmpR16 as usize],
+                    CYCLES_80186[TimingType::JmpM16 as usize],
+                );
+            }
+            5 => {
+                /* jmp mp */
+                self.calculate_effective_address(self.rm);
+                let v1 = databus.read8(self.ea) as u16;
+                let v2 = (databus.read8(self.ea.wrapping_add(1)) as u16) << 8;
+                self.ip = v1 | v2;
+                let v3 = databus.read8(self.ea.wrapping_add(2)) as u16;
+                let v4 = (databus.read8(self.ea.wrapping_add(3)) as u16) << 8;
+                self.segregs[regcs] = v3 | v4;
+                self.add_cycles(CYCLES_80186[TimingType::JmpM32 as usize]);
+            }
+            6 => {
+                /* push ev */
+                self.push(databus, self.oper1);
+                self.add_cycles_m(
+                    CYCLES_80186[TimingType::PushR16 as usize],
+                    CYCLES_80186[TimingType::PushM16 as usize],
+                );
+            }
+            _ => {}
+        }
     }
 }

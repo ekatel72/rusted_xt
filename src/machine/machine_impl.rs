@@ -96,45 +96,31 @@ impl _Machine {
                     0x3 => self.cpu.x03(&mut self.databus),
                     0x4 => self.cpu.x04(&mut self.databus),
                     0x5 => self.cpu.x05(&mut self.databus),
-                    0x6 => self.cpu.push(&mut self.databus, self.cpu.segregs(reges)), /* 06 PUSH self.segregs[reges] */
-                    0x7 => {
-                        /* 07 POP self.segregs[reges] */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_segregs(reges, v)
-                    }
+                    0x6 => self.cpu.x06(&mut self.databus),
+                    0x7 => self.cpu.x07(&mut self.databus),
                     0x8 => self.cpu.x08(&mut self.databus),
                     0x9 => self.cpu.x09(&mut self.databus),
                     0xA => self.cpu.x0A(&mut self.databus),
                     0xB => self.cpu.x0B(&mut self.databus),
                     0xC => self.cpu.x0C(&mut self.databus),
                     0xD => self.cpu.x0D(&mut self.databus),
-                    0xE => self
-                        .cpu
-                        .push(&mut &mut self.databus, self.cpu.segregs(regcs)), /* 0E PUSH self.segregs[regcs] */
+                    0xE => self.cpu.x0E(&mut self.databus),
                     0x10 => self.cpu.x10(&mut self.databus),
                     0x11 => self.cpu.x11(&mut self.databus),
                     0x12 => self.cpu.x12(&mut self.databus),
                     0x13 => self.cpu.x13(&mut self.databus),
                     0x14 => self.cpu.x14(&mut self.databus),
                     0x15 => self.cpu.x15(&mut self.databus),
-                    0x16 => self.cpu.push(&mut self.databus, self.cpu.segregs(regss)), /* 16 PUSH self.segregs[regss] */
-                    0x17 => {
-                        /* 17 POP self.segregs[regss] */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_segregs(regss, v)
-                    }
+                    0x16 => self.cpu.x16(&mut self.databus),
+                    0x17 => self.cpu.x17(&mut self.databus),
                     0x18 => self.cpu.x18(&mut self.databus),
                     0x19 => self.cpu.x19(&mut self.databus),
                     0x1A => self.cpu.x1A(&mut self.databus),
                     0x1B => self.cpu.x1B(&mut self.databus),
                     0x1C => self.cpu.x1C(&mut self.databus),
                     0x1D => self.cpu.x1D(&mut self.databus),
-                    0x1E => self.cpu.push(&mut self.databus, self.cpu.segregs(regds)), /* 1E PUSH self.segregs[regds] */
-                    0x1F => {
-                        /* 1F POP self.segregs[regds] */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_segregs(regds, v)
-                    }
+                    0x1E => self.cpu.x1E(&mut self.databus),
+                    0x1F => self.cpu.x1F(&mut self.databus),
                     0x20 => self.cpu.x20(&mut self.databus),
                     0x21 => self.cpu.x21(&mut self.databus),
                     0x22 => self.cpu.x22(&mut self.databus),
@@ -179,56 +165,22 @@ impl _Machine {
                     0x4D => self.cpu.x4D(),
                     0x4E => self.cpu.x4E(),
                     0x4F => self.cpu.x4F(),
-                    0x50 => self.cpu.push(&mut self.databus, self.cpu.register16(regax)), /* 50 PUSH eAX */
-                    0x51 => self.cpu.push(&mut self.databus, self.cpu.register16(regcx)), /* 51 PUSH eCX */
-                    0x52 => self.cpu.push(&mut self.databus, self.cpu.register16(regdx)), /* 52 PUSH eDX */
-                    0x53 => self.cpu.push(&mut self.databus, self.cpu.register16(regbx)), /* 53 PUSH eBX */
-                    0x54 => self
-                        .cpu
-                        .push(&mut self.databus, self.cpu.register16(regsp) - 2), /* 54 PUSH eSP */
-                    0x55 => self.cpu.push(&mut self.databus, self.cpu.register16(regbp)), /* 55 PUSH eBP */
-                    0x56 => self.cpu.push(&mut self.databus, self.cpu.register16(regsi)), /* 56 PUSH eSI */
-                    0x57 => self.cpu.push(&mut self.databus, self.cpu.register16(regdi)), /* 57 PUSH eDI */
-                    0x58 => {
-                        /* 58 POP eAX */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regax, v);
-                    }
-                    0x59 => {
-                        /* 59 POP eCX */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regcx, v)
-                    }
-                    0x5A => {
-                        /* 5A POP eDX */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regdx, v)
-                    }
-                    0x5B => {
-                        /* 5B POP eBX */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regbx, v)
-                    }
-                    0x5C => {
-                        /* 5C POP eSP */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regsp, v)
-                    }
-                    0x5D => {
-                        /* 5D POP eBP */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regbp, v)
-                    }
-                    0x5E => {
-                        /* 5E POP eSI */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regsi, v)
-                    }
-                    0x5F => {
-                        /* 5F POP eDI */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_register16(regdi, v)
-                    }
+                    0x50 => self.cpu.x50(&mut self.databus),
+                    0x51 => self.cpu.x51(&mut self.databus),
+                    0x52 => self.cpu.x52(&mut self.databus),
+                    0x53 => self.cpu.x53(&mut self.databus),
+                    0x54 => self.cpu.x54(&mut self.databus),
+                    0x55 => self.cpu.x55(&mut self.databus),
+                    0x56 => self.cpu.x56(&mut self.databus),
+                    0x57 => self.cpu.x57(&mut self.databus),
+                    0x58 => self.cpu.x58(&mut self.databus),
+                    0x59 => self.cpu.x59(&mut self.databus),
+                    0x5A => self.cpu.x5A(&mut self.databus),
+                    0x5B => self.cpu.x5B(&mut self.databus),
+                    0x5C => self.cpu.x5C(&mut self.databus),
+                    0x5D => self.cpu.x5D(&mut self.databus),
+                    0x5E => self.cpu.x5E(&mut self.databus),
+                    0x5F => self.cpu.x5F(&mut self.databus),
                     0x60 => self.cpu.x60(&mut self.databus),
                     0x61 => self.cpu.x61(&mut self.databus),
                     0x62 => self.cpu.x62(&mut self.databus),
@@ -257,7 +209,8 @@ impl _Machine {
                     0x7E => self.cpu.x7E(&mut self.databus),
                     0x7F => self.cpu.x7F(&mut self.databus),
                     0x80 | 0x82 => self.cpu.x8082(&mut self.databus),
-                    0x81 | 0x83 => self.cpu.x8183(&mut self.databus),
+                    0x81 => self.cpu.x81(&mut self.databus),
+                    0x83 => self.cpu.x83(&mut self.databus),
                     0x84 => self.cpu.x84(&mut self.databus),
                     0x85 => self.cpu.x85(&mut self.databus),
                     0x86 => self.cpu.x86(&mut self.databus),
@@ -270,7 +223,7 @@ impl _Machine {
                     0x8D => self.cpu.x8D(&mut self.databus),
                     0x8E => self.cpu.x8E(&mut self.databus),
                     0x8F => self.cpu.x8F(&mut self.databus),
-                    0x90 => { /* 90 NOP */ }
+                    0x90 => self.cpu.x90(),
                     0x91 => self.cpu.x91(),
                     0x92 => self.cpu.x92(),
                     0x93 => self.cpu.x93(),
@@ -281,10 +234,8 @@ impl _Machine {
                     0x98 => self.cpu.x98(),
                     0x99 => self.cpu.x99(),
                     0x9A => self.cpu.x9A(&mut self.databus),
-                    0x9B => { /* 9B WAIT */ }
-                    0x9C => self
-                        .cpu
-                        .push(&mut self.databus, self.cpu.build_flags_word()), /* 9C PUSHF */
+                    0x9B => self.cpu.x9B(),
+                    0x9C => self.cpu.x9C(&mut self.databus),
                     0x9D => self.cpu.x9D(&mut self.databus),
                     0x9E => self.cpu.x9E(),
                     0x9F => self.cpu.x9F(),
@@ -323,11 +274,7 @@ impl _Machine {
                     0xC0 => self.cpu.xC0(&mut self.databus),
                     0xC1 => self.cpu.xC1(&mut self.databus),
                     0xC2 => self.cpu.xC2(&mut self.databus),
-                    0xC3 => {
-                        /* C3 RET */
-                        let v = self.cpu.pop(&mut self.databus);
-                        self.cpu.set_ip(v);
-                    }
+                    0xC3 => self.cpu.xC3(&mut self.databus),
                     0xC4 => self.cpu.xC4(&mut self.databus),
                     0xC5 => self.cpu.xC5(&mut self.databus),
                     0xC6 => self.cpu.xC6(&mut self.databus),
@@ -336,7 +283,7 @@ impl _Machine {
                     0xC9 => self.cpu.xC9(&mut self.databus),
                     0xCA => self.cpu.xCA(&mut self.databus),
                     0xCB => self.cpu.xCB(&mut self.databus),
-                    0xCC => self.cpu.intcall(&mut self.databus, 3), /* INT 3 */
+                    0xCC => self.cpu.xCC(&mut self.databus),
                     0xCD => self.cpu.xCD(&mut self.databus),
                     0xCE => self.cpu.xCE(&mut self.databus),
                     0xCF => self.cpu.xCF(&mut self.databus),
@@ -349,8 +296,7 @@ impl _Machine {
                     0xD6 => self.cpu.xD6(),
                     0xD7 => self.cpu.xD7(&mut self.databus),
                     0xD8 | 0xD9 | 0xDA | 0xDB | 0xDC | 0xDE | 0xDD | 0xDF => {
-                        /* escape to x87 FPU (unsupported) */
-                        self.cpu.modregrm(&mut self.databus);
+                        self.cpu.xD8_DF(&mut self.databus)
                     }
                     0xE0 => self.cpu.xE0(&mut self.databus),
                     0xE1 => self.cpu.xE1(&mut self.databus),
@@ -368,17 +314,17 @@ impl _Machine {
                     0xED => self.cpu.xED(&mut self.databus),
                     0xEE => self.cpu.xEE(&mut self.databus),
                     0xEF => self.cpu.xEF(&mut self.databus),
-                    0xF0 => { /* LOCK */ }
-                    0xF4 => self.cpu.set_hltstate(true), /* HLT */
-                    0xF5 => self.cpu.set_cf(if self.cpu.cf() == 0 { 1 } else { 0 }), /* CMC */
+                    0xF0 => self.cpu.xF0(),
+                    0xF4 => self.cpu.xF4(),
+                    0xF5 => self.cpu.xF5(),
                     0xF6 => self.cpu.xF6(&mut self.databus),
                     0xF7 => self.cpu.xF7(&mut self.databus),
-                    0xF8 => self.cpu.set_cf(0),  /* CLC */
-                    0xF9 => self.cpu.set_cf(1),  /* STC */
-                    0xFA => self.cpu.set_ifl(0), /* CLI */
-                    0xFB => self.cpu.set_ifl(1), /* STI */
-                    0xFC => self.cpu.set_df(0),  /* CLD */
-                    0xFD => self.cpu.set_df(1),  /* STD */
+                    0xF8 => self.cpu.xF8(),
+                    0xF9 => self.cpu.xF9(),
+                    0xFA => self.cpu.xFA(),
+                    0xFB => self.cpu.xFB(),
+                    0xFC => self.cpu.xFC(),
+                    0xFD => self.cpu.xFD(),
                     0xFE => self.cpu.xFE(&mut self.databus),
                     0xFF => self.cpu.xFF(&mut self.databus),
                     _ => {
