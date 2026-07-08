@@ -12,13 +12,11 @@ pub enum TimerCalleeId {
     PCSpeaker,
     Mouse,
     SdlAudio,
-    SdlConsole,
     VgaBlink,
     VgaHBlink,
     VgaHBlinkEnd,
     VgaDraw,
     SpeedControlOpTimer,
-    SpeedControlCpuTimer,
 }
 pub struct Timer {
     pub interval: u64,

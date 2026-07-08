@@ -2,7 +2,7 @@
 use std::sync::atomic::Ordering;
 
 use super::{
-    _Machine, BootDrive, Machine, Timing,
+    _Machine, BootDrive, Machine,
     cpu::{regax, regbp, regbx, regcs, regcx, regdi, regds, regdx, reges, regsi, regsp, regss},
 };
 use crate::sdlaudio::SdlAudio;
@@ -13,10 +13,6 @@ use anyhow::Result;
 use crate::{LOGFILE_OUTPUT_ENABLED, LOGGING_ENABLED, cpu_logger::ms_write_prototype_log};
 
 impl Machine {
-    pub fn timing_clone(&mut self) -> Timing {
-        self.0.lock().unwrap().databus.timing()
-    }
-
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {
         let mut ref_mut = self.0.lock().unwrap();
         let res = ref_mut.databus.bios_disk_insert(drivenum, filename)?;
@@ -40,15 +36,19 @@ impl _Machine {
         }
     }
 
-    pub fn execute_cpu(&mut self) {
-        let execloops = self.instructionsperloop();
+    pub fn execute_cpu_with_limit(&mut self, max_cycles: u64) -> (u64, u64) {
+        let cycles_before = self.cpu.cycles();
         let mut loopcount: u32 = 0;
-        while loopcount < execloops {
+        while (self.cpu.cycles() - cycles_before) < max_cycles {
             if self.cpu.trap_toggle() {
                 self.cpu.intcall(&mut self.databus, 1);
             }
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
             if self.cpu.hltstate() {
+                let remaining = max_cycles.saturating_sub(self.cpu.cycles() - cycles_before);
+                if remaining > 0 {
+                    self.cpu.add_cycles(remaining.min(u16::MAX as u64) as u16);
+                }
                 loopcount += 1;
                 continue;
             }
@@ -349,6 +349,14 @@ impl _Machine {
 
             loopcount += 1;
         }
+        let cycles_delta = self.cpu.cycles() - cycles_before;
+        (cycles_delta, loopcount as u64)
+    }
+
+    #[allow(unused)]
+    pub fn execute_cpu(&mut self) -> (u64, u64) {
+        let max_cycles = self.cycles_per_loop();
+        self.execute_cpu_with_limit(max_cycles)
     }
 
     pub fn tick_machine(&mut self, callees: Vec<TimerCalleeId>) {
@@ -420,10 +428,6 @@ impl _Machine {
                     self.spd_ctrl.optimer();
                     None
                 }
-                TimerCalleeId::SpeedControlCpuTimer => {
-                    self.spd_ctrl.cputimer();
-                    None
-                }
                 _ => None,
             };
             if let Some(req) = req {
@@ -436,16 +440,13 @@ impl _Machine {
         }
     }
 
+    #[allow(unused)]
     pub fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
         SdlAudio::update_sample_timing(sdl_audio);
     }
 
     pub fn do_irq_i8259(&mut self, val: u8) {
         self.databus.pic8259_doirq(val);
-    }
-
-    pub fn speed(&mut self) -> f64 {
-        self.config.get().unwrap().speed
     }
 
     pub fn speaker_sample(&self) -> i16 {
@@ -472,16 +473,12 @@ impl _Machine {
         self.databus.set_bios_disk_boot_drive(drive);
     }
 
-    pub fn set_scancode(&mut self, code: u8) {
-        self.databus.set_scancode(code);
-    }
-
     pub fn set_showMIPS(&mut self, b: bool) {
         self.spd_ctrl.set_showMIPS(b);
     }
 
-    fn instructionsperloop(&mut self) -> u32 {
-        self.spd_ctrl.instructionsperloop()
+    fn cycles_per_loop(&mut self) -> u64 {
+        self.spd_ctrl.cycles_per_loop()
     }
 }
 

@@ -1,9 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
-use crate::{
-    machine::now_us_from_epoch,
-    types::{Timer, TimerCalleeId},
-};
+use crate::types::{Timer, TimerCalleeId};
 
 pub struct _Timing {
     pub cur: u64,
@@ -17,36 +14,28 @@ impl Timing {
     pub fn new() -> Timing {
         Timing(Rc::new(RefCell::new(_Timing {
             cur: 0,
-            freq: 1000000,
+            freq: 14_310_000,
             timers: Vec::new(),
         })))
     }
 
-    pub fn update(&mut self) -> Vec<TimerCalleeId> {
-        let cur = now_us_from_epoch();
+    pub fn update(&mut self, cycles_delta: u64) -> Vec<TimerCalleeId> {
         let mut callees: Vec<TimerCalleeId> = Vec::new();
         {
-            self.0.borrow_mut().cur = cur;
-            let tmr_len = self.0.borrow().timers.len();
-            for tmr_idx in 0..tmr_len {
-                let (previous, interval, enabled, callee_id) = {
-                    let ref_ = self.0.borrow();
-                    let previous = ref_.timers.get(tmr_idx).unwrap().previous;
-                    let interval = ref_.timers.get(tmr_idx).unwrap().interval;
-                    let enabled = ref_.timers.get(tmr_idx).unwrap().enabled;
-                    let callee_id = ref_.timers.get(tmr_idx).unwrap().callee_id.clone();
-                    (previous, interval, enabled, callee_id)
-                };
-                if cur >= (previous + interval) {
-                    if enabled {
-                        callees.push(callee_id);
-                        let mut ref_mut = self.0.borrow_mut();
-                        ref_mut.timers.get_mut(tmr_idx).unwrap().previous = previous + interval;
-                        let previous = previous + interval;
-                        if cur > previous && cur.wrapping_sub(previous) >= (interval * 100) {
-                            ref_mut.timers.get_mut(tmr_idx).unwrap().previous = cur;
-                        }
-                    }
+            let mut ref_mut = self.0.borrow_mut();
+            ref_mut.cur += cycles_delta; // Update accumulated cycle count
+            let cur = ref_mut.cur;
+            for timer in ref_mut.timers.iter_mut() {
+                if !timer.enabled {
+                    continue;
+                }
+                while cur >= timer.previous + timer.interval {
+                    callees.push(timer.callee_id.clone());
+                    timer.previous += timer.interval;
+                }
+                // Catch up if lagging significantly
+                if cur > timer.previous && (cur - timer.previous) >= timer.interval * 100 {
+                    timer.previous = cur;
                 }
             }
         }
@@ -57,10 +46,8 @@ impl Timing {
         let freq = self.0.borrow().freq as f64;
         let interval = (freq / timer.interval as f64) as u64;
         timer.interval = interval;
-        let cur = now_us_from_epoch();
         let mut ref_mut = self.0.borrow_mut();
-        ref_mut.cur = cur;
-        timer.previous = cur;
+        timer.previous = ref_mut.cur;
         ref_mut.timers.push(timer);
         ref_mut.timers.len() as u32 - 1
     }
@@ -83,9 +70,10 @@ impl Timing {
     }
 
     pub fn timerEnable(&mut self, tnum: u32) {
+        let cur = self.0.borrow().cur;
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.enabled = true;
-            tmr.previous = now_us_from_epoch();
+            tmr.previous = cur;
         } else {
             panic!("timerEnable() failed");
         }

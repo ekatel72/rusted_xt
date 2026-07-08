@@ -1,22 +1,21 @@
 use crate::machine::Timing;
 use crate::types::{Timer, TimerCalleeId};
+use std::u64;
 
 pub struct SpeedControl {
     ops: u64,
-    instructionsperloop: u32,
-    cpuLimitTimer: u32,
+    cycles_per_loop: u64,
+    max_cycles_per_sec: u64,
     showMIPS: bool,
-    goCPU: bool,
 }
 
 impl SpeedControl {
     pub fn new() -> SpeedControl {
         SpeedControl {
             ops: 0,
-            instructionsperloop: 100,
-            cpuLimitTimer: 0,
+            cycles_per_loop: u64::MAX,
+            max_cycles_per_sec: 0,
             showMIPS: false,
-            goCPU: true,
         }
     }
 
@@ -28,14 +27,6 @@ impl SpeedControl {
             enabled: true,
         };
         timing.addTimer(timer);
-        let timer = Timer {
-            interval: 10000,
-            previous: 0,
-            callee_id: TimerCalleeId::SpeedControlCpuTimer,
-            enabled: false,
-        };
-        let cpuLimitTimer = timing.addTimer(timer);
-        self.set_cpuLimitTimer(cpuLimitTimer);
     }
 
     pub fn optimer(&mut self) {
@@ -47,43 +38,29 @@ impl SpeedControl {
         self.ops = 0;
     }
 
-    pub fn cputimer(&mut self) {
-        self.goCPU = true;
-    }
-
-    pub fn set_speed(&mut self, speed: f64) -> (bool, Option<u32>) {
+    pub fn set_speed(&mut self, speed: f64) -> bool {
         if speed > 0.0 {
-            self.instructionsperloop = ((speed * 1000000.0) / 140000.0) as u32;
+            self.max_cycles_per_sec = (speed * 1_000_000.0) as u64;
+            self.cycles_per_loop = self.max_cycles_per_sec / 140;
             println!(
                 "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
-                speed,
-                self.instructionsperloop * 10000
+                speed, self.max_cycles_per_sec
             );
-            let timer = Some(self.cpuLimitTimer);
-            return (true, timer);
+            return true;
         }
-        (false, None)
+        false
     }
 
-    pub fn add_ops(&mut self) {
-        let instructionsperloop = self.instructionsperloop;
-        self.ops += instructionsperloop as u64;
+    pub fn add_ops(&mut self, instructions: u64) {
+        self.ops += instructions;
     }
 
-    pub fn instructionsperloop(&self) -> u32 {
-        self.instructionsperloop
-    }
-
-    pub fn set_cpuLimitTimer(&mut self, value: u32) {
-        self.cpuLimitTimer = value;
-    }
-
-    pub fn goCPU(&self) -> bool {
-        self.goCPU
-    }
-
-    pub fn set_goCPU(&mut self, b: bool) {
-        self.goCPU = b;
+    pub fn cycles_per_loop(&self) -> u64 {
+        if self.max_cycles_per_sec == 0 {
+            u64::MAX
+        } else {
+            self.cycles_per_loop
+        }
     }
 
     pub fn set_showMIPS(&mut self, b: bool) {

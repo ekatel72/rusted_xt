@@ -1,11 +1,9 @@
 use sdl2::Sdl;
 use sdl2::mouse::MouseButton;
-use sdl2::render::TextureAccess;
+use sdl2::render::{Canvas, Texture, TextureAccess};
 use sdl2::video::Window;
 
 use crate::machine::now_us_from_epoch;
-use crate::sdl_timing::SdlTiming;
-use crate::types::{Timer, TimerCalleeId};
 
 use bytemuck;
 use core::cmp::{max, min};
@@ -36,55 +34,51 @@ pub struct ConsoleEvent {
 
 pub struct SdlConsole {
     context: Sdl,
-    window: Window,
+    canvas: Canvas<Window>,
+    texture: Texture<'static>,
     frameTime: [u64; 30],
     curkey: u8,
-    lastKey: u8,
     frameIdx: u8,
     grabbed: bool,
     ctrl: u8,
     alt: u8,
     title: String,
     lasttime: u64,
-    doRepeat: bool,
-    keyTimer: Option<u32>,
-    timing: SdlTiming,
 }
 
 impl SdlConsole {
-    pub fn build(title: String, mut timing: SdlTiming, context: Sdl) -> SdlConsole {
+    pub fn new(title: String, context: Sdl) -> SdlConsole {
         let video = context.video().unwrap();
         let window = video
             .window(title.as_str(), WIN_WIDTH, WIN_HEIGHT)
             .position_centered()
             .build()
             .unwrap();
+        let canvas = window.into_canvas().present_vsync().build().unwrap();
+        let tc = canvas.texture_creator();
+        let tex = tc
+            .create_texture(
+                PixelFormatEnum::ARGB8888,
+                TextureAccess::Streaming,
+                WIN_WIDTH,
+                WIN_HEIGHT,
+            )
+            .unwrap();
+        let texture = unsafe { std::mem::transmute::<Texture<'_>, Texture<'static>>(tex) };
 
-        let mut inst = SdlConsole {
+        SdlConsole {
             title,
             context,
-            window,
+            canvas,
+            texture,
             frameTime: [0; 30],
             curkey: 0,
-            lastKey: 0,
             frameIdx: 0,
             grabbed: false,
             ctrl: 0,
             alt: 0,
             lasttime: 0,
-            doRepeat: false,
-            keyTimer: None,
-            timing: timing.clone(),
-        };
-        let timer = Timer {
-            interval: 2,
-            previous: 0,
-            callee_id: TimerCalleeId::SdlConsole,
-            enabled: false,
-        };
-        let keyTimer = timing.addTimer(timer);
-        inst.keyTimer = Some(keyTimer);
-        inst
+        }
     }
 
     pub fn scancode(&self) -> u8 {
@@ -94,28 +88,15 @@ impl SdlConsole {
     pub fn blit(&mut self, pixels: &[u32], stride: usize) {
         let curtime = now_us_from_epoch();
 
-        let win = self.window.clone();
-        let mut canvas = win.into_canvas().build().unwrap();
-        let creator = canvas.texture_creator();
-        let tex = creator.create_texture(
-            PixelFormatEnum::ARGB8888,
-            TextureAccess::Streaming,
-            WIN_WIDTH,
-            WIN_HEIGHT,
-        );
-        if tex.is_err() {
-            panic!("Cannot make SdlTexture");
-        }
-        let mut tex = tex.unwrap();
-        let v8 = bytemuck::cast_slice(*&pixels);
-        if let Err(_) = tex.update(None, v8, stride) {
+        let v8 = bytemuck::cast_slice(pixels);
+        if let Err(_) = self.texture.update(None, v8, stride) {
             panic!("texture.update() failed");
         }
-        canvas.clear();
-        if let Err(_) = canvas.copy(&tex, None, None) {
+        self.canvas.clear();
+        if let Err(_) = self.canvas.copy(&self.texture, None, None) {
             panic!("canvas.copy() failed")
         }
-        canvas.present();
+        self.canvas.present();
 
         let lasttime = self.lasttime;
 
@@ -136,7 +117,7 @@ impl SdlConsole {
                     }
                     curavg /= max(1, avgcount);
 
-                    let v = ((self.timing.freq() * 10) / max(1, curavg)) / 10;
+                    let v = ((10_000_000) / max(1, curavg)) / 10;
                     format!("{:.2} FPS", v)
                 } else {
                     String::from("")
@@ -156,12 +137,6 @@ impl SdlConsole {
             x_rel: 0,
             y_rel: 0,
         };
-        if self.doRepeat() {
-            self.set_doRepeat(false);
-            self.set_curkey(self.lastKey());
-            con_evt.type_ = ConsoleEventType::EventKey;
-            return con_evt;
-        }
         let context = self.context.clone();
         let mut evt_pomp = context.event_pump().unwrap();
         for event in evt_pomp.poll_iter() {
@@ -173,46 +148,35 @@ impl SdlConsole {
                 Event::KeyDown {
                     keycode: Some(keycode),
                     scancode: Some(scancode),
-                    repeat,
                     ..
-                } => {
-                    if repeat {
+                } => match keycode {
+                    Keycode::F11 => {
+                        con_evt.type_ = ConsoleEventType::Debug1;
                         return con_evt;
                     }
-                    match keycode {
-                        Keycode::F11 => {
-                            con_evt.type_ = ConsoleEventType::Debug1;
-                            return con_evt;
+                    Keycode::F12 => {
+                        con_evt.type_ = ConsoleEventType::Debug2;
+                        return con_evt;
+                    }
+                    _ => {
+                        if let Keycode::LCTRL = keycode {
+                            self.set_ctrl(1);
                         }
-                        Keycode::F12 => {
-                            con_evt.type_ = ConsoleEventType::Debug2;
-                            return con_evt;
+                        if let Keycode::LALT = keycode {
+                            self.set_alt(1);
                         }
-                        _ => {
-                            if let Keycode::LCTRL = keycode {
-                                self.set_ctrl(1);
-                            }
-                            if let Keycode::LALT = keycode {
-                                self.set_alt(1);
-                            }
-                            if (self.ctrl() & self.alt()) != 0 {
-                                self.mousegrab();
-                            }
-                            self.set_curkey(Self::translate_scancode(scancode));
-                            if self.curkey() == 0x00 {
-                                return con_evt;
-                            } else {
-                                self.set_lastKey(self.curkey());
-
-                                let kt = self.keyTimer.unwrap();
-                                self.timing.updateIntervalFreq(kt, 2.0);
-                                self.timing.timerEnable(kt);
-                                con_evt.type_ = ConsoleEventType::EventKey;
-                                return con_evt;
-                            }
+                        if (self.ctrl() & self.alt()) != 0 {
+                            self.mousegrab();
+                        }
+                        self.set_curkey(Self::translate_scancode(scancode));
+                        if self.curkey() == 0x00 {
+                            return con_evt;
+                        } else {
+                            con_evt.type_ = ConsoleEventType::EventKey;
+                            return con_evt;
                         }
                     }
-                }
+                },
                 Event::KeyUp {
                     keycode,
                     scancode,
@@ -229,10 +193,6 @@ impl SdlConsole {
                         self.set_alt(0);
                     }
                     self.set_curkey(Self::translate_scancode(scancode.unwrap()) | 0x80);
-                    if (self.curkey() & 0x7F) == self.lastKey() {
-                        let kt = self.keyTimer.unwrap();
-                        self.timing.timerDisable(kt);
-                    }
                     if self.curkey() != 0x80 {
                         con_evt.type_ = ConsoleEventType::EventKey;
                     }
@@ -282,16 +242,6 @@ impl SdlConsole {
         con_evt
     }
 
-    pub fn tick(&mut self) {
-        let (mut timing, keyTimer) = {
-            let timing = self.timing.clone();
-            self.doRepeat = true;
-            let keyTimer = self.keyTimer.unwrap();
-            (timing, keyTimer)
-        };
-        timing.updateIntervalFreq(keyTimer, 15.0);
-    }
-
     fn mousegrab(&mut self) {
         self.ctrl = 0;
         self.alt = 0;
@@ -305,20 +255,11 @@ impl SdlConsole {
         }
     }
 
-    fn set_title(&mut self, title: &String) {
+    fn set_title(&mut self, title: &str) {
         let title = { format!("{} - {}", self.title, title) };
-        let mut window = self.window.clone();
-        if let Err(_) = window.set_title(&title) {
+        if let Err(_) = self.canvas.window_mut().set_title(&title) {
             panic!("window.set_title() failed");
         }
-    }
-
-    fn doRepeat(&self) -> bool {
-        self.doRepeat
-    }
-
-    fn lastKey(&self) -> u8 {
-        self.lastKey
     }
 
     fn ctrl(&self) -> u8 {
@@ -337,10 +278,6 @@ impl SdlConsole {
         self.grabbed
     }
 
-    fn set_doRepeat(&mut self, b: bool) {
-        self.doRepeat = b;
-    }
-
     fn set_curkey(&mut self, v: u8) {
         self.curkey = v;
     }
@@ -351,10 +288,6 @@ impl SdlConsole {
 
     fn set_alt(&mut self, v: u8) {
         self.alt = v;
-    }
-
-    fn set_lastKey(&mut self, v: u8) {
-        self.lastKey = v;
     }
 
     fn translate_scancode(code: Scancode) -> u8 {

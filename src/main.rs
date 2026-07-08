@@ -4,10 +4,10 @@
 
 mod args;
 mod machine;
-mod sdl_timing;
 mod sdlaudio;
 mod sdlconsole;
 mod speed_control;
+mod sync_state;
 mod types;
 
 #[cfg(debug_assertions)]
@@ -18,52 +18,81 @@ extern crate sdl2;
 
 use crate::args::apply_args;
 use crate::machine::Machine;
-use crate::sdl_timing::SdlTiming;
-use crate::sdlaudio::SdlAudio;
 use crate::sdlconsole::{ConsoleEventType, SdlConsole};
+use crate::sync_state::{FrameBuffer, FrameSync, InputState};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
-use std::sync::{Arc, RwLock};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::thread;
 use std::time::Duration;
-
-#[cfg(debug_assertions)]
-use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(debug_assertions)]
 static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
 #[cfg(debug_assertions)]
 static LOGFILE_OUTPUT_ENABLED: AtomicBool = AtomicBool::new(false);
 
-fn machine_loop(
-    running: Arc<RwLock<bool>>,
-    interrupt: Arc<RwLock<bool>>,
+fn emulator_thread(
     machine: Machine,
-    limitCPU: bool,
-) -> impl FnMut() {
-    move || {
-        let cloned = machine.clone();
-        while *running.read().unwrap() {
-            if *interrupt.read().unwrap() {
-                continue;
-            }
-            if let Ok(mut machine) = cloned.0.lock() {
-                if !limitCPU {
-                    machine.spd_ctrl.set_goCPU(true);
-                }
-                let goCPU = machine.spd_ctrl.goCPU();
-                if goCPU {
-                    machine.check_interruption();
-                    machine.execute_cpu();
-                    machine.spd_ctrl.add_ops();
-                    machine.spd_ctrl.set_goCPU(false);
-                }
-                let callees = machine.databus.update_timing();
-                machine.tick_machine(callees);
-                machine.databus.render_vga();
-            }
+    frame_tx: mpsc::Sender<FrameBuffer>,
+    input: Arc<InputState>,
+    framesync: Arc<FrameSync>,
+    running: Arc<AtomicBool>,
+    // audio_ring: Arc<AudioRingBuffer>,
+) {
+    let mut machine = match std::sync::Arc::try_unwrap(machine.0) {
+        Ok(val) => val.into_inner().unwrap(),
+        Err(_) => panic!("Arc::try_unwrap() failed"),
+    };
+
+    let mut timing = machine.databus.timing();
+    machine.spd_ctrl.init(&mut timing);
+    let speed = machine.speed;
+    machine.spd_ctrl.set_speed(speed);
+
+    while running.load(Ordering::Relaxed) {
+        let target_cycles = timing.freq() / 60;
+        let mut cycles_accum: u64 = 0;
+        while cycles_accum < target_cycles {
+            machine.check_interruption();
+            let remaining = target_cycles - cycles_accum;
+            let (cycles_delta, instructions) = machine.execute_cpu_with_limit(remaining);
+            cycles_accum += cycles_delta;
+            machine.spd_ctrl.add_ops(instructions);
+            let callees = machine.databus.update_timing(cycles_delta);
+            machine.tick_machine(callees);
+
+            // let sample = machine.speaker_sample();
+            // let _ = audio_ring.write(&[sample]);
         }
+
+        machine.databus.render_vga();
+        let fb = if let Some((pixels, stride)) = machine.databus.vga_texture_data() {
+            Some(FrameBuffer {
+                pixels: pixels.to_vec(),
+                stride,
+            })
+        } else {
+            None
+        };
+
+        if input.do_irq1.swap(false, Ordering::Relaxed) {
+            let code = input.scancode.load(Ordering::Relaxed);
+            machine.databus.set_scancode(code);
+            machine.do_irq_i8259(1);
+        }
+        // if let Some(evt) = input.mouse_evt.lock().unwrap().take() {
+        //     machine.databus.handle_mouse_event(evt);
+        // }
+
+        if let Some(fb) = fb {
+            let _ = frame_tx.send(fb);
+        }
+        framesync.wait_main_done();
     }
 }
 
@@ -72,86 +101,82 @@ fn main() -> Result<()> {
     // env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
 
     let mut machine = Machine::new();
-    let running = Arc::new(RwLock::new(true));
-    let interrupt = Arc::new(RwLock::new(false));
     let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
-
     println!("{} (c)2020 Mike Chambers\n", &title);
     println!("[A portable, open source 80186 PC emulator]\n\n");
 
     let args = crate::args::Args::parse();
     apply_args(&args, &mut machine)?;
-
-    let mut sdl_timing = SdlTiming::new();
-    let context = sdl2::init().unwrap();
-    let mut console = SdlConsole::build(title, sdl_timing.clone(), context.clone());
-    let mut sdl_audio = SdlAudio::new();
     machine.init();
-    SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
 
-    let mut timing = machine.timing_clone();
-    machine.0.lock().unwrap().spd_ctrl.init(&mut timing);
-    let speed = machine.0.lock().unwrap().speed();
-    let (limitCPU, timer) = machine.0.lock().unwrap().spd_ctrl.set_speed(speed);
-    if let Some(timer_id) = timer {
-        timing.timerEnable(timer_id);
-    }
+    let context = sdl2::init().unwrap();
+    let mut console = SdlConsole::new(title, context.clone());
+    // let mut sdl_audio = SdlAudio::new();
+    // let audio_ring = sdl_audio.ring.clone();
+    // SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
 
-    thread::spawn(machine_loop(
-        running.clone(),
-        interrupt.clone(),
-        machine.clone(),
-        limitCPU,
-    ));
+    let running = Arc::new(AtomicBool::new(true));
+    let input = Arc::new(InputState::new());
+    let framesync = Arc::new(FrameSync::new());
+    let (frame_tx, frame_rx) = mpsc::channel::<FrameBuffer>();
 
-    while *running.read().unwrap() {
-        let callees = sdl_timing.update();
-        if !callees.is_empty() {
-            *interrupt.write().unwrap() = true;
-            if let Ok(mut machine) = machine.0.lock() {
-                sdl_timing.tick(callees, &mut *machine, &mut console, &mut sdl_audio);
-                if let Some((pixels, stride)) = machine.databus.vga_texture_data() {
-                    console.blit(pixels, stride);
-                }
-                machine.update_sample_timing(&mut sdl_audio);
-                let evt = console.poll_event();
-                match evt.type_ {
-                    ConsoleEventType::Quit => *running.write().unwrap() = false,
-                    ConsoleEventType::Debug1 => {
-                        #[cfg(debug_assertions)]
-                        {
-                            let b = LOGGING_ENABLED.load(Ordering::Relaxed);
-                            LOGGING_ENABLED.store(!b, Ordering::Relaxed);
-                        }
-                    }
-                    ConsoleEventType::Debug2 => {
-                        #[cfg(debug_assertions)]
-                        {
-                            let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
-                            LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
-                            let msg = if enabled {
-                                "Start logging to the file"
-                            } else {
-                                "Stop logging to the file"
-                            };
-                            log::info!("{}", msg);
-                        }
-                    }
-                    ConsoleEventType::EventKey => {
-                        machine.set_scancode(console.scancode());
-                        machine.do_irq_i8259(1);
-                    }
-                    ConsoleEventType::MouseMove
-                    | ConsoleEventType::MouseLeft
-                    | ConsoleEventType::MouseRight => {
-                        machine.databus.handle_mouse_event(evt);
-                    }
-                    _ => {}
-                }
-                *interrupt.write().unwrap() = false;
+    let running_emu = running.clone();
+    let input_emu = input.clone();
+    let fsync_emu = framesync.clone();
+    thread::spawn(move || {
+        emulator_thread(machine, frame_tx, input_emu, fsync_emu, running_emu);
+    });
+
+    while running.load(Ordering::Relaxed) {
+        let evt = console.poll_event();
+        match evt.type_ {
+            ConsoleEventType::Quit => {
+                running.store(false, Ordering::Relaxed);
             }
+            ConsoleEventType::Debug1 => {
+                #[cfg(debug_assertions)]
+                {
+                    let b = LOGGING_ENABLED.load(Ordering::Relaxed);
+                    LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+                }
+            }
+            ConsoleEventType::Debug2 => {
+                #[cfg(debug_assertions)]
+                {
+                    let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
+                    LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
+                    let msg = if enabled {
+                        "Start logging to the file"
+                    } else {
+                        "Stop logging to the file"
+                    };
+                    log::info!("{}", msg);
+                }
+            }
+            ConsoleEventType::EventKey => {
+                input.scancode.store(console.scancode(), Ordering::Relaxed);
+                input.do_irq1.store(true, Ordering::Relaxed);
+            }
+            ConsoleEventType::MouseMove
+            | ConsoleEventType::MouseLeft
+            | ConsoleEventType::MouseRight => {
+                // *input.mouse_evt.lock().unwrap() = Some(evt);
+            }
+            _ => {}
         }
-        thread::sleep(Duration::from_millis(1));
+
+        framesync.notify_main_done();
+
+        match frame_rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(fb) => {
+                console.blit(&fb.pixels, fb.stride);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // Frame not ready yet. Recheck running flag and continue
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
     Ok(())
 }

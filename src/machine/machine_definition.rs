@@ -62,6 +62,7 @@ pub(crate) struct MachineConfig {
     pub mem_configs: Vec<MemoryConfig>,
 }
 
+
 pub struct _Machine {
     pub databus: DataBus,
     pub spd_ctrl: SpeedControl,

@@ -28,6 +28,7 @@ _ReSharper*/
 /bindgen
 /roms
 config.toml
+/*.txt
 
 # Added by cargo
 

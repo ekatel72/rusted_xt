@@ -4,7 +4,6 @@ use sdl2::audio::{AudioCallback, AudioDevice, AudioSpecDesired};
 use sdl2::{AudioSubsystem, Sdl};
 
 use crate::machine::_Machine;
-use crate::sdl_timing::SdlTiming;
 use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId, TimerRequest};
 use std::cell::OnceCell;
 use std::cell::UnsafeCell;
@@ -112,7 +111,6 @@ pub struct SdlAudio {
     pub rate_fast: f64,
     pub timer: u32,
     pub update_timing: u8,
-    pub timing: OnceCell<SdlTiming>,
 }
 
 impl SdlAudio {
@@ -124,15 +122,13 @@ impl SdlAudio {
             rate_fast: 0.0,
             timer: 0,
             update_timing: 0,
-            timing: OnceCell::new(),
         }
     }
 
-    pub fn init(inst: *mut SdlAudio, mut timing: SdlTiming, context: Sdl) {
+    pub fn init(inst: *mut SdlAudio, context: Sdl) {
         unsafe {
             let audio = context.audio().unwrap();
             let _ = (*inst).audio.set(audio.clone());
-            let _ = (*inst).timing.set(timing.clone());
 
             let desired = AudioSpecDesired {
                 freq: Some(SAMPLE_RATE as i32),
@@ -155,20 +151,13 @@ impl SdlAudio {
                 callee_id: TimerCalleeId::SdlAudio,
                 enabled: true,
             };
-            (*inst).timer = timing.addTimer(timer);
         }
     }
 
     pub fn update_sample_timing(inst: *mut SdlAudio) {
         unsafe {
             if (*inst).update_timing == SDLAUDIO_TIMING_FAST {
-                if let Some(timing) = (*inst).timing.get_mut() {
-                    timing.updateIntervalFreq((*inst).timer, (*inst).rate_fast);
-                }
             } else if (*inst).update_timing == SDLAUDIO_TIMING_NORMAL {
-                if let Some(timing) = (*inst).timing.get_mut() {
-                    timing.updateIntervalFreq((*inst).timer, SAMPLE_RATE);
-                }
                 if let Some(device) = (*inst).device.get() {
                     device.resume();
                 }

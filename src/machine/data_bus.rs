@@ -113,8 +113,8 @@ impl DataBus {
         self.init_generic_xt(config);
     }
 
-    pub fn update_timing(&mut self) -> Vec<TimerCalleeId> {
-        self.timing.update()
+    pub fn update_timing(&mut self, cycles_delta: u64) -> Vec<TimerCalleeId> {
+        self.timing.update(cycles_delta)
     }
 
     pub fn render_vga(&mut self) {
@@ -125,6 +125,7 @@ impl DataBus {
         self.vga.texture_data()
     }
 
+    #[allow(unused)]
     pub fn handle_mouse_event(&mut self, con_evt: ConsoleEvent) {
         self.mouse.action(con_evt);
     }
