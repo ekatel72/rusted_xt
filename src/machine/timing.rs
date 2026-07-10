@@ -44,8 +44,10 @@ impl Timing {
 
     pub fn addTimer(&mut self, mut timer: Timer) -> u32 {
         let freq = self.0.borrow().freq as f64;
-        let interval = (freq / timer.interval as f64) as u64;
+        let hz = timer.interval as f64;
+        let interval = (freq / hz) as u64;
         timer.interval = interval;
+        timer.hz = hz as u64;
         let mut ref_mut = self.0.borrow_mut();
         timer.previous = ref_mut.cur;
         ref_mut.timers.push(timer);
@@ -56,6 +58,7 @@ impl Timing {
         let freq = self.0.borrow().freq;
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.interval = (freq as f64 / frequency) as u64;
+            tmr.hz = frequency as u64;
         } else {
             panic!("updateIntervalFreq() failed");
         }
@@ -64,6 +67,7 @@ impl Timing {
     pub fn updateInterval(&mut self, tnum: u32, interval: u64) {
         if let Some(tmr) = self.0.borrow_mut().timers.get_mut(tnum as usize) {
             tmr.interval = interval;
+            tmr.hz = 0;
         } else {
             panic!("updateInterval() failed");
         }
@@ -89,5 +93,15 @@ impl Timing {
 
     pub fn freq(&self) -> u64 {
         self.0.borrow().freq
+    }
+
+    pub fn set_freq(&mut self, freq: u64) {
+        let mut ref_mut = self.0.borrow_mut();
+        ref_mut.freq = freq;
+        for timer in ref_mut.timers.iter_mut() {
+            if timer.hz != 0 {
+                timer.interval = (freq as f64 / timer.hz as f64) as u64;
+            }
+        }
     }
 }

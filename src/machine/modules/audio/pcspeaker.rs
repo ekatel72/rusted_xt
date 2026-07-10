@@ -26,6 +26,7 @@ impl PcSpeaker {
             previous: 0,
             callee_id: TimerCalleeId::PCSpeaker,
             enabled: true,
+            hz: 0,
         };
         timing.addTimer(timer);
     }

@@ -150,6 +150,7 @@ impl SdlAudio {
                 previous: 0,
                 callee_id: TimerCalleeId::SdlAudio,
                 enabled: true,
+                hz: 0,
             };
         }
     }

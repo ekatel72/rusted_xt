@@ -1,5 +1,8 @@
 use super::{cpu::Cpu, data_bus::DataBus};
-use crate::{speed_control::SpeedControl, types::MACHINE_CONFIG_FILE};
+use crate::{
+    speed_control::SpeedControl,
+    types::{DEFAULT_SPEED, MACHINE_CONFIG_FILE},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::OnceCell,
@@ -62,7 +65,6 @@ pub(crate) struct MachineConfig {
     pub mem_configs: Vec<MemoryConfig>,
 }
 
-
 pub struct _Machine {
     pub databus: DataBus,
     pub spd_ctrl: SpeedControl,
@@ -108,11 +110,7 @@ impl Machine {
             Self::default_config()
         };
         let mut ref_mut = self.0.lock().unwrap();
-        if config.speed == 0.0 {
-            ref_mut.speed = config.speed;
-        } else if config.speed < 0.0 {
-            ref_mut.speed = -1.0;
-        }
+        ref_mut.speed = config.speed;
         ref_mut.set_showMIPS(config.show_mips);
         if (300..=115200).contains(&config.baudrate) {
             ref_mut.set_baudrate(config.baudrate);
@@ -197,7 +195,7 @@ impl Machine {
             },
         ];
         MachineConfig {
-            speed: -1.0,
+            speed: DEFAULT_SPEED,
             baudrate: 115200,
             show_mips: false,
             fps_lock: 0.0,

@@ -83,6 +83,7 @@ impl Blaster {
             previous: 0,
             callee_id: TimerCalleeId::Blaster,
             enabled: false,
+            hz: 0,
         };
         let timer_id = timing.addTimer(timer);
         self.timer = timer_id;

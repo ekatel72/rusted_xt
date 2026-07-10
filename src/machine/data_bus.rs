@@ -12,7 +12,7 @@ use crate::{
     types::{POST_PORT, Timer, TimerCalleeId, TimerRequest},
 };
 use anyhow::Result;
-use std::fs;
+use std::{collections::VecDeque, fs};
 
 #[cfg(debug_assertions)]
 use std::sync::atomic::Ordering;
@@ -52,7 +52,7 @@ pub struct DataBus {
     opl3: Opl3,
     mouse: Mouse,
     timing: Timing,
-    scancode: u8,
+    scancode_fifo: VecDeque<u8>,
     mixOPL: u8,
     mixBlaster: u8,
     baudrate: u32,
@@ -76,7 +76,7 @@ impl DataBus {
             opl3: Opl3::new(),
             mouse: Mouse::new(),
             timing: Timing::new(),
-            scancode: 0,
+            scancode_fifo: VecDeque::new(),
             mixOPL: 0,
             mixBlaster: 0,
             baudrate: 0,
@@ -130,12 +130,8 @@ impl DataBus {
         self.mouse.action(con_evt);
     }
 
-    pub fn scancode(&self) -> u8 {
-        self.scancode
-    }
-
     pub fn set_scancode(&mut self, code: u8) {
-        self.scancode = code;
+        self.scancode_fifo.push_back(code);
     }
 
     pub fn set_baudrate(&mut self, rate: u32) {
@@ -402,7 +398,13 @@ impl DataBus {
                     if let Some(v) = self.i8255.readport(portnum) {
                         return v;
                     }
-                    return self.scancode();
+                    if let Some(code) = self.scancode_fifo.pop_front() {
+                        if !self.scancode_fifo.is_empty() {
+                            self.pic8259_doirq(1);
+                        }
+                        return code;
+                    }
+                    return 0;
                 }
                 PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
@@ -615,6 +617,7 @@ impl DataBus {
                 previous: 0,
                 callee_id: TimerCalleeId::Mouse,
                 enabled: true,
+                hz: 0,
             };
             timing.addTimer(timer);
             has_mouse = true;
@@ -635,6 +638,7 @@ impl DataBus {
                 previous: 0,
                 callee_id: TimerCalleeId::Mouse,
                 enabled: true,
+                hz: 0,
             };
             timing.addTimer(timer);
         } else {

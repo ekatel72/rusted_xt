@@ -1,5 +1,5 @@
 use crate::machine::Timing;
-use crate::types::{Timer, TimerCalleeId};
+use crate::types::{DEFAULT_SPEED, Timer, TimerCalleeId};
 use std::u64;
 
 pub struct SpeedControl {
@@ -25,6 +25,7 @@ impl SpeedControl {
             previous: 0,
             callee_id: TimerCalleeId::SpeedControlOpTimer,
             enabled: true,
+            hz: 0,
         };
         timing.addTimer(timer);
     }
@@ -38,17 +39,20 @@ impl SpeedControl {
         self.ops = 0;
     }
 
-    pub fn set_speed(&mut self, speed: f64) -> bool {
-        if speed > 0.0 {
-            self.max_cycles_per_sec = (speed * 1_000_000.0) as u64;
-            self.cycles_per_loop = self.max_cycles_per_sec / 140;
-            println!(
-                "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
-                speed, self.max_cycles_per_sec
-            );
-            return true;
-        }
-        false
+    pub fn set_speed(&mut self, speed: f64, timing: &mut Timing) {
+        let speed = if speed < 4.0 || speed > 100.0 {
+            log::warn!("Invalid speed feeded: {}", speed);
+            DEFAULT_SPEED
+        } else {
+            speed
+        };
+        self.max_cycles_per_sec = (speed * 1_000_000.0) as u64;
+        self.cycles_per_loop = self.max_cycles_per_sec / 140;
+        timing.set_freq(self.max_cycles_per_sec);
+        println!(
+            "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
+            speed, self.max_cycles_per_sec
+        );
     }
 
     pub fn add_ops(&mut self, instructions: u64) {

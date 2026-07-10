@@ -43,6 +43,7 @@ impl I8255 {
             previous: 0,
             callee_id: TimerCalleeId::I8255,
             enabled: true,
+            hz: 0,
         };
         timing.addTimer(timer);
     }

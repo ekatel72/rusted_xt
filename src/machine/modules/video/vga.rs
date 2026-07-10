@@ -202,6 +202,7 @@ impl Vga {
             previous: 0,
             callee_id: TimerCalleeId::VgaBlink,
             enabled: true,
+            hz: 0,
         };
         timing.addTimer(timer);
         let timer = Timer {
@@ -209,6 +210,7 @@ impl Vga {
             previous: 0,
             callee_id: TimerCalleeId::VgaDraw,
             enabled: true,
+            hz: 0,
         };
         let drawTimer = timing.addTimer(timer);
         let timer = Timer {
@@ -216,6 +218,7 @@ impl Vga {
             previous: 0,
             callee_id: TimerCalleeId::VgaHBlink,
             enabled: true,
+            hz: 0,
         }; //nonsense frequency values to begin with is fine
         let hblankTimer = timing.addTimer(timer);
         let timer = Timer {
@@ -223,6 +226,7 @@ impl Vga {
             previous: 0,
             callee_id: TimerCalleeId::VgaHBlinkEnd,
             enabled: true,
+            hz: 0,
         }; //same here
         let hblankEndTimer = timing.addTimer(timer);
         {

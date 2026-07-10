@@ -52,7 +52,7 @@ fn emulator_thread(
     let mut timing = machine.databus.timing();
     machine.spd_ctrl.init(&mut timing);
     let speed = machine.speed;
-    machine.spd_ctrl.set_speed(speed);
+    machine.spd_ctrl.set_speed(speed, &mut timing);
 
     while running.load(Ordering::Relaxed) {
         let target_cycles = timing.freq() / 60;

@@ -22,6 +22,7 @@ pub struct Pit8253 {
     rlmode: [u8; 3usize],
     latch: [u16; 3usize],
     out: [u8; 3usize],
+    last_out: [u8; 3usize],
 }
 
 impl Pit8253 {
@@ -43,8 +44,9 @@ impl Pit8253 {
             previous: 0,
             callee_id: TimerCalleeId::I8253,
             enabled: true,
+            hz: 0,
         };
-        timing.addTimer(timer); //79545.47
+        timing.addTimer(timer);
     }
 
     pub fn tick(&mut self) -> Pit8253Response {
@@ -67,6 +69,7 @@ impl Pit8253 {
                         if self.counter[i] <= 0 {
                             self.counter[i] = 0;
                             self.out[i] = 1;
+                            self.last_out[i] = 1;
                             if i == 0 {
                                 response.i8259_irq = Some(0);
                             }
@@ -77,6 +80,7 @@ impl Pit8253 {
                         self.counter[i] = self.counter[i].wrapping_sub(25);
                         if self.counter[i] <= 0 {
                             self.out[i] ^= 1;
+                            self.last_out[i] ^= 1;
                             if i == 0 {
                                 response.i8259_irq = Some(0);
                             }
@@ -95,8 +99,9 @@ impl Pit8253 {
                             }
                             if toggle_count % 2 != 0 {
                                 self.out[i] ^= 1;
+                                self.last_out[i] ^= 1;
                             }
-                            if self.out[i] == 0 && i == 0 {
+                            if i == 0 && self.out[i] != self.last_out[i] {
                                 response.i8259_irq = Some(0);
                             }
                             if i == 2 {

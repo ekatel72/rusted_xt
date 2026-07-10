@@ -3,12 +3,14 @@ use std::sync::atomic::Ordering;
 
 use super::{
     _Machine, BootDrive, Machine,
-    cpu::{regax, regbp, regbx, regcs, regcx, regdi, regds, regdx, reges, regsi, regsp, regss},
+    cpu::{regcs, regds},
 };
 use crate::sdlaudio::SdlAudio;
 use crate::types::TimerCalleeId;
 use anyhow::Result;
 
+#[cfg(debug_assertions)]
+use super::cpu::{regax, regbp, regbx, regcx, regdi, regdx, reges, regsi, regsp, regss};
 #[cfg(debug_assertions)]
 use crate::{LOGFILE_OUTPUT_ENABLED, LOGGING_ENABLED, cpu_logger::ms_write_prototype_log};
 
