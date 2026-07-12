@@ -19,7 +19,7 @@ impl PcSpeaker {
         PcSpeaker::default()
     }
 
-    pub fn init(&mut self, mut timing: Timing) {
+    pub fn init(&mut self, timing: &mut Timing) {
         self.gateSelect = PC_SPEAKER_GATE_DIRECT;
         let timer = Timer {
             interval: SAMPLE_RATE as u64,

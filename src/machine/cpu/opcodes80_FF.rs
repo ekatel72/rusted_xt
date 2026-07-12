@@ -1587,6 +1587,7 @@ impl Cpu {
     pub fn xFB(&mut self) {
         /* STI */
         self.ifl = 1;
+        self.skip_intr = true;
         self.add_cycles(CYCLES_80186[TimingType::FlagOps as usize]);
     }
     #[inline]

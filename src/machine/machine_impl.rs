@@ -1,12 +1,13 @@
 #[cfg(debug_assertions)]
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 
 use super::{
-    _Machine, BootDrive, Machine,
+    BootDrive, Machine,
     cpu::{regcs, regds},
 };
-use crate::sdlaudio::SdlAudio;
 use crate::types::TimerCalleeId;
+use crate::{sdlaudio::SdlAudio, sdlconsole::ConsoleEvent};
 use anyhow::Result;
 
 #[cfg(debug_assertions)]
@@ -16,34 +17,34 @@ use crate::{LOGFILE_OUTPUT_ENABLED, LOGGING_ENABLED, cpu_logger::ms_write_protot
 
 impl Machine {
     pub fn insert_disk(&mut self, drivenum: usize, filename: &str) -> Result<()> {
-        let mut ref_mut = self.0.lock().unwrap();
-        let res = ref_mut.databus.bios_disk_insert(drivenum, filename)?;
+        let res = self.databus.bios_disk_insert(drivenum, filename)?;
         if let Some((addr, cnt)) = res {
-            ref_mut.databus.write8(addr, cnt);
+            self.databus.write8(addr, cnt);
         }
         Ok(())
     }
-}
 
-impl _Machine {
-    pub fn check_interruption(&mut self) {
-        /* get next interrupt from the i8259, if any */
-        if !self.cpu.trap_toggle()
-            && (self.cpu.ifl() != 0
-                && (self.databus.pic8259_irr() & !self.databus.pic8259_imr()) != 0)
-        {
-            self.cpu.set_hltstate(false);
-            let nextintr = self.databus.pic8259_nextintr();
-            self.cpu.intcall(&mut self.databus, nextintr);
-        }
-    }
-
-    pub fn execute_cpu_with_limit(&mut self, max_cycles: u64) -> (u64, u64) {
+    pub fn execute_cpu(
+        &mut self,
+        max_cycles: u64,
+        scancode_rx: &mut mpsc::Receiver<u8>,
+        mouse_rx: &mut mpsc::Receiver<ConsoleEvent>,
+    ) -> (u64, u64) {
         let cycles_before = self.cpu.cycles();
         let mut loopcount: u32 = 0;
         while (self.cpu.cycles() - cycles_before) < max_cycles {
             if self.cpu.trap_toggle() {
                 self.cpu.intcall(&mut self.databus, 1);
+            }
+            if !self.cpu.skip_intr() {
+                self.check_interruption();
+            }
+            if let Ok(code) = scancode_rx.try_recv() {
+                self.databus.set_scancode(code);
+                self.do_irq_i8259(1);
+            }
+            if let Ok(_) = mouse_rx.try_recv() {
+                // machine.databus.handle_mouse_event(evt);
             }
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
             if self.cpu.hltstate() {
@@ -355,12 +356,6 @@ impl _Machine {
         (cycles_delta, loopcount as u64)
     }
 
-    #[allow(unused)]
-    pub fn execute_cpu(&mut self) -> (u64, u64) {
-        let max_cycles = self.cycles_per_loop();
-        self.execute_cpu_with_limit(max_cycles)
-    }
-
     pub fn tick_machine(&mut self, callees: Vec<TimerCalleeId>) {
         if callees.is_empty() {
             return;
@@ -479,13 +474,21 @@ impl _Machine {
         self.spd_ctrl.set_showMIPS(b);
     }
 
-    fn cycles_per_loop(&mut self) -> u64 {
-        self.spd_ctrl.cycles_per_loop()
+    fn check_interruption(&mut self) {
+        /* get next interrupt from the i8259, if any */
+        if !self.cpu.trap_toggle()
+            && (self.cpu.ifl() != 0
+                && (self.databus.pic8259_irr() & !self.databus.pic8259_imr()) != 0)
+        {
+            self.cpu.set_hltstate(false);
+            let nextintr = self.databus.pic8259_nextintr();
+            self.cpu.intcall(&mut self.databus, nextintr);
+        }
     }
 }
 
 #[cfg(debug_assertions)]
-impl _Machine {
+impl Machine {
     fn cpu_set_state(&mut self, opcode: u8) {
         self.state.cpu_state.opcode = opcode;
         self.state.cpu_state.a_reg.word = self.cpu.register16(regax);

@@ -3,7 +3,7 @@
 use sdl2::audio::{AudioCallback, AudioDevice, AudioSpecDesired};
 use sdl2::{AudioSubsystem, Sdl};
 
-use crate::machine::_Machine;
+use crate::machine::Machine;
 use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId, TimerRequest};
 use std::cell::OnceCell;
 use std::cell::UnsafeCell;
@@ -167,7 +167,7 @@ impl SdlAudio {
         }
     }
 
-    pub fn tick(&mut self, machine: &mut _Machine) {
+    pub fn tick(&mut self, machine: &mut Machine) {
         let mut val: i16 = machine.speaker_sample() / 3;
         // TODO: Add OPL3 / Blaster mixing here when enabled
         // if machine.mixOPL() != 0 {

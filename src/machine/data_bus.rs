@@ -12,7 +12,7 @@ use crate::{
     types::{POST_PORT, Timer, TimerCalleeId, TimerRequest},
 };
 use anyhow::Result;
-use std::{collections::VecDeque, fs};
+use std::fs;
 
 #[cfg(debug_assertions)]
 use std::sync::atomic::Ordering;
@@ -52,7 +52,7 @@ pub struct DataBus {
     opl3: Opl3,
     mouse: Mouse,
     timing: Timing,
-    scancode_fifo: VecDeque<u8>,
+    scancode: u8,
     mixOPL: u8,
     mixBlaster: u8,
     baudrate: u32,
@@ -76,7 +76,7 @@ impl DataBus {
             opl3: Opl3::new(),
             mouse: Mouse::new(),
             timing: Timing::new(),
-            scancode_fifo: VecDeque::new(),
+            scancode: 0,
             mixOPL: 0,
             mixBlaster: 0,
             baudrate: 0,
@@ -131,15 +131,18 @@ impl DataBus {
     }
 
     pub fn set_scancode(&mut self, code: u8) {
-        self.scancode_fifo.push_back(code);
+        if self.i8255.keyboard_disabled() {
+            return;
+        }
+        self.scancode = code;
     }
 
     pub fn set_baudrate(&mut self, rate: u32) {
         self.baudrate = rate;
     }
 
-    pub fn timing(&mut self) -> Timing {
-        self.timing.clone()
+    pub fn timing(&mut self) -> &mut Timing {
+        &mut self.timing
     }
 
     pub fn timing_timer_enable(&mut self, tnum: u32) {
@@ -398,13 +401,9 @@ impl DataBus {
                     if let Some(v) = self.i8255.readport(portnum) {
                         return v;
                     }
-                    if let Some(code) = self.scancode_fifo.pop_front() {
-                        if !self.scancode_fifo.is_empty() {
-                            self.pic8259_doirq(1);
-                        }
-                        return code;
-                    }
-                    return 0;
+                    // Port 0x60 read clears keyboard interrupt request (IRQ1)
+                    self.pic8259.clear_irq(1);
+                    return self.scancode;
                 }
                 PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
@@ -557,7 +556,7 @@ impl DataBus {
     }
 
     fn init_generic_xt(&mut self, config: &MachineConfig) {
-        let mut timing = self.timing.clone();
+        let timing = &mut self.timing;
 
         let (rp, wp) = Self::post_port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
@@ -566,7 +565,7 @@ impl DataBus {
         let (rp, wp) = Pic8259A::port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
 
-        self.pit8253.init(timing.clone());
+        self.pit8253.init(timing);
         let (rp, wp) = Pit8253::port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
 
@@ -575,15 +574,15 @@ impl DataBus {
         self.ports.reqister_ranges(rp1, Some(wp1));
         self.ports.reqister_ranges(rp2, Some(wp2));
 
-        self.i8255.init(timing.clone());
+        self.i8255.init(timing);
         let (rp, wp) = I8255::port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
 
-        self.pcspeaker.init(timing.clone());
+        self.pcspeaker.init(timing);
 
         //check machine HW flags and init devices accordingly
         if config.attributes.contains(&MachineAttribute::HasBlaster) {
-            self.blaster.init(timing.clone(), 1, 5);
+            self.blaster.init(timing, 1, 5);
             let (rp, wp) = Blaster::port_ranges(0x220);
             self.ports.reqister_ranges(rp, Some(wp));
 

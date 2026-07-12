@@ -74,7 +74,7 @@ impl Blaster {
         (read8_pair, write8_pair)
     }
 
-    pub fn init(&mut self, mut timing: Timing, dma: u8, irq: u8) {
+    pub fn init(&mut self, timing: &mut Timing, dma: u8, irq: u8) {
         self.dmachan = dma;
         self.irq = irq;
 

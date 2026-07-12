@@ -181,7 +181,7 @@ impl Vga {
         (read8_pair, write8_pair)
     }
 
-    pub fn init(&mut self, mut timing: Timing) {
+    pub fn init(&mut self, timing: &mut Timing) {
         {
             let color = self.color(0);
             for y in 0..WIN_HEIGHT as usize {

@@ -36,7 +36,7 @@ impl I8255 {
         (read8_pair, write8_pair)
     }
 
-    pub fn init(&mut self, mut timing: Timing) {
+    pub fn init(&mut self, timing: &mut Timing) {
         self.sw2 = 0x46;
         let timer = Timer {
             interval: 66667,
@@ -109,5 +109,9 @@ impl I8255 {
             }
             _ => vec![],
         }
+    }
+
+    pub fn keyboard_disabled(&self) -> bool {
+        (self.portB & 0x80) != 0
     }
 }

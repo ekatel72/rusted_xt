@@ -18,8 +18,8 @@ extern crate sdl2;
 
 use crate::args::apply_args;
 use crate::machine::Machine;
-use crate::sdlconsole::{ConsoleEventType, SdlConsole};
-use crate::sync_state::{FrameBuffer, FrameSync, InputState};
+use crate::sdlconsole::{ConsoleEvent, ConsoleEventType, SdlConsole};
+use crate::sync_state::{FrameBuffer, FrameSync};
 use crate::types::{STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
@@ -37,30 +37,24 @@ static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
 static LOGFILE_OUTPUT_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn emulator_thread(
-    machine: Machine,
+    mut machine: Machine,
     frame_tx: mpsc::Sender<FrameBuffer>,
-    input: Arc<InputState>,
+    mut scancode_rx: mpsc::Receiver<u8>,
+    mut mouse_rx: mpsc::Receiver<ConsoleEvent>,
     framesync: Arc<FrameSync>,
     running: Arc<AtomicBool>,
     // audio_ring: Arc<AudioRingBuffer>,
 ) {
-    let mut machine = match std::sync::Arc::try_unwrap(machine.0) {
-        Ok(val) => val.into_inner().unwrap(),
-        Err(_) => panic!("Arc::try_unwrap() failed"),
-    };
-
-    let mut timing = machine.databus.timing();
-    machine.spd_ctrl.init(&mut timing);
+    machine.spd_ctrl.init(machine.databus.timing());
     let speed = machine.speed;
-    machine.spd_ctrl.set_speed(speed, &mut timing);
+    machine.spd_ctrl.set_speed(speed, machine.databus.timing());
 
     while running.load(Ordering::Relaxed) {
-        let target_cycles = timing.freq() / 60;
+        let target_cycles = machine.databus.timing().freq() / 60;
         let mut cycles_accum: u64 = 0;
         while cycles_accum < target_cycles {
-            machine.check_interruption();
             let remaining = target_cycles - cycles_accum;
-            let (cycles_delta, instructions) = machine.execute_cpu_with_limit(remaining);
+            let (cycles_delta, instructions) = machine.execute_cpu(remaining, &mut scancode_rx, &mut mouse_rx);
             cycles_accum += cycles_delta;
             machine.spd_ctrl.add_ops(instructions);
             let callees = machine.databus.update_timing(cycles_delta);
@@ -79,15 +73,6 @@ fn emulator_thread(
         } else {
             None
         };
-
-        if input.do_irq1.swap(false, Ordering::Relaxed) {
-            let code = input.scancode.load(Ordering::Relaxed);
-            machine.databus.set_scancode(code);
-            machine.do_irq_i8259(1);
-        }
-        // if let Some(evt) = input.mouse_evt.lock().unwrap().take() {
-        //     machine.databus.handle_mouse_event(evt);
-        // }
 
         if let Some(fb) = fb {
             let _ = frame_tx.send(fb);
@@ -116,53 +101,53 @@ fn main() -> Result<()> {
     // SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
 
     let running = Arc::new(AtomicBool::new(true));
-    let input = Arc::new(InputState::new());
     let framesync = Arc::new(FrameSync::new());
     let (frame_tx, frame_rx) = mpsc::channel::<FrameBuffer>();
+    let (scancode_tx, scancode_rx) = mpsc::channel::<u8>();
+    let (mouse_tx, mouse_rx) = mpsc::channel::<ConsoleEvent>();
 
     let running_emu = running.clone();
-    let input_emu = input.clone();
     let fsync_emu = framesync.clone();
     thread::spawn(move || {
-        emulator_thread(machine, frame_tx, input_emu, fsync_emu, running_emu);
+        emulator_thread(machine, frame_tx, scancode_rx, mouse_rx, fsync_emu, running_emu);
     });
 
     while running.load(Ordering::Relaxed) {
-        let evt = console.poll_event();
-        match evt.type_ {
-            ConsoleEventType::Quit => {
-                running.store(false, Ordering::Relaxed);
-            }
-            ConsoleEventType::Debug1 => {
-                #[cfg(debug_assertions)]
-                {
-                    let b = LOGGING_ENABLED.load(Ordering::Relaxed);
-                    LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+        for evt in console.poll_events() {
+            match evt.type_ {
+                ConsoleEventType::Quit => {
+                    running.store(false, Ordering::Relaxed);
                 }
-            }
-            ConsoleEventType::Debug2 => {
-                #[cfg(debug_assertions)]
-                {
-                    let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
-                    LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
-                    let msg = if enabled {
-                        "Start logging to the file"
-                    } else {
-                        "Stop logging to the file"
-                    };
-                    log::info!("{}", msg);
+                ConsoleEventType::Debug1 => {
+                    #[cfg(debug_assertions)]
+                    {
+                        let b = LOGGING_ENABLED.load(Ordering::Relaxed);
+                        LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+                    }
                 }
+                ConsoleEventType::Debug2 => {
+                    #[cfg(debug_assertions)]
+                    {
+                        let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
+                        LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
+                        let msg = if enabled {
+                            "Start logging to the file"
+                        } else {
+                            "Stop logging to the file"
+                        };
+                        log::info!("{}", msg);
+                    }
+                }
+                ConsoleEventType::EventKey => {
+                    let _ = scancode_tx.send(console.scancode());
+                }
+                ConsoleEventType::MouseMove
+                | ConsoleEventType::MouseLeft
+                | ConsoleEventType::MouseRight => {
+                    let _ = mouse_tx.send(evt);
+                }
+                _ => {}
             }
-            ConsoleEventType::EventKey => {
-                input.scancode.store(console.scancode(), Ordering::Relaxed);
-                input.do_irq1.store(true, Ordering::Relaxed);
-            }
-            ConsoleEventType::MouseMove
-            | ConsoleEventType::MouseLeft
-            | ConsoleEventType::MouseRight => {
-                // *input.mouse_evt.lock().unwrap() = Some(evt);
-            }
-            _ => {}
         }
 
         framesync.notify_main_done();

@@ -9,7 +9,6 @@ use std::{
     fs::{self},
     path::PathBuf,
     str::FromStr,
-    sync::{Arc, Mutex},
 };
 use toml;
 
@@ -65,7 +64,7 @@ pub(crate) struct MachineConfig {
     pub mem_configs: Vec<MemoryConfig>,
 }
 
-pub struct _Machine {
+pub struct Machine {
     pub databus: DataBus,
     pub spd_ctrl: SpeedControl,
     pub cpu: Cpu,
@@ -77,8 +76,6 @@ pub struct _Machine {
     pub state: MachineState,
 }
 
-#[derive(Clone)]
-pub struct Machine(pub(crate) Arc<Mutex<_Machine>>);
 unsafe impl Send for Machine {}
 impl Machine {
     pub fn new() -> Machine {
@@ -89,7 +86,7 @@ impl Machine {
             ms_create_machine_state(MS_HAS_8259)
         };
 
-        Machine(Arc::new(Mutex::new(_Machine {
+        Machine{
             databus: DataBus::new(),
             spd_ctrl: SpeedControl::new(),
             cpu: Cpu::new(),
@@ -99,7 +96,7 @@ impl Machine {
 
             #[cfg(debug_assertions)]
             state,
-        })))
+        }
     }
 
     pub fn init(&mut self) {
@@ -109,22 +106,21 @@ impl Machine {
         } else {
             Self::default_config()
         };
-        let mut ref_mut = self.0.lock().unwrap();
-        ref_mut.speed = config.speed;
-        ref_mut.set_showMIPS(config.show_mips);
+        self.speed = config.speed;
+        self.set_showMIPS(config.show_mips);
         if (300..=115200).contains(&config.baudrate) {
-            ref_mut.set_baudrate(config.baudrate);
+            self.set_baudrate(config.baudrate);
         }
         if (1.0..=144.0).contains(&config.fps_lock) {
-            ref_mut.databus.vga_set_lock_fps(config.fps_lock);
+            self.databus.vga_set_lock_fps(config.fps_lock);
         }
-        ref_mut.cpu.reset();
-        ref_mut.databus.init(&config);
-        let _ = ref_mut.config.set(config);
+        self.cpu.reset();
+        self.databus.init(&config);
+        let _ = self.config.set(config);
     }
 
     pub fn read_config_toml(&mut self) -> Result<MachineConfig, ConfigurationError> {
-        let path = &self.0.lock().unwrap().config_path;
+        let path = &self.config_path;
         if let Ok(toml_str) = fs::read_to_string(path) {
             if let Ok(config) = toml::from_str(&toml_str) {
                 return Ok(config);

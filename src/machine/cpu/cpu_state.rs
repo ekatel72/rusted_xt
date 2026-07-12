@@ -259,7 +259,7 @@ pub(super) enum TimingType {
 }
 
 use crate::machine::{
-    _Machine,
+    Machine,
     memory_map::{MemoryError, MemoryMap},
     ports::{Ports, PortsPair},
 };
@@ -345,6 +345,7 @@ pub struct Cpu {
     pub(super) totalexec: u64,
     pub(super) firstip: u16,
     pub(super) cycles: u64,
+    pub(super) skip_intr: bool,
 }
 
 impl Cpu {
@@ -405,6 +406,7 @@ impl Cpu {
             totalexec: 0,
             firstip: 0,
             cycles: 0,
+            skip_intr: false,
         }
     }
 
@@ -450,6 +452,14 @@ impl Cpu {
 
     pub fn segregs(&self, reg: usize) -> u16 {
         self.segregs[reg]
+    }
+
+    pub fn skip_intr(&mut self) -> bool {
+        if self.skip_intr {
+            self.skip_intr = false;
+            return true;
+        }
+        false
     }
 
     pub fn set_segregs(&mut self, reg: usize, value: u16) {

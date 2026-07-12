@@ -14,7 +14,7 @@ use sdl2::pixels::PixelFormatEnum;
 pub const WIN_WIDTH: u32 = 640;
 pub const WIN_HEIGHT: u32 = 400;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum ConsoleEventType {
     EventKey,
     None,
@@ -130,35 +130,46 @@ impl SdlConsole {
         self.lasttime = curtime;
     }
 
-    pub fn poll_event(&mut self) -> ConsoleEvent {
-        let mut con_evt = ConsoleEvent {
-            type_: ConsoleEventType::None,
-            btn_pressed: false,
-            x_rel: 0,
-            y_rel: 0,
-        };
+    pub fn poll_events(&mut self) -> Vec<ConsoleEvent> {
+        let mut events: Vec<ConsoleEvent> = Vec::new();
         let context = self.context.clone();
         let mut evt_pomp = context.event_pump().unwrap();
         for event in evt_pomp.poll_iter() {
             match event {
                 Event::Quit { .. } => {
-                    con_evt.type_ = ConsoleEventType::Quit;
-                    return con_evt;
+                    events.push(ConsoleEvent {
+                        type_: ConsoleEventType::Quit,
+                        btn_pressed: false,
+                        x_rel: 0,
+                        y_rel: 0,
+                    });
                 }
                 Event::KeyDown {
                     keycode: Some(keycode),
                     scancode: Some(scancode),
+                    repeat,
                     ..
                 } => match keycode {
                     Keycode::F11 => {
-                        con_evt.type_ = ConsoleEventType::Debug1;
-                        return con_evt;
+                        events.push(ConsoleEvent {
+                            type_: ConsoleEventType::Debug1,
+                            btn_pressed: false,
+                            x_rel: 0,
+                            y_rel: 0,
+                        });
                     }
                     Keycode::F12 => {
-                        con_evt.type_ = ConsoleEventType::Debug2;
-                        return con_evt;
+                        events.push(ConsoleEvent {
+                            type_: ConsoleEventType::Debug2,
+                            btn_pressed: false,
+                            x_rel: 0,
+                            y_rel: 0,
+                        });
                     }
                     _ => {
+                        if repeat {
+                            continue;
+                        }
                         if let Keycode::LCTRL = keycode {
                             self.set_ctrl(1);
                         }
@@ -169,11 +180,13 @@ impl SdlConsole {
                             self.mousegrab();
                         }
                         self.set_curkey(Self::translate_scancode(scancode));
-                        if self.curkey() == 0x00 {
-                            return con_evt;
-                        } else {
-                            con_evt.type_ = ConsoleEventType::EventKey;
-                            return con_evt;
+                        if self.curkey() != 0x00 {
+                            events.push(ConsoleEvent {
+                                type_: ConsoleEventType::EventKey,
+                                btn_pressed: false,
+                                x_rel: 0,
+                                y_rel: 0,
+                            });
                         }
                     }
                 },
@@ -184,7 +197,7 @@ impl SdlConsole {
                     ..
                 } => {
                     if repeat {
-                        return con_evt;
+                        continue;
                     }
                     if keycode == Some(Keycode::LCTRL) {
                         self.set_ctrl(0);
@@ -194,52 +207,70 @@ impl SdlConsole {
                     }
                     self.set_curkey(Self::translate_scancode(scancode.unwrap()) | 0x80);
                     if self.curkey() != 0x80 {
-                        con_evt.type_ = ConsoleEventType::EventKey;
+                        events.push(ConsoleEvent {
+                            type_: ConsoleEventType::EventKey,
+                            btn_pressed: false,
+                            x_rel: 0,
+                            y_rel: 0,
+                        });
                     }
-                    return con_evt;
                 }
                 Event::MouseMotion { xrel, yrel, .. } => {
                     if self.grabbed() {
-                        con_evt.type_ = ConsoleEventType::MouseMove;
-                        con_evt.x_rel = max(-128, min(xrel, 127));
-                        con_evt.y_rel = max(-128, min(yrel, 127));
+                        events.push(ConsoleEvent {
+                            type_: ConsoleEventType::MouseMove,
+                            btn_pressed: false,
+                            x_rel: max(-128, min(xrel, 127)),
+                            y_rel: max(-128, min(yrel, 127)),
+                        });
                     }
-                    return con_evt;
                 }
                 Event::MouseButtonDown { mouse_btn, .. } => {
                     if mouse_btn == MouseButton::Left {
                         if !self.grabbed() {
                             self.mousegrab();
-                            return con_evt;
+                            continue;
                         }
-                        con_evt.type_ = ConsoleEventType::MouseLeft;
-                    } else if mouse_btn == MouseButton::Right {
-                        con_evt.type_ = ConsoleEventType::MouseLeft;
                     }
-                    if self.grabbed() {
-                        con_evt.btn_pressed = true;
+                    let con_evt = ConsoleEvent {
+                        type_: match mouse_btn {
+                            MouseButton::Left => ConsoleEventType::MouseLeft,
+                            MouseButton::Right => ConsoleEventType::MouseRight,
+                            _ => ConsoleEventType::None,
+                        },
+                        btn_pressed: self.grabbed(),
+                        x_rel: 0,
+                        y_rel: 0,
+                    };
+                    if con_evt.type_ != ConsoleEventType::None {
+                        events.push(con_evt);
                     }
-                    return con_evt;
                 }
                 Event::MouseButtonUp { mouse_btn, .. } => {
                     if mouse_btn == MouseButton::Left {
                         if !self.grabbed() {
                             self.mousegrab();
-                            return con_evt;
+                            continue;
                         }
-                        con_evt.type_ = ConsoleEventType::MouseLeft;
-                    } else if mouse_btn == MouseButton::Right {
-                        con_evt.type_ = ConsoleEventType::MouseRight;
                     }
-                    if self.grabbed() {
-                        con_evt.btn_pressed = false;
+                    let con_evt = ConsoleEvent {
+                        type_: match mouse_btn {
+                            MouseButton::Left => ConsoleEventType::MouseLeft,
+                            MouseButton::Right => ConsoleEventType::MouseRight,
+                            _ => ConsoleEventType::None,
+                        },
+                        btn_pressed: false,
+                        x_rel: 0,
+                        y_rel: 0,
+                    };
+                    if con_evt.type_ != ConsoleEventType::None && self.grabbed() {
+                        events.push(con_evt);
                     }
-                    return con_evt;
                 }
                 _ => {}
             }
         }
-        con_evt
+        events
     }
 
     fn mousegrab(&mut self) {

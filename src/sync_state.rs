@@ -1,16 +1,4 @@
-use std::sync::{
-    Condvar, Mutex,
-    atomic::{AtomicBool, AtomicU8},
-};
-
-use crate::sdlconsole::ConsoleEvent;
-
-pub struct InputState {
-    pub scancode: AtomicU8,
-    pub do_irq1: AtomicBool,
-    #[allow(unused)]
-    pub mouse_evt: Mutex<Option<ConsoleEvent>>,
-}
+use std::sync::{Condvar, Mutex};
 
 pub struct FrameSyncState {
     pub main_done: bool,
@@ -23,16 +11,6 @@ pub struct FrameSync {
 pub struct FrameBuffer {
     pub pixels: Vec<u32>,
     pub stride: usize,
-}
-
-impl InputState {
-    pub fn new() -> Self {
-        Self {
-            scancode: AtomicU8::new(0),
-            do_irq1: AtomicBool::new(false),
-            mouse_evt: Mutex::new(None),
-        }
-    }
 }
 
 impl FrameSync {

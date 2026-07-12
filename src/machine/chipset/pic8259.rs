@@ -50,6 +50,10 @@ impl Pic8259A {
         self.irr |= (1 << irqnum) & (!self.imr);
     }
 
+   pub fn clear_irq(&mut self, irqnum: u8) {
+        self.irr &= !(1 << irqnum);
+    }
+
     pub fn irr(&self) -> u8 {
         self.irr
     }
@@ -57,7 +61,7 @@ impl Pic8259A {
     pub fn imr(&self) -> u8 {
         self.imr
     }
-
+    
     pub fn write(&mut self, portnum: u16, value: u8) {
         if (portnum & 1) == 0 {
             if (value & 0x10) != 0 {

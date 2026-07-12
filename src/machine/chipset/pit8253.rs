@@ -38,7 +38,7 @@ impl Pit8253 {
         (read8_pair, write8_pair)
     }
 
-    pub fn init(&mut self, mut timing: Timing) {
+    pub fn init(&mut self, timing: &mut Timing) {
         let timer = Timer {
             interval: 48000,
             previous: 0,

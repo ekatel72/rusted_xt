@@ -71,10 +71,10 @@ pub fn apply_args(args: &Args, machine: &mut Machine) -> Result<()> {
         args.boot.clone().unwrap()
     };
     if let Some(config) = &args.config {
-        machine.0.lock().unwrap().config_path = config.to_path_buf();
+        machine.config_path = config.to_path_buf();
     }
 
-    machine.0.lock().unwrap().set_bootdrive(bootdrive);
+    machine.set_bootdrive(bootdrive);
 
     Ok(())
 }

@@ -26,6 +26,8 @@ const PARITY: [u8; 0x100] = [
     0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
 ];
 
+const INTCALL_CYCLES: u16 = 44;
+
 impl Cpu {
     pub(crate) fn modregrm(&mut self, databus: &mut DataBus) {
         self.addrbyte = databus.read_seg8(self.segregs[regcs], self.ip);
@@ -65,6 +67,7 @@ impl Cpu {
     }
 
     pub(crate) fn intcall(&mut self, databus: &mut DataBus, intnum: u8) {
+        self.add_cycles(INTCALL_CYCLES);
         match intnum {
             0x13 => {
                 self.int13h(databus, intnum);

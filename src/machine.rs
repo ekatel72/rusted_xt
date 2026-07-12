@@ -9,7 +9,7 @@ mod ports;
 mod rtc;
 mod timing;
 
-pub use machine_definition::{_Machine, Machine};
+pub use machine_definition::Machine;
 pub use modules::disk::biosdisk::BootDrive;
 pub use ports::{PortsCalleeId, PortsPair};
 pub use rtc::*;
