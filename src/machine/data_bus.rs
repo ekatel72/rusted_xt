@@ -53,8 +53,8 @@ pub struct DataBus {
     mouse: Mouse,
     timing: Timing,
     scancode: u8,
-    mixOPL: u8,
-    mixBlaster: u8,
+    mix_opl: u8,
+    mix_blaster: u8,
     baudrate: u32,
     post_code: u8,
 }
@@ -77,8 +77,8 @@ impl DataBus {
             mouse: Mouse::new(),
             timing: Timing::new(),
             scancode: 0,
-            mixOPL: 0,
-            mixBlaster: 0,
+            mix_opl: 0,
+            mix_blaster: 0,
             baudrate: 0,
             post_code: 0,
         }
@@ -113,10 +113,6 @@ impl DataBus {
         self.init_generic_xt(config);
     }
 
-    pub fn update_timing(&mut self, cycles_delta: u64) -> Vec<TimerCalleeId> {
-        self.timing.update(cycles_delta)
-    }
-
     pub fn render_vga(&mut self) {
         self.vga.render();
     }
@@ -141,35 +137,35 @@ impl DataBus {
         self.baudrate = rate;
     }
 
-    pub fn timing(&mut self) -> &mut Timing {
+    pub fn timing_mut(&mut self) -> &mut Timing {
         &mut self.timing
     }
 
     pub fn timing_timer_enable(&mut self, tnum: u32) {
-        self.timing.timerEnable(tnum);
+        self.timing.enable_timer(tnum);
     }
 
     pub fn timing_timer_disable(&mut self, tnum: u32) {
-        self.timing.timerDisable(tnum);
+        self.timing.disable_timer(tnum);
     }
 
     pub fn vga_set_lock_fps(&mut self, fps: f64) {
         self.vga.set_lockFPS(fps);
     }
 
-    pub fn vga_blinkCallback(&mut self) {
+    pub fn vga_blink_callback(&mut self) {
         self.vga.blinkCallback();
     }
 
-    pub fn vga_drawCallback(&mut self) {
+    pub fn vga_draw_callback(&mut self) {
         self.vga.drawCallback();
     }
 
-    pub fn vga_hblankCallback(&mut self) -> Option<TimerRequest> {
+    pub fn vga_hblank_callback(&mut self) -> Option<TimerRequest> {
         self.vga.hblankCallback()
     }
 
-    pub fn vga_hblankEndCallback(&mut self) -> Option<TimerRequest> {
+    pub fn vga_hblank_end_callback(&mut self) -> Option<TimerRequest> {
         self.vga.hblankEndCallback()
     }
 
@@ -189,7 +185,7 @@ impl DataBus {
         self.pcspeaker.amplitude()
     }
 
-    pub fn set_pcspeaker_gatestate(&mut self, gate: u8, value: u8) {
+    pub fn set_pcspeaker_gate_state(&mut self, gate: u8, value: u8) {
         self.pcspeaker.setGateState(gate, value);
     }
 
@@ -233,11 +229,11 @@ impl DataBus {
         self.pic8259.doirq(irq);
     }
 
-    pub fn i8237_next_address_w(&mut self, ch: u8) -> u32 {
+    pub fn i8237_next_write_address(&mut self, ch: u8) -> u32 {
         self.i8237.next_address_w(ch)
     }
 
-    pub fn i8237_next_address_r(&mut self, ch: u8) -> u32 {
+    pub fn i8237_next_read_address(&mut self, ch: u8) -> u32 {
         self.i8237.next_address_r(ch)
     }
 
@@ -275,6 +271,29 @@ impl DataBus {
 
     pub fn bios_disk_inserted(&self, curdisk: usize) -> bool {
         self.bios_disk.inserted(curdisk)
+    }
+
+    pub fn reset_cycles(&mut self, cpu_cycles: u64) {
+        self.timing.reset_cycles(cpu_cycles);
+    }
+
+    pub fn update_timing(&mut self, cpu_cycles: u64) {
+        self.timing.update(cpu_cycles);
+    }
+
+    pub fn remaining_cycles(&self) -> u64 {
+        self.timing.remaining_cycles()
+    }
+
+    pub fn can_continue_exec(&self) -> bool {
+        if self.timing.remaining_cycles() == 0 {
+            return false;
+        }
+        !self.timing.has_ready_event()
+    }
+
+    pub fn take_callees(&mut self) -> Vec<TimerCalleeId> {
+        self.timing.take_callees()
     }
 
     pub fn bios_disk_insert(
@@ -374,23 +393,23 @@ impl DataBus {
         self.write8(addr32 + 1, (value >> 8) as u8);
     }
 
-    pub fn read_seg8(&mut self, x: u16, y: u16) -> u8 {
-        self.read8(Self::segbase(x) + y as u32)
+    pub fn read_segment_u8(&mut self, x: u16, y: u16) -> u8 {
+        self.read8(Self::segment_base(x) + y as u32)
     }
 
-    pub fn read_seg16(&mut self, x: u16, y: u16) -> u16 {
-        self.read16(Self::segbase(x) + y as u32)
+    pub fn read_segment_u16(&mut self, x: u16, y: u16) -> u16 {
+        self.read16(Self::segment_base(x) + y as u32)
     }
 
-    pub fn write_seg8(&mut self, x: u16, y: u16, z: u8) {
-        self.write8(Self::segbase(x) + y as u32, z);
+    pub fn write_segment_u8(&mut self, x: u16, y: u16, z: u8) {
+        self.write8(Self::segment_base(x) + y as u32, z);
     }
 
-    pub fn write_seg16(&mut self, x: u16, y: u16, z: u16) {
-        self.write16(Self::segbase(x) + y as u32, z);
+    pub fn write_segment_u16(&mut self, x: u16, y: u16, z: u16) {
+        self.write16(Self::segment_base(x) + y as u32, z);
     }
 
-    pub fn read_ports8(&mut self, portnum: u16) -> u8 {
+    pub fn read_port_u8(&mut self, portnum: u16) -> u8 {
         if let Some(id) = self.ports.callee_id_r8(portnum) {
             match id {
                 PortsCalleeId::PostRead => return self.post_code,
@@ -428,16 +447,16 @@ impl DataBus {
         0xFF
     }
 
-    pub fn read_ports16(&mut self, portnum: u16) -> u16 {
+    pub fn read_port_u16(&mut self, portnum: u16) -> u16 {
         let portnum = portnum & 0x0FFF;
         if portnum == POST_PORT {
-            return self.post_code as u16 | ((self.read_ports8(portnum + 1) as u16) << 8);
+            return self.post_code as u16 | ((self.read_port_u8(portnum + 1) as u16) << 8);
         }
-        let lo = self.read_ports8(portnum) as u16;
-        lo | ((self.read_ports8(portnum + 1) as u16) << 8)
+        let lo = self.read_port_u8(portnum) as u16;
+        lo | ((self.read_port_u8(portnum + 1) as u16) << 8)
     }
 
-    pub fn write_ports8(&mut self, portnum: u16, value: u8) {
+    pub fn write_port_u8(&mut self, portnum: u16, value: u8) {
         if let Some(id) = self.ports.callee_id_w8(portnum) {
             match id {
                 PortsCalleeId::PostWrite => {
@@ -494,7 +513,7 @@ impl DataBus {
                     if res.needs_interval_update {
                         let samplerate = self.blaster.samplerate();
                         self.timing
-                            .updateIntervalFreq(res.interval_timer_id, samplerate);
+                            .update_interval_freq(res.interval_timer_id, samplerate);
                     }
                     if res.do_irq {
                         let irq = self.blaster.irq();
@@ -507,9 +526,9 @@ impl DataBus {
                     }
                     if let Some(t_req) = res.timer_request {
                         if t_req.enabled {
-                            self.timing.timerEnable(t_req.id);
+                            self.timing.enable_timer(t_req.id);
                         } else {
-                            self.timing.timerDisable(t_req.id);
+                            self.timing.disable_timer(t_req.id);
                         }
                     }
                     return;
@@ -521,20 +540,20 @@ impl DataBus {
                 PortsCalleeId::VgaWritePort => {
                     let timing_freq = self.timing.freq() as f64;
                     if let Some(req) = self.vga.writeport(timing_freq, portnum, value) {
-                        self.timing.updateInterval(
+                        self.timing.update_interval(
                             req.interval_update_vals[0].0,
                             req.interval_update_vals[0].1,
                         );
-                        self.timing.updateInterval(
+                        self.timing.update_interval(
                             req.interval_update_vals[1].0,
                             req.interval_update_vals[1].1,
                         );
                         assert!(req.timer_requests[0].enabled == true);
-                        self.timing.timerEnable(req.timer_requests[0].id);
+                        self.timing.enable_timer(req.timer_requests[0].id);
                         assert!(req.timer_requests[1].enabled == false);
-                        self.timing.timerDisable(req.timer_requests[1].id);
+                        self.timing.disable_timer(req.timer_requests[1].id);
                         if let Some((tnum, freq)) = req.intervalfreq_update_val {
-                            self.timing.updateIntervalFreq(tnum, freq);
+                            self.timing.update_interval_freq(tnum, freq);
                         }
                     }
                     return;
@@ -544,15 +563,15 @@ impl DataBus {
         }
     }
 
-    pub fn write_ports16(&mut self, portnum: u16, value: u16) {
+    pub fn write_port_u16(&mut self, portnum: u16, value: u16) {
         let portnum = portnum & 0x0FFF;
         if portnum == POST_PORT {
             self.post_code = value as u8;
-            self.write_ports8(portnum + 1, (value >> 8) as u8);
+            self.write_port_u8(portnum + 1, (value >> 8) as u8);
             return;
         }
-        self.write_ports8(portnum, value as u8);
-        self.write_ports8(portnum + 1, (value >> 8) as u8);
+        self.write_port_u8(portnum, value as u8);
+        self.write_port_u8(portnum + 1, (value >> 8) as u8);
     }
 
     fn init_generic_xt(&mut self, config: &MachineConfig) {
@@ -589,14 +608,14 @@ impl DataBus {
             self.opl3.init();
             let (rp, wp) = Opl3::port_ranges();
             self.ports.reqister_ranges(rp, Some(wp));
-            self.mixBlaster = 1;
-            self.mixOPL = 1;
+            self.mix_blaster = 1;
+            self.mix_opl = 1;
         } else if config.attributes.contains(&MachineAttribute::HasOpl) {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
             self.opl3.init();
             let (rp, wp) = Opl3::port_ranges();
             self.ports.reqister_ranges(rp, Some(wp));
-            self.mixOPL = 1;
+            self.mix_opl = 1;
         }
         if config.attributes.contains(&MachineAttribute::HasRtc) {
             let read8_pair = rtc_init();
@@ -618,7 +637,7 @@ impl DataBus {
                 enabled: true,
                 hz: 0,
             };
-            timing.addTimer(timer);
+            timing.add_timer(timer);
             has_mouse = true;
         } else {
             self.uart[0].init(4, false);
@@ -639,7 +658,7 @@ impl DataBus {
                 enabled: true,
                 hz: 0,
             };
-            timing.addTimer(timer);
+            timing.add_timer(timer);
         } else {
             self.uart[1].init(3, false);
             let (rp, wp) = Uart::port_ranges(0x2F8);
@@ -668,7 +687,7 @@ impl DataBus {
         }
     }
 
-    fn segbase(x: u16) -> u32 {
+    fn segment_base(x: u16) -> u32 {
         (x as u32) << 4
     }
 

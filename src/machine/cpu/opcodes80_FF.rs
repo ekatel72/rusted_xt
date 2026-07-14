@@ -12,7 +12,7 @@ impl Cpu {
         /* 80/82 GRP1 Eb Ib */
         self.modregrm(databus);
         self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
+        self.oper2b = databus.read_segment_u8(self.segregs[regcs], self.ip);
         self.step_ip(1);
         match self.reg {
             0 => self.op_add8(),
@@ -40,7 +40,7 @@ impl Cpu {
         /* 81 GRP1 Ev Iv */
         self.modregrm(databus);
         self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper2 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.step_ip(2);
         match self.reg {
             0 => self.op_add16(),
@@ -68,7 +68,7 @@ impl Cpu {
         /* 83 GRP1 Ev Ib */
         self.modregrm(databus);
         self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+        self.oper2 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
         self.step_ip(1);
         match self.reg {
             0 => self.op_add16(),
@@ -330,9 +330,9 @@ impl Cpu {
     #[inline]
     pub fn x9A(&mut self, databus: &mut DataBus) {
         /* 9A CALL Ap */
-        self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.step_ip(2);
-        self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper2 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.step_ip(2);
         self.push(databus, self.segregs[regcs]);
         self.push(databus, self.ip);
@@ -380,8 +380,8 @@ impl Cpu {
     pub fn xA0(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A0 MOV self.regs.byteregs[regal] Ob */
-            let y = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.regs.byteregs[regal] = databus.read_seg8(self.useseg, y);
+            let y = databus.read_segment_u16(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regal] = databus.read_segment_u8(self.useseg, y);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovAm8 as usize]);
         }
@@ -390,8 +390,8 @@ impl Cpu {
     pub fn xA1(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A1 MOV self.regs.wordregs[regax] Ov */
-            let y = databus.read_seg16(self.segregs[regcs], self.ip);
-            self.oper1 = databus.read_seg16(self.useseg, y);
+            let y = databus.read_segment_u16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.useseg, y);
             self.step_ip(2);
             self.regs.wordregs[regax] = self.oper1;
             self.add_cycles(CYCLES_80186[TimingType::MovAm16 as usize]);
@@ -401,8 +401,8 @@ impl Cpu {
     pub fn xA2(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A2 MOV Ob self.regs.byteregs[regal] */
-            let y = databus.read_seg16(self.segregs[regcs], self.ip);
-            databus.write_seg8(self.useseg, y, self.regs.byteregs[regal]);
+            let y = databus.read_segment_u16(self.segregs[regcs], self.ip);
+            databus.write_segment_u8(self.useseg, y, self.regs.byteregs[regal]);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovMa8 as usize]);
         }
@@ -411,8 +411,8 @@ impl Cpu {
     pub fn xA3(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A3 MOV Ov self.regs.wordregs[regax] */
-            let y = databus.read_seg16(self.segregs[regcs], self.ip);
-            databus.write_seg16(self.useseg, y, self.regs.wordregs[regax]);
+            let y = databus.read_segment_u16(self.segregs[regcs], self.ip);
+            databus.write_segment_u16(self.useseg, y, self.regs.wordregs[regax]);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovMa16 as usize]);
         }
@@ -423,8 +423,8 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            let z = databus.read_seg8(self.useseg, self.regs.wordregs[regsi]);
-            databus.write_seg8(self.segregs[reges], self.regs.wordregs[regdi], z);
+            let z = databus.read_segment_u8(self.useseg, self.regs.wordregs[regsi]);
+            databus.write_segment_u8(self.segregs[reges], self.regs.wordregs[regdi], z);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
@@ -449,8 +449,8 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            let z = databus.read_seg16(self.useseg, self.regs.wordregs[regsi]);
-            databus.write_seg16(self.segregs[reges], self.regs.wordregs[regdi], z);
+            let z = databus.read_segment_u16(self.useseg, self.regs.wordregs[regsi]);
+            databus.write_segment_u16(self.segregs[reges], self.regs.wordregs[regdi], z);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
@@ -475,8 +475,8 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            self.oper1b = databus.read_seg8(self.useseg, self.regs.wordregs[regsi]);
-            self.oper2b = databus.read_seg8(self.segregs[reges], self.regs.wordregs[regdi]);
+            self.oper1b = databus.read_segment_u8(self.useseg, self.regs.wordregs[regsi]);
+            self.oper2b = databus.read_segment_u8(self.segregs[reges], self.regs.wordregs[regdi]);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
@@ -507,8 +507,8 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            self.oper1 = databus.read_seg16(self.useseg, self.regs.wordregs[regsi]);
-            self.oper2 = databus.read_seg16(self.segregs[reges], self.regs.wordregs[regdi]);
+            self.oper1 = databus.read_segment_u16(self.useseg, self.regs.wordregs[regsi]);
+            self.oper2 = databus.read_segment_u16(self.segregs[reges], self.regs.wordregs[regdi]);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
@@ -539,7 +539,7 @@ impl Cpu {
         unsafe {
             /* A8 TEST self->regs.byteregs[regal] Ib */
             self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.oper2b = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.flag_log8(self.oper1b & self.oper2b);
             self.add_cycles(CYCLES_80186[TimingType::AluRi8 as usize]);
@@ -550,7 +550,7 @@ impl Cpu {
         unsafe {
             /* A9 TEST eAX Iv */
             self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper2 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.flag_log16(self.oper1 & self.oper2);
             self.add_cycles(CYCLES_80186[TimingType::AluRi16 as usize]);
@@ -561,7 +561,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            databus.write_seg8(
+            databus.write_segment_u8(
                 self.segregs[reges],
                 self.regs.wordregs[regdi],
                 self.regs.byteregs[regal],
@@ -588,7 +588,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            databus.write_seg16(
+            databus.write_segment_u16(
                 self.segregs[reges],
                 self.regs.wordregs[regdi],
                 self.regs.wordregs[regax],
@@ -615,7 +615,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            self.regs.byteregs[regal] = databus.read_seg8(self.useseg, self.regs.wordregs[regsi]);
+            self.regs.byteregs[regal] = databus.read_segment_u8(self.useseg, self.regs.wordregs[regsi]);
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(1);
             } else {
@@ -638,7 +638,7 @@ impl Cpu {
             if self.reptype != 0 && (self.regs.wordregs[regcx] == 0) {
                 return;
             }
-            self.oper1 = databus.read_seg16(self.useseg, self.regs.wordregs[regsi]);
+            self.oper1 = databus.read_segment_u16(self.useseg, self.regs.wordregs[regsi]);
             self.regs.wordregs[regax] = self.oper1;
             if self.df != 0 {
                 self.regs.wordregs[regsi] = self.regs.wordregs[regsi].wrapping_sub(2);
@@ -663,7 +663,7 @@ impl Cpu {
                 return;
             }
             self.oper1b = self.regs.byteregs[regal];
-            self.oper2b = databus.read_seg8(self.segregs[reges], self.regs.wordregs[regdi]);
+            self.oper2b = databus.read_segment_u8(self.segregs[reges], self.regs.wordregs[regdi]);
             self.flag_sub8(self.oper1b, self.oper2b);
             if self.df != 0 {
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(1);
@@ -693,7 +693,7 @@ impl Cpu {
                 return;
             }
             self.oper1 = self.regs.wordregs[regax];
-            self.oper2 = databus.read_seg16(self.segregs[reges], self.regs.wordregs[regdi]);
+            self.oper2 = databus.read_segment_u16(self.segregs[reges], self.regs.wordregs[regdi]);
             self.flag_sub16(self.oper1, self.oper2);
             if self.df != 0 {
                 self.regs.wordregs[regdi] = self.regs.wordregs[regdi].wrapping_sub(2);
@@ -720,7 +720,7 @@ impl Cpu {
     pub fn xB0(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B0 MOV self.regs.byteregs[regal] Ib */
-            self.regs.byteregs[regal] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regal] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -729,7 +729,7 @@ impl Cpu {
     pub fn xB1(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B1 MOV self.regs.byteregs[regcl] Ib */
-            self.regs.byteregs[regcl] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regcl] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -738,7 +738,7 @@ impl Cpu {
     pub fn xB2(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B2 MOV self.regs.byteregs[regdl] Ib */
-            self.regs.byteregs[regdl] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regdl] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -747,7 +747,7 @@ impl Cpu {
     pub fn xB3(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B3 MOV self.regs.byteregs[regbl] Ib */
-            self.regs.byteregs[regbl] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regbl] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -756,7 +756,7 @@ impl Cpu {
     pub fn xB4(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B4 MOV self.regs.byteregs[regah] Ib */
-            self.regs.byteregs[regah] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regah] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -765,7 +765,7 @@ impl Cpu {
     pub fn xB5(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B5 MOV self.regs.byteregs[regch] Ib */
-            self.regs.byteregs[regch] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regch] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -774,7 +774,7 @@ impl Cpu {
     pub fn xB6(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B6 MOV self.regs.byteregs[regdh] Ib */
-            self.regs.byteregs[regdh] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regdh] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -783,7 +783,7 @@ impl Cpu {
     pub fn xB7(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B7 MOV self.regs.byteregs[regbh] Ib */
-            self.regs.byteregs[regbh] = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.regs.byteregs[regbh] = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             self.add_cycles(CYCLES_80186[TimingType::MovRi8 as usize]);
         }
@@ -792,7 +792,7 @@ impl Cpu {
     pub fn xB8(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B8 MOV eAX Iv */
-            self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regax] = self.oper1;
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
@@ -802,7 +802,7 @@ impl Cpu {
     pub fn xB9(&mut self, databus: &mut DataBus) {
         unsafe {
             /* B9 MOV eCX Iv */
-            self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regcx] = self.oper1;
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
@@ -812,7 +812,7 @@ impl Cpu {
     pub fn xBA(&mut self, databus: &mut DataBus) {
         unsafe {
             /* BA MOV eDX Iv */
-            self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regdx] = self.oper1;
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
@@ -822,7 +822,7 @@ impl Cpu {
     pub fn xBB(&mut self, databus: &mut DataBus) {
         unsafe {
             /* BB MOV eBX Iv */
-            self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.regs.wordregs[regbx] = self.oper1;
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
@@ -832,7 +832,7 @@ impl Cpu {
     pub fn xBC(&mut self, databus: &mut DataBus) {
         unsafe {
             /* BC MOV eSP Iv */
-            self.regs.wordregs[regsp] = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.regs.wordregs[regsp] = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
@@ -841,7 +841,7 @@ impl Cpu {
     pub fn xBD(&mut self, databus: &mut DataBus) {
         unsafe {
             /* BD MOV eBP Iv */
-            self.regs.wordregs[regbp] = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.regs.wordregs[regbp] = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
@@ -850,7 +850,7 @@ impl Cpu {
     pub fn xBE(&mut self, databus: &mut DataBus) {
         unsafe {
             /* BE MOV eSI Iv */
-            self.regs.wordregs[regsi] = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.regs.wordregs[regsi] = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
@@ -859,7 +859,7 @@ impl Cpu {
     pub fn xBF(&mut self, databus: &mut DataBus) {
         unsafe {
             /* BF MOV eDI Iv */
-            self.regs.wordregs[regdi] = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.regs.wordregs[regdi] = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
             self.add_cycles(CYCLES_80186[TimingType::MovRi16 as usize]);
         }
@@ -869,7 +869,7 @@ impl Cpu {
         /* C0 GRP2 byte imm8 (80186+) */
         self.modregrm(databus);
         self.oper1b = self.readrm8(databus, self.rm);
-        self.oper2b = databus.read_seg8(self.segregs[regcs], self.ip);
+        self.oper2b = databus.read_segment_u8(self.segregs[regcs], self.ip);
         self.step_ip(1);
         let v = self.op_grp2_8(self.oper2b);
         self.writerm8(databus, self.rm, v);
@@ -885,7 +885,7 @@ impl Cpu {
         /* C1 GRP2 word imm8 (80186+) */
         self.modregrm(databus);
         self.oper1 = self.readrm16(databus, self.rm);
-        self.oper2 = databus.read_seg8(self.segregs[regcs], self.ip) as u16;
+        self.oper2 = databus.read_segment_u8(self.segregs[regcs], self.ip) as u16;
         self.step_ip(1);
         let v = self.op_grp2_16(self.oper2 as u8);
         self.writerm16(databus, self.rm, v);
@@ -900,7 +900,7 @@ impl Cpu {
     pub fn xC2(&mut self, databus: &mut DataBus) {
         unsafe {
             /* C2 RET Iw */
-            self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.ip = self.pop(databus);
             self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(self.oper1);
             self.add_cycles(CYCLES_80186[TimingType::RetNearImm as usize]);
@@ -944,7 +944,7 @@ impl Cpu {
     pub fn xC6(&mut self, databus: &mut DataBus) {
         /* MOV Eb Ib */
         self.modregrm(databus);
-        let v = databus.read_seg8(self.segregs[regcs], self.ip);
+        let v = databus.read_segment_u8(self.segregs[regcs], self.ip);
         self.writerm8(databus, self.rm, v);
         self.step_ip(1);
         self.add_cycles_m(
@@ -956,7 +956,7 @@ impl Cpu {
     pub fn xC7(&mut self, databus: &mut DataBus) {
         /* MOV Ev Iv */
         self.modregrm(databus);
-        let v = databus.read_seg16(self.segregs[regcs], self.ip);
+        let v = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.writerm16(databus, self.rm, v);
         self.step_ip(2);
         self.add_cycles_m(
@@ -967,9 +967,9 @@ impl Cpu {
     pub fn xC8(&mut self, databus: &mut DataBus) {
         unsafe {
             /* ENTER (80186+) */
-            self.stacksize = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.stacksize = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.step_ip(2);
-            self.nestlev = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.nestlev = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
             let level = self.nestlev as u16;
             if level == 0 {
@@ -1008,7 +1008,7 @@ impl Cpu {
     pub fn xCA(&mut self, databus: &mut DataBus) {
         unsafe {
             /* RETF Iw */
-            self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+            self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
             self.ip = self.pop(databus);
             self.segregs[regcs] = self.pop(databus) as u16;
             self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(self.oper1 as u16);
@@ -1031,7 +1031,7 @@ impl Cpu {
     #[inline]
     pub fn xCD(&mut self, databus: &mut DataBus) {
         /* INT Ib */
-        self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
+        self.oper1b = databus.read_segment_u8(self.segregs[regcs], self.ip);
         self.step_ip(1);
         self.intcall(databus, self.oper1b);
         self.add_cycles(CYCLES_80186[TimingType::IntImm as usize]);
@@ -1118,7 +1118,7 @@ impl Cpu {
     pub fn xD4(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AAM I0 */
-            self.oper1 = databus.read_seg8(self.segregs[regcs], self.ip) as u16;
+            self.oper1 = databus.read_segment_u8(self.segregs[regcs], self.ip) as u16;
             self.step_ip(1);
             if self.oper1 == 0 {
                 self.intcall(databus, 0);
@@ -1132,7 +1132,7 @@ impl Cpu {
     pub fn xD5(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AAD I0 */
-            self.oper1 = databus.read_seg8(self.segregs[regcs], self.ip) as u16;
+            self.oper1 = databus.read_segment_u8(self.segregs[regcs], self.ip) as u16;
             self.step_ip(1);
             let v1 = self.regs.byteregs[regah] as u16;
             let v2 = self.regs.byteregs[regal] as u16;
@@ -1175,7 +1175,7 @@ impl Cpu {
     pub fn xE0(&mut self, databus: &mut DataBus) {
         unsafe {
             /* LOOPNZ Jb */
-            self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if (self.regs.wordregs[regcx] != 0) && (self.zf == 0) {
@@ -1190,7 +1190,7 @@ impl Cpu {
     pub fn xE1(&mut self, databus: &mut DataBus) {
         unsafe {
             /* LOOPZ Jb */
-            self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if (self.regs.wordregs[regcx] != 0) && (self.zf != 0) {
@@ -1205,7 +1205,7 @@ impl Cpu {
     pub fn xE2(&mut self, databus: &mut DataBus) {
         unsafe {
             /* LOOP Jb */
-            self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             self.regs.wordregs[regcx] = self.regs.wordregs[regcx].wrapping_sub(1);
             if self.regs.wordregs[regcx] != 0 {
@@ -1220,7 +1220,7 @@ impl Cpu {
     pub fn xE3(&mut self, databus: &mut DataBus) {
         unsafe {
             /* JCXZ Jb */
-            self.temp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+            self.temp16 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
             self.step_ip(1);
             if self.regs.wordregs[regcx] == 0 {
                 self.ip = self.ip.wrapping_add(self.temp16 as u16);
@@ -1234,9 +1234,9 @@ impl Cpu {
     pub fn xE4(&mut self, databus: &mut DataBus) {
         unsafe {
             /* IN self.regs.byteregs[regal] Ib */
-            self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.oper1b = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
-            self.regs.byteregs[regal] = databus.read_ports8(self.oper1b as u16);
+            self.regs.byteregs[regal] = databus.read_port_u8(self.oper1b as u16);
             self.add_cycles(CYCLES_80186[TimingType::InImm8 as usize]);
         }
     }
@@ -1244,9 +1244,9 @@ impl Cpu {
     pub fn xE5(&mut self, databus: &mut DataBus) {
         unsafe {
             /* IN eAX Ib */
-            self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.oper1b = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
-            self.regs.wordregs[regax] = databus.read_ports16(self.oper1b as u16);
+            self.regs.wordregs[regax] = databus.read_port_u16(self.oper1b as u16);
             self.add_cycles(CYCLES_80186[TimingType::InImm16 as usize]);
         }
     }
@@ -1254,9 +1254,9 @@ impl Cpu {
     pub fn xE6(&mut self, databus: &mut DataBus) {
         unsafe {
             /* OUT Ib self.regs.byteregs[regal] */
-            self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.oper1b = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
-            databus.write_ports8(self.oper1b as u16, self.regs.byteregs[regal]);
+            databus.write_port_u8(self.oper1b as u16, self.regs.byteregs[regal]);
             self.add_cycles(CYCLES_80186[TimingType::OutImm8 as usize]);
         }
     }
@@ -1264,16 +1264,16 @@ impl Cpu {
     pub fn xE7(&mut self, databus: &mut DataBus) {
         unsafe {
             /* OUT Ib eAX */
-            self.oper1b = databus.read_seg8(self.segregs[regcs], self.ip);
+            self.oper1b = databus.read_segment_u8(self.segregs[regcs], self.ip);
             self.step_ip(1);
-            databus.write_ports16(self.oper1b as u16, self.regs.wordregs[regax]);
+            databus.write_port_u16(self.oper1b as u16, self.regs.wordregs[regax]);
             self.add_cycles(CYCLES_80186[TimingType::OutImm16 as usize]);
         }
     }
     #[inline]
     pub fn xE8(&mut self, databus: &mut DataBus) {
         /* CALL Jv */
-        self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.step_ip(2);
         self.push(databus, self.ip);
         self.ip = self.ip.wrapping_add(self.oper1);
@@ -1282,7 +1282,7 @@ impl Cpu {
     #[inline]
     pub fn xE9(&mut self, databus: &mut DataBus) {
         /* JMP Jv */
-        self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.step_ip(2);
         self.ip = self.ip.wrapping_add(self.oper1);
         self.add_cycles(CYCLES_80186[TimingType::JmpNear as usize]);
@@ -1290,9 +1290,9 @@ impl Cpu {
     #[inline]
     pub fn xEA(&mut self, databus: &mut DataBus) {
         /* JMP Ap */
-        self.oper1 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper1 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.step_ip(2);
-        self.oper2 = databus.read_seg16(self.segregs[regcs], self.ip);
+        self.oper2 = databus.read_segment_u16(self.segregs[regcs], self.ip);
         self.ip = self.oper1;
         self.segregs[regcs] = self.oper2;
         self.add_cycles(CYCLES_80186[TimingType::JmpFar as usize]);
@@ -1300,7 +1300,7 @@ impl Cpu {
     #[inline]
     pub fn xEB(&mut self, databus: &mut DataBus) {
         /* JMP Jb */
-        self.oper1 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+        self.oper1 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
         self.step_ip(1);
         self.ip = self.ip.wrapping_add(self.oper1);
         self.add_cycles(CYCLES_80186[TimingType::JmpShort as usize]);
@@ -1310,7 +1310,7 @@ impl Cpu {
         unsafe {
             /* IN self.regs.byteregs[regal] regdx */
             self.oper1 = self.regs.wordregs[regdx];
-            self.regs.byteregs[regal] = databus.read_ports8(self.oper1);
+            self.regs.byteregs[regal] = databus.read_port_u8(self.oper1);
             self.add_cycles(CYCLES_80186[TimingType::InDx8 as usize]);
         }
     }
@@ -1319,7 +1319,7 @@ impl Cpu {
         unsafe {
             /* IN eAX regdx */
             self.oper1 = self.regs.wordregs[regdx];
-            self.regs.wordregs[regax] = databus.read_ports16(self.oper1);
+            self.regs.wordregs[regax] = databus.read_port_u16(self.oper1);
             self.add_cycles(CYCLES_80186[TimingType::InDx16 as usize]);
         }
     }
@@ -1328,7 +1328,7 @@ impl Cpu {
         unsafe {
             /* OUT regdx self.regs.byteregs[regal] */
             self.oper1 = self.regs.wordregs[regdx];
-            databus.write_ports8(self.oper1, self.regs.byteregs[regal]);
+            databus.write_port_u8(self.oper1, self.regs.byteregs[regal]);
             self.add_cycles(CYCLES_80186[TimingType::OutDx8 as usize]);
         }
     }
@@ -1337,7 +1337,7 @@ impl Cpu {
         unsafe {
             /* OUT regdx eAX */
             self.oper1 = self.regs.wordregs[regdx];
-            databus.write_ports16(self.oper1, self.regs.wordregs[regax]);
+            databus.write_port_u16(self.oper1, self.regs.wordregs[regax]);
             self.add_cycles(CYCLES_80186[TimingType::OutDx16 as usize]);
         }
     }
@@ -1370,7 +1370,7 @@ impl Cpu {
             match self.reg {
                 0 | 1 => {
                     /* TEST */
-                    self.flag_log8(self.oper1b & databus.read_seg8(self.segregs[regcs], self.ip));
+                    self.flag_log8(self.oper1b & databus.read_segment_u8(self.segregs[regcs], self.ip));
                     self.ip = self.ip.wrapping_add(1);
                     self.add_cycles_m(
                         CYCLES_80186[TimingType::AluRi8 as usize],
@@ -1464,7 +1464,7 @@ impl Cpu {
             match self.reg {
                 0 | 1 => {
                     /* test */
-                    self.flag_log16(self.oper1 & databus.read_seg16(self.segregs[regcs], self.ip));
+                    self.flag_log16(self.oper1 & databus.read_segment_u16(self.segregs[regcs], self.ip));
                     self.ip = self.ip.wrapping_add(2);
                     self.add_cycles_m(
                         CYCLES_80186[TimingType::AluRi16 as usize],

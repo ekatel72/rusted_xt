@@ -204,7 +204,7 @@ impl Vga {
             enabled: true,
             hz: 0,
         };
-        timing.addTimer(timer);
+        timing.add_timer(timer);
         let timer = Timer {
             interval: targetFPS as u64,
             previous: 0,
@@ -212,7 +212,7 @@ impl Vga {
             enabled: true,
             hz: 0,
         };
-        let drawTimer = timing.addTimer(timer);
+        let drawTimer = timing.add_timer(timer);
         let timer = Timer {
             interval: 10000,
             previous: 0,
@@ -220,7 +220,7 @@ impl Vga {
             enabled: true,
             hz: 0,
         }; //nonsense frequency values to begin with is fine
-        let hblankTimer = timing.addTimer(timer);
+        let hblankTimer = timing.add_timer(timer);
         let timer = Timer {
             interval: 100,
             previous: 0,
@@ -228,7 +228,7 @@ impl Vga {
             enabled: true,
             hz: 0,
         }; //same here
-        let hblankEndTimer = timing.addTimer(timer);
+        let hblankEndTimer = timing.add_timer(timer);
         {
             self.drawTimer = drawTimer;
             self.hblankTimer = hblankTimer;

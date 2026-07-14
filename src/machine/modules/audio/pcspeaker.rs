@@ -28,7 +28,7 @@ impl PcSpeaker {
             enabled: true,
             hz: 0,
         };
-        timing.addTimer(timer);
+        timing.add_timer(timer);
     }
 
     pub fn setGateState(&mut self, gate: u8, value: u8) {

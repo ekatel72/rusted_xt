@@ -85,7 +85,7 @@ impl Blaster {
             enabled: false,
             hz: 0,
         };
-        let timer_id = timing.addTimer(timer);
+        let timer_id = timing.add_timer(timer);
         self.timer = timer_id;
     }
 

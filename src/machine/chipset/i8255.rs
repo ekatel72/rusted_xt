@@ -45,7 +45,7 @@ impl I8255 {
             enabled: true,
             hz: 0,
         };
-        timing.addTimer(timer);
+        timing.add_timer(timer);
     }
 
     pub fn tick(&mut self) {

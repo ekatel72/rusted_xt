@@ -6,7 +6,7 @@ use super::{
     BootDrive, Machine,
     cpu::{regcs, regds},
 };
-use crate::types::TimerCalleeId;
+use crate::{sync_state::FrameBuffer, types::TimerCalleeId};
 use crate::{sdlaudio::SdlAudio, sdlconsole::ConsoleEvent};
 use anyhow::Result;
 
@@ -24,34 +24,94 @@ impl Machine {
         Ok(())
     }
 
-    pub fn execute_cpu(
+    pub fn execute_frame(&mut self, scancode_rx: &mut mpsc::Receiver<u8>, mouse_rx: &mut mpsc::Receiver<ConsoleEvent>) {
+        self.databus.reset_cycles(self.cpu.cycles());
+        while self.databus.remaining_cycles() > 0 {
+            self.execute_cpu(scancode_rx, mouse_rx);
+            let callees = self.databus.take_callees();
+            self.tick_machine(callees);
+
+            // let sample = machine.speaker_sample();
+            // let _ = audio_ring.write(&[sample]);
+        }
+    }
+
+    pub fn render_screen(&mut self) -> FrameBuffer {
+        self.databus.render_vga();
+        if let Some((pixels, stride)) = self.databus.vga_texture_data() {
+            FrameBuffer {
+                pixels: pixels.to_vec(),
+                stride,
+            }
+        } else {
+            panic!("Failed to retrieve pixel data.");
+        }
+    }
+
+    pub fn do_irq_i8259(&mut self, val: u8) {
+        self.databus.pic8259_doirq(val);
+    }
+
+    pub fn speaker_sample(&self) -> i16 {
+        self.databus.speaker_sample()
+    }
+
+    // pub fn mixBlaster(&self) -> u8 {
+    //     self.mixBlaster
+    // }
+
+    // pub fn blaster_sample(&mut self) -> i16 {
+    //     self.blaster.getSample()
+    // }
+
+    // pub fn mixOPL(&self) -> u8 {
+    //     self.mixOPL
+    // }
+
+    pub fn set_baudrate(&mut self, rate: u32) {
+        self.databus.set_baudrate(rate);
+    }
+
+    pub fn set_bootdrive(&mut self, drive: BootDrive) {
+        self.databus.set_bios_disk_boot_drive(drive);
+    }
+
+    pub fn set_showMIPS(&mut self, b: bool) {
+        self.spd_ctrl.set_showMIPS(b);
+    }
+
+    fn execute_cpu(
         &mut self,
-        max_cycles: u64,
         scancode_rx: &mut mpsc::Receiver<u8>,
         mouse_rx: &mut mpsc::Receiver<ConsoleEvent>,
-    ) -> (u64, u64) {
-        let cycles_before = self.cpu.cycles();
+    ) {
         let mut loopcount: u32 = 0;
-        while (self.cpu.cycles() - cycles_before) < max_cycles {
+        while self.databus.can_continue_exec() {
             if self.cpu.trap_toggle() {
                 self.cpu.intcall(&mut self.databus, 1);
+                self.databus.update_timing(self.cpu.cycles());
             }
             if !self.cpu.skip_intr() {
-                self.check_interruption();
+                if self.check_interruption() {
+                    self.databus.update_timing(self.cpu.cycles());
+                }
             }
-            if let Ok(code) = scancode_rx.try_recv() {
-                self.databus.set_scancode(code);
-                self.do_irq_i8259(1);
-            }
-            if let Ok(_) = mouse_rx.try_recv() {
-                // machine.databus.handle_mouse_event(evt);
+            if loopcount % 2 == 0 {
+                if let Ok(code) = scancode_rx.try_recv() {
+                    self.databus.set_scancode(code);
+                    self.do_irq_i8259(1);
+                }
+                if let Ok(_) = mouse_rx.try_recv() {
+                    // machine.databus.handle_mouse_event(evt);
+                }
             }
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
             if self.cpu.hltstate() {
-                let remaining = max_cycles.saturating_sub(self.cpu.cycles() - cycles_before);
+                let remaining = self.databus.remaining_cycles();
                 if remaining > 0 {
                     self.cpu.add_cycles(remaining.min(u16::MAX as u64) as u16);
                 }
+                self.databus.update_timing(self.cpu.cycles());
                 loopcount += 1;
                 continue;
             }
@@ -67,7 +127,7 @@ impl Machine {
                 self.cpu.set_saveip(self.cpu.ip());
                 opcode = self
                     .databus
-                    .read_seg8(self.cpu.segregs(regcs), self.cpu.ip());
+                    .read_segment_u8(self.cpu.segregs(regcs), self.cpu.ip());
 
                 self.cpu.set_opcode(opcode);
                 self.cpu.step_ip(1);
@@ -350,13 +410,12 @@ impl Machine {
                 self.log_machine_state(opcode, docontinue, false);
             }
 
+            self.databus.update_timing(self.cpu.cycles());
             loopcount += 1;
         }
-        let cycles_delta = self.cpu.cycles() - cycles_before;
-        (cycles_delta, loopcount as u64)
     }
 
-    pub fn tick_machine(&mut self, callees: Vec<TimerCalleeId>) {
+    fn tick_machine(&mut self, callees: Vec<TimerCalleeId>) {
         if callees.is_empty() {
             return;
         }
@@ -370,12 +429,12 @@ impl Machine {
                     }
                     if res.needs_memory_fill {
                         let dmachan = self.databus.blaster_dmachan();
-                        let addr = self.databus.i8237_next_address_w(dmachan); //silence
+                        let addr = self.databus.i8237_next_write_address(dmachan); //silence
                         self.databus.write8(addr, res.write_value);
                     }
                     if res.needs_sample_fill {
                         let dmachan = self.databus.blaster_dmachan();
-                        let addr = self.databus.i8237_next_address_r(dmachan);
+                        let addr = self.databus.i8237_next_read_address(dmachan);
                         let mut sample = self.databus.read8(addr) as i16;
                         sample -= 128;
                         sample *= 256;
@@ -387,7 +446,7 @@ impl Machine {
                     let res = self.databus.pit8253_tick();
                     if let Some(gate) = res.speaker_gate {
                         self.databus
-                            .set_pcspeaker_gatestate(gate, res.speaker_value);
+                            .set_pcspeaker_gate_state(gate, res.speaker_value);
                     }
                     if let Some(irq) = res.i8259_irq {
                         self.databus.pic8259_doirq(irq);
@@ -412,19 +471,15 @@ impl Machine {
                     None
                 }
                 TimerCalleeId::VgaBlink => {
-                    self.databus.vga_blinkCallback();
+                    self.databus.vga_blink_callback();
                     None
                 }
                 TimerCalleeId::VgaDraw => {
-                    self.databus.vga_drawCallback();
+                    self.databus.vga_draw_callback();
                     None
                 }
-                TimerCalleeId::VgaHBlink => self.databus.vga_hblankCallback(),
-                TimerCalleeId::VgaHBlinkEnd => self.databus.vga_hblankEndCallback(),
-                TimerCalleeId::SpeedControlOpTimer => {
-                    self.spd_ctrl.optimer();
-                    None
-                }
+                TimerCalleeId::VgaHBlink => self.databus.vga_hblank_callback(),
+                TimerCalleeId::VgaHBlinkEnd => self.databus.vga_hblank_end_callback(),
                 _ => None,
             };
             if let Some(req) = req {
@@ -438,43 +493,11 @@ impl Machine {
     }
 
     #[allow(unused)]
-    pub fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
+    fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
         SdlAudio::update_sample_timing(sdl_audio);
     }
 
-    pub fn do_irq_i8259(&mut self, val: u8) {
-        self.databus.pic8259_doirq(val);
-    }
-
-    pub fn speaker_sample(&self) -> i16 {
-        self.databus.speaker_sample()
-    }
-
-    // pub fn mixBlaster(&self) -> u8 {
-    //     self.mixBlaster
-    // }
-
-    // pub fn blaster_sample(&mut self) -> i16 {
-    //     self.blaster.getSample()
-    // }
-
-    // pub fn mixOPL(&self) -> u8 {
-    //     self.mixOPL
-    // }
-
-    pub fn set_baudrate(&mut self, rate: u32) {
-        self.databus.set_baudrate(rate);
-    }
-
-    pub fn set_bootdrive(&mut self, drive: BootDrive) {
-        self.databus.set_bios_disk_boot_drive(drive);
-    }
-
-    pub fn set_showMIPS(&mut self, b: bool) {
-        self.spd_ctrl.set_showMIPS(b);
-    }
-
-    fn check_interruption(&mut self) {
+    fn check_interruption(&mut self) -> bool {
         /* get next interrupt from the i8259, if any */
         if !self.cpu.trap_toggle()
             && (self.cpu.ifl() != 0
@@ -483,7 +506,9 @@ impl Machine {
             self.cpu.set_hltstate(false);
             let nextintr = self.databus.pic8259_nextintr();
             self.cpu.intcall(&mut self.databus, nextintr);
+            return true;
         }
+        false
     }
 }
 

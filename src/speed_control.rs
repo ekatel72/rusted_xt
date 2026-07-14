@@ -1,9 +1,8 @@
 use crate::machine::Timing;
-use crate::types::{DEFAULT_SPEED, Timer, TimerCalleeId};
+use crate::types::{DEFAULT_SPEED};
 use std::u64;
 
 pub struct SpeedControl {
-    ops: u64,
     max_cycles_per_sec: u64,
     showMIPS: bool,
 }
@@ -11,30 +10,9 @@ pub struct SpeedControl {
 impl SpeedControl {
     pub fn new() -> SpeedControl {
         SpeedControl {
-            ops: 0,
             max_cycles_per_sec: 0,
             showMIPS: false,
         }
-    }
-
-    pub fn init(&mut self, timing: &mut Timing) {
-        let timer = Timer {
-            interval: 10,
-            previous: 0,
-            callee_id: TimerCalleeId::SpeedControlOpTimer,
-            enabled: true,
-            hz: 0,
-        };
-        timing.addTimer(timer);
-    }
-
-    pub fn optimer(&mut self) {
-        self.ops /= 10000;
-        let ops = self.ops;
-        if self.showMIPS {
-            println!("{}.{} MIPS          \n", ops / 10, ops % 10);
-        }
-        self.ops = 0;
     }
 
     pub fn set_speed(&mut self, speed: f64, timing: &mut Timing) {
@@ -50,10 +28,6 @@ impl SpeedControl {
             "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
             speed, self.max_cycles_per_sec
         );
-    }
-
-    pub fn add_ops(&mut self, instructions: u64) {
-        self.ops += instructions;
     }
 
     pub fn set_showMIPS(&mut self, b: bool) {

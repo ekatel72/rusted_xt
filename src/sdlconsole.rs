@@ -54,7 +54,7 @@ impl SdlConsole {
             .position_centered()
             .build()
             .unwrap();
-        let canvas = window.into_canvas().present_vsync().build().unwrap();
+        let canvas = window.into_canvas().build().unwrap();
         let tc = canvas.texture_creator();
         let tex = tc
             .create_texture(
@@ -273,6 +273,13 @@ impl SdlConsole {
         events
     }
 
+    pub fn set_title(&mut self, title: &str) {
+        let title = { format!("{} - {}", self.title, title) };
+        if let Err(_) = self.canvas.window_mut().set_title(&title) {
+            panic!("window.set_title() failed");
+        }
+    }
+
     fn mousegrab(&mut self) {
         self.ctrl = 0;
         self.alt = 0;
@@ -283,13 +290,6 @@ impl SdlConsole {
         } else {
             context.mouse().set_relative_mouse_mode(false);
             self.grabbed = true;
-        }
-    }
-
-    fn set_title(&mut self, title: &str) {
-        let title = { format!("{} - {}", self.title, title) };
-        if let Err(_) = self.canvas.window_mut().set_title(&title) {
-            panic!("window.set_title() failed");
         }
     }
 

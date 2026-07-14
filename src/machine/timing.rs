@@ -1,96 +1,144 @@
-use crate::types::{Timer, TimerCalleeId};
+use crate::types::{FPS, Timer, TimerCalleeId};
+use std::mem;
 
 pub struct Timing {
-    pub cur: u64,
-    pub freq: u64,
-    pub timers: Vec<Timer>,
+    frequency_hz: u64,
+    timers: Vec<Timer>,
+    cpu_cycles: u64,
+    remaining_cpu_cycles: u64,
+    next_fire_cycle: u64,
+    pending_callees: Vec<TimerCalleeId>,
 }
 
 impl Timing {
     pub fn new() -> Timing {
-        Timing{
-            cur: 0,
-            freq: 14_310_000,
+        Timing {
+            frequency_hz: 14_310_000,
             timers: Vec::new(),
+            cpu_cycles: 0,
+            remaining_cpu_cycles: 0,
+            next_fire_cycle: 0,
+            pending_callees: Vec::new(),
         }
     }
 
-    pub fn update(&mut self, cycles_delta: u64) -> Vec<TimerCalleeId> {
-        let mut callees: Vec<TimerCalleeId> = Vec::new();
-        {
-            self.cur += cycles_delta; // Update accumulated cycle count
-            let cur = self.cur;
-            for timer in self.timers.iter_mut() {
-                if !timer.enabled {
-                    continue;
-                }
-                while cur >= timer.previous + timer.interval {
-                    callees.push(timer.callee_id.clone());
-                    timer.previous += timer.interval;
-                }
-                // Catch up if lagging significantly
-                if cur > timer.previous && (cur - timer.previous) >= timer.interval * 100 {
-                    timer.previous = cur;
-                }
+    pub fn reset_cycles(&mut self, cpu_cycles: u64) {
+        self.cpu_cycles = cpu_cycles;
+        let v = self.frequency_hz / FPS;
+        self.remaining_cpu_cycles = v;
+    }
+
+    pub fn remaining_cycles(&self) -> u64 {
+        self.remaining_cpu_cycles
+    }
+
+    pub fn has_ready_event(&self) -> bool {
+        !self.pending_callees.is_empty()
+    }
+
+    pub fn take_callees(&mut self) -> Vec<TimerCalleeId> {
+        mem::take(&mut self.pending_callees)
+    }
+
+    fn calculate_next_fire_cycles(&mut self) {
+        let mut next_fire = u64::MAX;
+        for timer in self.timers.iter_mut() {
+            if !timer.enabled {
+                continue;
+            }
+            let nc = timer.previous + timer.interval;
+            if nc < next_fire {
+                next_fire = nc;
             }
         }
-        callees
+        self.next_fire_cycle = next_fire;
     }
 
-    pub fn addTimer(&mut self, mut timer: Timer) -> u32 {
-        let freq = self.freq as f64;
+    fn prepare_callees(&mut self) {
+        let cur = self.cpu_cycles;
+        for timer in self.timers.iter_mut() {
+            if !timer.enabled {
+                continue;
+            }
+            if cur >= timer.previous + timer.interval {
+                self.pending_callees.push(timer.callee_id.clone());
+                timer.previous += timer.interval;
+            }
+            // Catch up if lagging significantly
+            if cur > timer.previous && (cur - timer.previous) >= timer.interval * 100 {
+                timer.previous = cur;
+            }
+        }
+    }
+
+    pub fn update(&mut self, cpu_cycles: u64) {
+        let prev = self.cpu_cycles;
+        self.cpu_cycles = cpu_cycles;
+        self.remaining_cpu_cycles = self.remaining_cpu_cycles.saturating_sub(cpu_cycles - prev);
+        if self.next_fire_cycle <= self.cpu_cycles {
+            self.prepare_callees();
+            self.calculate_next_fire_cycles();
+        }
+    }
+
+    pub fn add_timer(&mut self, mut timer: Timer) -> u32 {
+        let freq = self.frequency_hz as f64;
         let hz = timer.interval as f64;
         let interval = (freq / hz) as u64;
         timer.interval = interval;
         timer.hz = hz as u64;
-        timer.previous = self.cur;
+        timer.previous = self.cpu_cycles;
         self.timers.push(timer);
         self.timers.len() as u32 - 1
     }
 
-    pub fn updateIntervalFreq(&mut self, tnum: u32, frequency: f64) {
-        let freq = self.freq;
+    pub fn update_interval_freq(&mut self, tnum: u32, frequency: f64) {
+        let freq = self.frequency_hz;
         if let Some(tmr) = self.timers.get_mut(tnum as usize) {
             tmr.interval = (freq as f64 / frequency) as u64;
             tmr.hz = frequency as u64;
+            self.calculate_next_fire_cycles();
         } else {
             panic!("updateIntervalFreq() failed");
         }
     }
 
-    pub fn updateInterval(&mut self, tnum: u32, interval: u64) {
+    pub fn update_interval(&mut self, tnum: u32, interval: u64) {
         if let Some(tmr) = self.timers.get_mut(tnum as usize) {
             tmr.interval = interval;
             tmr.hz = 0;
+            self.calculate_next_fire_cycles();
         } else {
             panic!("updateInterval() failed");
         }
     }
 
-    pub fn timerEnable(&mut self, tnum: u32) {
-        let cur = self.cur;
+    pub fn enable_timer(&mut self, tnum: u32) {
+        let cur = self.cpu_cycles;
         if let Some(tmr) = self.timers.get_mut(tnum as usize) {
             tmr.enabled = true;
             tmr.previous = cur;
+            self.calculate_next_fire_cycles();
         } else {
             panic!("timerEnable() failed");
         }
     }
 
-    pub fn timerDisable(&mut self, tnum: u32) {
+    pub fn disable_timer(&mut self, tnum: u32) {
         if let Some(tmr) = self.timers.get_mut(tnum as usize) {
             tmr.enabled = false;
+            self.calculate_next_fire_cycles();
         } else {
             panic!("timerDisable() failed");
         }
     }
 
     pub fn freq(&self) -> u64 {
-        self.freq
+        self.frequency_hz
     }
 
     pub fn set_freq(&mut self, freq: u64) {
-        self.freq = freq;
+        self.frequency_hz = freq;
         for timer in self.timers.iter_mut() {
             if timer.hz != 0 {
                 timer.interval = (freq as f64 / timer.hz as f64) as u64;

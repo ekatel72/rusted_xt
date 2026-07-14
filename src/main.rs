@@ -20,7 +20,7 @@ use crate::args::apply_args;
 use crate::machine::Machine;
 use crate::sdlconsole::{ConsoleEvent, ConsoleEventType, SdlConsole};
 use crate::sync_state::{FrameBuffer, FrameSync};
-use crate::types::{STR_TITLE, STR_VERSION};
+use crate::types::{FPS, STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
 use std::sync::{
@@ -45,38 +45,13 @@ fn emulator_thread(
     running: Arc<AtomicBool>,
     // audio_ring: Arc<AudioRingBuffer>,
 ) {
-    machine.spd_ctrl.init(machine.databus.timing());
     let speed = machine.speed;
-    machine.spd_ctrl.set_speed(speed, machine.databus.timing());
+    machine.spd_ctrl.set_speed(speed, machine.databus.timing_mut());
 
     while running.load(Ordering::Relaxed) {
-        let target_cycles = machine.databus.timing().freq() / 60;
-        let mut cycles_accum: u64 = 0;
-        while cycles_accum < target_cycles {
-            let remaining = target_cycles - cycles_accum;
-            let (cycles_delta, instructions) = machine.execute_cpu(remaining, &mut scancode_rx, &mut mouse_rx);
-            cycles_accum += cycles_delta;
-            machine.spd_ctrl.add_ops(instructions);
-            let callees = machine.databus.update_timing(cycles_delta);
-            machine.tick_machine(callees);
-
-            // let sample = machine.speaker_sample();
-            // let _ = audio_ring.write(&[sample]);
-        }
-
-        machine.databus.render_vga();
-        let fb = if let Some((pixels, stride)) = machine.databus.vga_texture_data() {
-            Some(FrameBuffer {
-                pixels: pixels.to_vec(),
-                stride,
-            })
-        } else {
-            None
-        };
-
-        if let Some(fb) = fb {
-            let _ = frame_tx.send(fb);
-        }
+        machine.execute_frame(&mut scancode_rx, &mut mouse_rx);
+        let fb = machine.render_screen();
+        let _ = frame_tx.send(fb);
         framesync.wait_main_done();
     }
 }
@@ -109,8 +84,17 @@ fn main() -> Result<()> {
     let running_emu = running.clone();
     let fsync_emu = framesync.clone();
     thread::spawn(move || {
-        emulator_thread(machine, frame_tx, scancode_rx, mouse_rx, fsync_emu, running_emu);
+        emulator_thread(
+            machine,
+            frame_tx,
+            scancode_rx,
+            mouse_rx,
+            fsync_emu,
+            running_emu,
+        );
     });
+    let frame_duration = (1000 / FPS as u32) - 1;
+    let mut milli_sec_cnt: u32 = 0;
 
     while running.load(Ordering::Relaxed) {
         for evt in console.poll_events() {
@@ -150,18 +134,18 @@ fn main() -> Result<()> {
             }
         }
 
-        framesync.notify_main_done();
-
-        match frame_rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(fb) => {
-                console.blit(&fb.pixels, fb.stride);
+        if milli_sec_cnt >= frame_duration {
+            match frame_rx.recv() {
+                Ok(fb) => {
+                    console.blit(&fb.pixels, fb.stride);
+                    framesync.notify_main_done();
+                    milli_sec_cnt = 0;
+                }
+                _ => {}
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Frame not ready yet. Recheck running flag and continue
-                continue;
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
+        thread::sleep(Duration::from_millis(1));
+        milli_sec_cnt += 1;
     }
     Ok(())
 }

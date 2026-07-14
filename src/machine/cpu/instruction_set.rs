@@ -30,7 +30,7 @@ const INTCALL_CYCLES: u16 = 44;
 
 impl Cpu {
     pub(crate) fn modregrm(&mut self, databus: &mut DataBus) {
-        self.addrbyte = databus.read_seg8(self.segregs[regcs], self.ip);
+        self.addrbyte = databus.read_segment_u8(self.segregs[regcs], self.ip);
         self.step_ip(1);
         self.mode = self.addrbyte >> 6;
         self.reg = (self.addrbyte >> 3) & 7;
@@ -38,7 +38,7 @@ impl Cpu {
         match self.mode {
             0 => {
                 if self.rm == 6 {
-                    self.disp16 = databus.read_seg16(self.segregs[regcs], self.ip);
+                    self.disp16 = databus.read_segment_u16(self.segregs[regcs], self.ip);
                     self.step_ip(2);
                 }
                 if ((self.rm == 2) || (self.rm == 3)) && !self.segoverride {
@@ -46,14 +46,14 @@ impl Cpu {
                 }
             }
             1 => {
-                self.disp16 = Self::signext(databus.read_seg8(self.segregs[regcs], self.ip)) as u16;
+                self.disp16 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
                 self.step_ip(1);
                 if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
                     self.useseg = self.segregs[regss];
                 }
             }
             2 => {
-                self.disp16 = databus.read_seg16(self.segregs[regcs], self.ip);
+                self.disp16 = databus.read_segment_u16(self.segregs[regcs], self.ip);
                 self.step_ip(2);
                 if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
                     self.useseg = self.segregs[regss];
@@ -83,9 +83,9 @@ impl Cpu {
         self.push(databus, self.segregs(regcs));
         self.push(databus, self.ip());
         let y = (intnum as u16).wrapping_mul(4).wrapping_add(2);
-        let cs = databus.read_seg16(0, y);
+        let cs = databus.read_segment_u16(0, y);
         self.set_segregs(regcs, cs);
-        let ip = databus.read_seg16(0, (intnum as u16).wrapping_mul(4));
+        let ip = databus.read_segment_u16(0, (intnum as u16).wrapping_mul(4));
         self.set_ip(ip);
         self.set_ifl(0);
         self.set_tf(0);

@@ -4,6 +4,7 @@ pub const SAMPLE_RATE: f64 = 48000.0;
 pub const MACHINE_CONFIG_FILE: &str = "config.toml";
 pub const POST_PORT: u16 = 0x0080; // Power-On Self-Test
 pub const DEFAULT_SPEED: f64 = 14.31;
+pub const FPS: u64 = 60;
 
 #[derive(Clone, Copy)]
 pub enum TimerCalleeId {
@@ -17,7 +18,6 @@ pub enum TimerCalleeId {
     VgaHBlink,
     VgaHBlinkEnd,
     VgaDraw,
-    SpeedControlOpTimer,
 }
 pub struct Timer {
     pub interval: u64,
