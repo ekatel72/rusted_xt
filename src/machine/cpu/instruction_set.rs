@@ -26,7 +26,7 @@ const PARITY: [u8; 0x100] = [
     0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1,
 ];
 
-const INTCALL_CYCLES: u16 = 44;
+const INTCALL_CYCLES: u64 = 44;
 
 impl Cpu {
     pub(crate) fn modregrm(&mut self, databus: &mut DataBus) {
@@ -46,7 +46,8 @@ impl Cpu {
                 }
             }
             1 => {
-                self.disp16 = Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
+                self.disp16 =
+                    Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
                 self.step_ip(1);
                 if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
                     self.useseg = self.segregs[regss];

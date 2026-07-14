@@ -141,6 +141,10 @@ impl DataBus {
         &mut self.timing
     }
 
+    pub fn next_fire_cycle(&self) -> u64 {
+        self.timing.next_fire_cycle()
+    }
+
     pub fn timing_timer_enable(&mut self, tnum: u32) {
         self.timing.enable_timer(tnum);
     }

@@ -40,6 +40,10 @@ impl Timing {
         mem::take(&mut self.pending_callees)
     }
 
+    pub fn next_fire_cycle(&self) -> u64 {
+        self.next_fire_cycle
+    }
+
     fn calculate_next_fire_cycles(&mut self) {
         let mut next_fire = u64::MAX;
         for timer in self.timers.iter_mut() {

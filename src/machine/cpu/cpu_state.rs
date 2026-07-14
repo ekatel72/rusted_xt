@@ -1,7 +1,7 @@
 #![allow(unused)]
 
 /* these come from the Intel 80186 datasheet */
-pub(super) const CYCLES_80186: [u16; 189] = [
+pub(super) const CYCLES_80186: [u64; 189] = [
     45, 28, /* exception, IRET */
     0, 2, 4, 3, /* INTs */
     2, /* segment overrides */
@@ -573,12 +573,12 @@ impl Cpu {
         self.cycles
     }
 
-    pub fn add_cycles(&mut self, cycles: u16) {
-        self.cycles += cycles as u64;
+    pub fn add_cycles(&mut self, cycles: u64) {
+        self.cycles += cycles;
     }
 
-    pub fn add_cycles_m(&mut self, reg_cyl: u16, mem_cyl: u16) {
+    pub fn add_cycles_m(&mut self, reg_cyl: u64, mem_cyl: u64) {
         let cycles = if self.mode == 0b11 { reg_cyl } else { mem_cyl };
-        self.cycles += cycles as u64;
+        self.cycles += cycles;
     }
 }

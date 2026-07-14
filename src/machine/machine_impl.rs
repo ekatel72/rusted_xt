@@ -6,8 +6,8 @@ use super::{
     BootDrive, Machine,
     cpu::{regcs, regds},
 };
-use crate::{sync_state::FrameBuffer, types::TimerCalleeId};
 use crate::{sdlaudio::SdlAudio, sdlconsole::ConsoleEvent};
+use crate::{sync_state::FrameBuffer, types::TimerCalleeId};
 use anyhow::Result;
 
 #[cfg(debug_assertions)]
@@ -24,7 +24,11 @@ impl Machine {
         Ok(())
     }
 
-    pub fn execute_frame(&mut self, scancode_rx: &mut mpsc::Receiver<u8>, mouse_rx: &mut mpsc::Receiver<ConsoleEvent>) {
+    pub fn execute_frame(
+        &mut self,
+        scancode_rx: &mut mpsc::Receiver<u8>,
+        mouse_rx: &mut mpsc::Receiver<ConsoleEvent>,
+    ) {
         self.databus.reset_cycles(self.cpu.cycles());
         while self.databus.remaining_cycles() > 0 {
             self.execute_cpu(scancode_rx, mouse_rx);
@@ -87,7 +91,7 @@ impl Machine {
     ) {
         let mut loopcount: u32 = 0;
         while self.databus.can_continue_exec() {
-            if self.cpu.trap_toggle() {
+            if !self.cpu.hltstate() && self.cpu.trap_toggle() {
                 self.cpu.intcall(&mut self.databus, 1);
                 self.databus.update_timing(self.cpu.cycles());
             }
@@ -108,10 +112,15 @@ impl Machine {
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
             if self.cpu.hltstate() {
                 let remaining = self.databus.remaining_cycles();
-                if remaining > 0 {
-                    self.cpu.add_cycles(remaining.min(u16::MAX as u64) as u16);
+                let next_fire_diff = self
+                    .databus
+                    .next_fire_cycle()
+                    .saturating_sub(self.cpu.cycles());
+                let skip_cycles = remaining.min(next_fire_diff);
+                if skip_cycles > 0 {
+                    self.cpu.add_cycles(skip_cycles);
+                    self.databus.update_timing(self.cpu.cycles());
                 }
-                self.databus.update_timing(self.cpu.cycles());
                 loopcount += 1;
                 continue;
             }
