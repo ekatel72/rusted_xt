@@ -1,13 +1,18 @@
+use std::collections::VecDeque;
 #[cfg(debug_assertions)]
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 
 use super::{
     BootDrive, Machine,
     cpu::{regcs, regds},
 };
-use crate::{sdlaudio::SdlAudio, sdlconsole::ConsoleEvent};
-use crate::{sync_state::FrameBuffer, types::TimerCalleeId};
+use crate::{
+    sdlaudio::SdlAudio,
+    sync_state::FrameBuffer,
+    sync_state::{EmuKeyEvent, EmuMouseEvent},
+    types::TimerCalleeId,
+};
 use anyhow::Result;
 
 #[cfg(debug_assertions)]
@@ -26,12 +31,12 @@ impl Machine {
 
     pub fn execute_frame(
         &mut self,
-        scancode_rx: &mut mpsc::Receiver<u8>,
-        mouse_rx: &mut mpsc::Receiver<ConsoleEvent>,
+        scancodes: &Arc<Mutex<VecDeque<EmuKeyEvent>>>,
+        mouse_events: &Arc<Mutex<VecDeque<EmuMouseEvent>>>,
     ) {
         self.databus.reset_cycles(self.cpu.cycles());
         while self.databus.remaining_cycles() > 0 {
-            self.execute_cpu(scancode_rx, mouse_rx);
+            self.execute_cpu(scancodes, mouse_events);
             let callees = self.databus.take_callees();
             self.tick_machine(callees);
 
@@ -86,8 +91,8 @@ impl Machine {
 
     fn execute_cpu(
         &mut self,
-        scancode_rx: &mut mpsc::Receiver<u8>,
-        mouse_rx: &mut mpsc::Receiver<ConsoleEvent>,
+        scancodes: &Arc<Mutex<VecDeque<EmuKeyEvent>>>,
+        mouse_events: &Arc<Mutex<VecDeque<EmuMouseEvent>>>,
     ) {
         let mut loopcount: u32 = 0;
         while self.databus.can_continue_exec() {
@@ -101,12 +106,23 @@ impl Machine {
                 }
             }
             if loopcount % 2 == 0 {
-                if let Ok(code) = scancode_rx.try_recv() {
-                    self.databus.set_scancode(code);
-                    self.do_irq_i8259(1);
+                if self.databus.scancode_readed() {
+                    let mut scancodes = scancodes.lock().unwrap();
+                    if let Some(key_evt) = scancodes.front() {
+                        if self.cpu.cycles() >= key_evt.fire_cycle {
+                            let key_evt = scancodes.pop_front().unwrap();
+                            if self.databus.set_scancode(key_evt.code) {
+                                self.do_irq_i8259(1);
+                            }
+                        }
+                    }
                 }
-                if let Ok(_) = mouse_rx.try_recv() {
-                    // machine.databus.handle_mouse_event(evt);
+                {
+                    let mut mouse_events = mouse_events.lock().unwrap();
+                    if mouse_events.front().is_some() {
+                        let _mouse_evt = mouse_events.pop_front().unwrap();
+                        // machine.databus.handle_mouse_event(evt);
+                    }
                 }
             }
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);

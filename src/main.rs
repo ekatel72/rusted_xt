@@ -3,6 +3,7 @@
 #![allow(non_upper_case_globals)]
 
 mod args;
+mod input_adapter;
 mod machine;
 mod sdlaudio;
 mod sdlconsole;
@@ -17,19 +18,21 @@ extern crate mish;
 extern crate sdl2;
 
 use crate::args::apply_args;
+use crate::input_adapter::InputAdapter;
 use crate::machine::Machine;
-use crate::sdlconsole::{ConsoleEvent, ConsoleEventType, SdlConsole};
-use crate::sync_state::{FrameBuffer, FrameSync};
+use crate::sdlconsole::SdlConsole;
+use crate::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer, FrameSync};
 use crate::types::{FPS, STR_TITLE, STR_VERSION};
 use anyhow::Result;
 use clap::Parser;
+use std::collections::VecDeque;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(debug_assertions)]
 static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -39,17 +42,14 @@ static LOGFILE_OUTPUT_ENABLED: AtomicBool = AtomicBool::new(false);
 fn emulator_thread(
     mut machine: Machine,
     frame_tx: mpsc::Sender<FrameBuffer>,
-    mut scancode_rx: mpsc::Receiver<u8>,
-    mut mouse_rx: mpsc::Receiver<ConsoleEvent>,
+    scancodes: Arc<Mutex<VecDeque<EmuKeyEvent>>>,
+    mouse_events: Arc<Mutex<VecDeque<EmuMouseEvent>>>,
     framesync: Arc<FrameSync>,
     running: Arc<AtomicBool>,
     // audio_ring: Arc<AudioRingBuffer>,
 ) {
-    let speed = machine.speed;
-    machine.spd_ctrl.set_speed(speed, machine.databus.timing_mut());
-
     while running.load(Ordering::Relaxed) {
-        machine.execute_frame(&mut scancode_rx, &mut mouse_rx);
+        machine.execute_frame(&scancodes, &mouse_events);
         let fb = machine.render_screen();
         let _ = frame_tx.send(fb);
         framesync.wait_main_done();
@@ -68,6 +68,12 @@ fn main() -> Result<()> {
     let args = crate::args::Args::parse();
     apply_args(&args, &mut machine)?;
     machine.init();
+    let speed = machine.speed;
+    machine
+        .spd_ctrl
+        .set_speed(speed, machine.databus.timing_mut());
+    let mut input_adapter = InputAdapter::new();
+    input_adapter.set_max_cycles_per_sec(machine.spd_ctrl.max_cycles_per_sec());
 
     let context = sdl2::init().unwrap();
     let mut console = SdlConsole::new(title, context.clone());
@@ -78,74 +84,78 @@ fn main() -> Result<()> {
     let running = Arc::new(AtomicBool::new(true));
     let framesync = Arc::new(FrameSync::new());
     let (frame_tx, frame_rx) = mpsc::channel::<FrameBuffer>();
-    let (scancode_tx, scancode_rx) = mpsc::channel::<u8>();
-    let (mouse_tx, mouse_rx) = mpsc::channel::<ConsoleEvent>();
+    let scancodes = Arc::new(Mutex::new(VecDeque::<EmuKeyEvent>::new()));
+    let mouse_events = Arc::new(Mutex::new(VecDeque::<EmuMouseEvent>::new()));
 
     let running_emu = running.clone();
     let fsync_emu = framesync.clone();
+    let scancodes_emu = scancodes.clone();
+    let mouse_events_emu = mouse_events.clone();
     thread::spawn(move || {
         emulator_thread(
             machine,
             frame_tx,
-            scancode_rx,
-            mouse_rx,
+            scancodes_emu,
+            mouse_events_emu,
             fsync_emu,
             running_emu,
         );
     });
-    let frame_duration = (1000 / FPS as u32) - 1;
-    let mut milli_sec_cnt: u32 = 0;
+    let target_frame_duration = Duration::from_secs(1) / FPS as u32;
+    let mut next_frame_time = Instant::now();
 
     while running.load(Ordering::Relaxed) {
-        for evt in console.poll_events() {
-            match evt.type_ {
-                ConsoleEventType::Quit => {
-                    running.store(false, Ordering::Relaxed);
-                }
-                ConsoleEventType::Debug1 => {
-                    #[cfg(debug_assertions)]
-                    {
-                        let b = LOGGING_ENABLED.load(Ordering::Relaxed);
-                        LOGGING_ENABLED.store(!b, Ordering::Relaxed);
-                    }
-                }
-                ConsoleEventType::Debug2 => {
-                    #[cfg(debug_assertions)]
-                    {
-                        let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
-                        LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
-                        let msg = if enabled {
-                            "Start logging to the file"
-                        } else {
-                            "Stop logging to the file"
-                        };
-                        log::info!("{}", msg);
-                    }
-                }
-                ConsoleEventType::EventKey => {
-                    let _ = scancode_tx.send(console.scancode());
-                }
-                ConsoleEventType::MouseMove
-                | ConsoleEventType::MouseLeft
-                | ConsoleEventType::MouseRight => {
-                    let _ = mouse_tx.send(evt);
-                }
-                _ => {}
+        let end_ticks = console.sdl_ticks();
+        input_adapter.update_inputs(console.poll_events(), end_ticks);
+        if input_adapter.quit_requested() {
+            running.store(false, Ordering::Relaxed);
+        }
+        if input_adapter.debug1_pressed() {
+            #[cfg(debug_assertions)]
+            {
+                let b = LOGGING_ENABLED.load(Ordering::Relaxed);
+                LOGGING_ENABLED.store(!b, Ordering::Relaxed);
             }
+        }
+        if input_adapter.debug2_pressed() {
+            #[cfg(debug_assertions)]
+            {
+                let enabled = LOGFILE_OUTPUT_ENABLED.load(Ordering::Relaxed);
+                LOGFILE_OUTPUT_ENABLED.store(!enabled, Ordering::Relaxed);
+                let msg = if enabled {
+                    "Start logging to the file"
+                } else {
+                    "Stop logging to the file"
+                };
+                log::info!("{}", msg);
+            }
+        }
+        for key_evt in input_adapter.emu_key_events() {
+            scancodes.lock().unwrap().push_back(key_evt);
+        }
+        for mouse_evt in input_adapter.emu_mouse_events() {
+            mouse_events.lock().unwrap().push_back(mouse_evt);
         }
 
-        if milli_sec_cnt >= frame_duration {
-            match frame_rx.recv() {
-                Ok(fb) => {
-                    console.blit(&fb.pixels, fb.stride);
-                    framesync.notify_main_done();
-                    milli_sec_cnt = 0;
-                }
-                _ => {}
-            }
+        let now = Instant::now();
+        if now < next_frame_time {
+            thread::sleep(next_frame_time - now);
         }
-        thread::sleep(Duration::from_millis(1));
-        milli_sec_cnt += 1;
+
+        match frame_rx.recv() {
+            Ok(fb) => {
+                console.blit(&fb.pixels, fb.stride);
+                let ticks = console.sdl_ticks();
+                input_adapter.set_start_ticks(ticks);
+                framesync.notify_main_done();
+                next_frame_time += target_frame_duration;
+                // If the frame processing took too long, do not try to catch up.
+                if next_frame_time < Instant::now() {
+                    next_frame_time = Instant::now();
+                }
+            }
+            Err(_) => {}
+        }
     }
     Ok(())
 }

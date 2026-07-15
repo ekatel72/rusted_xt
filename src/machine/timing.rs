@@ -1,4 +1,4 @@
-use crate::types::{FPS, Timer, TimerCalleeId};
+use crate::types::{DEFAULT_FREQUENCY, FPS, Timer, TimerCalleeId};
 use std::mem;
 
 pub struct Timing {
@@ -13,7 +13,7 @@ pub struct Timing {
 impl Timing {
     pub fn new() -> Timing {
         Timing {
-            frequency_hz: 14_310_000,
+            frequency_hz: DEFAULT_FREQUENCY,
             timers: Vec::new(),
             cpu_cycles: 0,
             remaining_cpu_cycles: 0,

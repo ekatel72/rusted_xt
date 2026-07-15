@@ -5,6 +5,7 @@ pub const MACHINE_CONFIG_FILE: &str = "config.toml";
 pub const POST_PORT: u16 = 0x0080; // Power-On Self-Test
 pub const DEFAULT_SPEED: f64 = 14.31;
 pub const FPS: u64 = 60;
+pub const DEFAULT_FREQUENCY: u64 = 14_310_000;
 
 #[derive(Clone, Copy)]
 pub enum TimerCalleeId {

@@ -1,5 +1,5 @@
 use crate::machine::Timing;
-use crate::types::{DEFAULT_SPEED};
+use crate::types::DEFAULT_SPEED;
 use std::u64;
 
 pub struct SpeedControl {
@@ -28,6 +28,10 @@ impl SpeedControl {
             "[MACHINE] Throttling speed to approximately a {:02} MHz 8088 ({} instructions/sec)\n",
             speed, self.max_cycles_per_sec
         );
+    }
+
+    pub fn max_cycles_per_sec(&self) -> u64 {
+        self.max_cycles_per_sec
     }
 
     pub fn set_showMIPS(&mut self, b: bool) {

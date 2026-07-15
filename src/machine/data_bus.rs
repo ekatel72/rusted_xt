@@ -53,6 +53,7 @@ pub struct DataBus {
     mouse: Mouse,
     timing: Timing,
     scancode: u8,
+    scancode_readed: bool,
     mix_opl: u8,
     mix_blaster: u8,
     baudrate: u32,
@@ -77,6 +78,7 @@ impl DataBus {
             mouse: Mouse::new(),
             timing: Timing::new(),
             scancode: 0,
+            scancode_readed: true,
             mix_opl: 0,
             mix_blaster: 0,
             baudrate: 0,
@@ -126,11 +128,17 @@ impl DataBus {
         self.mouse.action(con_evt);
     }
 
-    pub fn set_scancode(&mut self, code: u8) {
+    pub fn scancode_readed(&self) -> bool {
+        self.scancode_readed
+    }
+
+    pub fn set_scancode(&mut self, code: u8) -> bool {
         if self.i8255.keyboard_disabled() {
-            return;
+            return false;
         }
         self.scancode = code;
+        self.scancode_readed = false;
+        true
     }
 
     pub fn set_baudrate(&mut self, rate: u32) {
@@ -426,7 +434,7 @@ impl DataBus {
                     }
                     // Port 0x60 read clears keyboard interrupt request (IRQ1)
                     self.pic8259.clear_irq(1);
-                    return self.scancode;
+                    return self.scancode();
                 }
                 PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
@@ -483,7 +491,9 @@ impl DataBus {
                     let responses = self.i8255.writeport(portnum, value);
                     for res in responses {
                         match res {
-                            I8255Response::SetScancode(code) => self.set_scancode(code),
+                            I8255Response::SetScancode(code) => {
+                                let _ = self.set_scancode(code);
+                            }
                             I8255Response::PcSpeakerGate(req) => {
                                 if req.use_timer2 {
                                     self.pcspeaker.selectGate(PC_SPEAKER_USE_TIMER2);
@@ -576,6 +586,11 @@ impl DataBus {
         }
         self.write_port_u8(portnum, value as u8);
         self.write_port_u8(portnum + 1, (value >> 8) as u8);
+    }
+
+    fn scancode(&mut self) -> u8 {
+        self.scancode_readed = true;
+        self.scancode
     }
 
     fn init_generic_xt(&mut self, config: &MachineConfig) {

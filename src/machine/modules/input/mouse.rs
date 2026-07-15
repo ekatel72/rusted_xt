@@ -49,10 +49,10 @@ impl Mouse {
         }
         match con_evt.type_ {
             ConsoleEventType::MouseLeft => {
-                self.left_pressed = con_evt.btn_pressed;
+                self.left_pressed = con_evt.pressed;
             }
             ConsoleEventType::MouseRight => {
-                self.right_pressed = con_evt.btn_pressed;
+                self.right_pressed = con_evt.pressed;
             }
             _ => {}
         }
