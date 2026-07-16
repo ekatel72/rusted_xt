@@ -125,10 +125,10 @@ impl SdlAudio {
         }
     }
 
-    pub fn init(inst: *mut SdlAudio, context: Sdl) {
+    pub fn init(&mut self, context: Sdl) {
         unsafe {
             let audio = context.audio().unwrap();
-            let _ = (*inst).audio.set(audio.clone());
+            let _ = self.audio.set(audio.clone());
 
             let desired = AudioSpecDesired {
                 freq: Some(SAMPLE_RATE as i32),
@@ -136,15 +136,15 @@ impl SdlAudio {
                 samples: Some(SAMPLE_BUFFER >> 2),
             };
 
-            let ring = (*inst).ring.clone();
+            let ring = self.ring.clone();
             let device: AudioDevice<SdlAudioCallback> = audio
                 .open_playback(None, &desired, |_spec| SdlAudioCallback { ring })
                 .unwrap();
 
             device.resume();
-            let _ = (*inst).device.set(device);
+            let _ = self.device.set(device);
 
-            (*inst).rate_fast = SAMPLE_RATE * 1.01;
+            self.rate_fast = SAMPLE_RATE * 1.01;
             let timer = Timer {
                 interval: SAMPLE_RATE as u64,
                 previous: 0,

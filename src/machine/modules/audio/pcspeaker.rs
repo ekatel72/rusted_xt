@@ -12,6 +12,7 @@ pub struct PcSpeaker {
     gateSelect: u8,
     gate: [u8; 2usize],
     amplitude: i16,
+    sampleBuffer: Vec<i16>,
 }
 
 impl PcSpeaker {
@@ -69,6 +70,11 @@ impl PcSpeaker {
         if self.amplitude < 0 {
             self.amplitude = 0;
         }
+        self.sampleBuffer.push(self.amplitude);
+    }
+
+    pub fn drain_samples(&mut self) -> Vec<i16> {
+        std::mem::take(&mut self.sampleBuffer)
     }
 
     pub fn amplitude(&self) -> i16 {

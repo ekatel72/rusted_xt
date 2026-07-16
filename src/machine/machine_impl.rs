@@ -8,9 +8,8 @@ use super::{
     cpu::{regcs, regds},
 };
 use crate::{
-    sdlaudio::SdlAudio,
-    sync_state::FrameBuffer,
-    sync_state::{EmuKeyEvent, EmuMouseEvent},
+    sdlaudio::{AudioRingBuffer, SdlAudio},
+    sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer},
     types::TimerCalleeId,
 };
 use anyhow::Result;
@@ -33,15 +32,17 @@ impl Machine {
         &mut self,
         scancodes: &Arc<Mutex<VecDeque<EmuKeyEvent>>>,
         mouse_events: &Arc<Mutex<VecDeque<EmuMouseEvent>>>,
+        audio_ring: &Arc<AudioRingBuffer>,
     ) {
         self.databus.reset_cycles(self.cpu.cycles());
         while self.databus.remaining_cycles() > 0 {
             self.execute_cpu(scancodes, mouse_events);
             let callees = self.databus.take_callees();
             self.tick_machine(callees);
-
-            // let sample = machine.speaker_sample();
-            // let _ = audio_ring.write(&[sample]);
+        }
+        let samples = self.databus.drain_pcspeaker_samples();
+        if !samples.is_empty() {
+            let _ = audio_ring.write(&samples);
         }
     }
 

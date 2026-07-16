@@ -79,8 +79,8 @@ impl Pit8253 {
                         //rate generator
                         self.counter[i] = self.counter[i].wrapping_sub(25);
                         if self.counter[i] <= 0 {
+                            self.last_out[i] = self.out[i];
                             self.out[i] ^= 1;
-                            self.last_out[i] ^= 1;
                             if i == 0 {
                                 response.i8259_irq = Some(0);
                             }
@@ -98,8 +98,8 @@ impl Pit8253 {
                                 toggle_count += 1;
                             }
                             if toggle_count % 2 != 0 {
+                                self.last_out[i] = self.out[i];
                                 self.out[i] ^= 1;
-                                self.last_out[i] ^= 1;
                             }
                             if i == 0 && self.out[i] != self.last_out[i] {
                                 response.i8259_irq = Some(0);

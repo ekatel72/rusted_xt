@@ -193,6 +193,10 @@ impl DataBus {
         self.pcspeaker.tick();
     }
 
+    pub fn drain_pcspeaker_samples(&mut self) -> Vec<i16> {
+        self.pcspeaker.drain_samples()
+    }
+
     pub fn speaker_sample(&self) -> i16 {
         self.pcspeaker.amplitude()
     }

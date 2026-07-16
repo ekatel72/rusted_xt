@@ -20,6 +20,7 @@ extern crate sdl2;
 use crate::args::apply_args;
 use crate::input_adapter::InputAdapter;
 use crate::machine::Machine;
+use crate::sdlaudio::{AudioRingBuffer, SdlAudio};
 use crate::sdlconsole::SdlConsole;
 use crate::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer, FrameSync};
 use crate::types::{FPS, STR_TITLE, STR_VERSION};
@@ -46,10 +47,10 @@ fn emulator_thread(
     mouse_events: Arc<Mutex<VecDeque<EmuMouseEvent>>>,
     framesync: Arc<FrameSync>,
     running: Arc<AtomicBool>,
-    // audio_ring: Arc<AudioRingBuffer>,
+    audio_ring: Arc<AudioRingBuffer>,
 ) {
     while running.load(Ordering::Relaxed) {
-        machine.execute_frame(&scancodes, &mouse_events);
+        machine.execute_frame(&scancodes, &mouse_events, &audio_ring);
         let fb = machine.render_screen();
         let _ = frame_tx.send(fb);
         framesync.wait_main_done();
@@ -77,9 +78,9 @@ fn main() -> Result<()> {
 
     let context = sdl2::init().unwrap();
     let mut console = SdlConsole::new(title, context.clone());
-    // let mut sdl_audio = SdlAudio::new();
-    // let audio_ring = sdl_audio.ring.clone();
-    // SdlAudio::init(&mut sdl_audio, sdl_timing.clone(), context.clone());
+    let mut sdl_audio = SdlAudio::new();
+    let audio_ring = sdl_audio.ring.clone();
+    sdl_audio.init(context);
 
     let running = Arc::new(AtomicBool::new(true));
     let framesync = Arc::new(FrameSync::new());
@@ -99,6 +100,7 @@ fn main() -> Result<()> {
             mouse_events_emu,
             fsync_emu,
             running_emu,
+            audio_ring,
         );
     });
     let target_frame_duration = Duration::from_secs(1) / FPS as u32;
