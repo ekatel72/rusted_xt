@@ -1,10 +1,6 @@
-#![allow(unused)]
-
 use core::cmp::{max, min};
-use core::slice::from_raw_parts_mut;
 
 use crate::machine::{
-    cpu::Cpu,
     modules::audio::envelope::Envelope,
     ports::{PortsCalleeId, PortsPair},
 };
@@ -44,7 +40,7 @@ const OPL_WRITEBUF_SIZE: u32 = 1024;
 const OPL_WRITEBUF_DELAY: u64 = 2;
 const RSM_FRAC: u32 = 10;
 const KSLSHIFT: [u8; 4] = [8, 1, 2, 0];
-const NUM_PORTS: usize = 2;
+const NUM_PORTS: usize = 4;
 const KSLROM: [u8; 16] = [
     0, 32, 40, 45, 48, 51, 53, 55, 56, 58, 59, 60, 61, 62, 63, 64,
 ];
@@ -211,6 +207,7 @@ pub struct Opl3 {
     tremolopos: u8,
     tremoloshift: u8,
     noise: u32,
+    #[allow(dead_code)]
     zeromod: i16,
     mixbuff: [i32; 2usize],
     rm_hh_bit2: u8,
@@ -230,6 +227,17 @@ pub struct Opl3 {
     writebuf: [_Opl3Writebuf; OPL_WRITEBUF_SIZE as usize],
     data4: u8,
     port: u16,
+    // Timer state
+    timer1_preset: u8,
+    timer2_preset: u8,
+    timer1_counter: u64,
+    timer2_counter: u64,
+    timer1_overflow: bool,
+    timer2_overflow: bool,
+    timer1_enabled: bool,
+    timer2_enabled: bool,
+    timer1_masked: bool,
+    timer2_masked: bool,
 }
 
 impl Opl3 {
@@ -270,6 +278,16 @@ impl Opl3 {
             writebuf: std::array::from_fn(|_| _Opl3Writebuf::default()),
             data4: 0,
             port: 0,
+            timer1_preset: 0,
+            timer2_preset: 0,
+            timer1_counter: 0,
+            timer2_counter: 0,
+            timer1_overflow: false,
+            timer2_overflow: false,
+            timer1_enabled: false,
+            timer2_enabled: false,
+            timer1_masked: false,
+            timer2_masked: false,
         }
     }
 
@@ -287,8 +305,10 @@ impl Opl3 {
 
     pub fn write(&mut self, portnum: u16, value: u8) {
         match portnum {
-            0x388 => self.port = value as u16,
-            0x389 => {
+            0x388 | 0x38A => {
+                self.port = (value as u16) | if portnum == 0x38A { 0x100 } else { 0 };
+            }
+            0x389 | 0x38B => {
                 if self.port == 0x04 {
                     self.data4 = value;
                 }
@@ -302,18 +322,35 @@ impl Opl3 {
         if (portnum & 1) != 0 {
             return 0xFF;
         }
-        //status port
-        let mut ret;
-        ret = if (self.data4 & 0x01) != 0 { 0x40 } else { 0x00 };
-        ret |= if (self.data4 & 0x02) != 0 { 0x20 } else { 0x00 };
-        ret | if ret != 0 { 0x80 } else { 0x00 }
+        // Status port
+        let mut ret = 0x00;
+        // Timer 1 overflow flag (bit 6 == 0x40)
+        if self.timer1_overflow && !self.timer1_masked {
+            ret |= 0x40;
+        }
+        // Timer 2 overflow flag (bit 5 == 0x20)
+        if self.timer2_overflow && !self.timer2_masked {
+            ret |= 0x20;
+        }
+        // Either timer overflow sets bit 7
+        if ret != 0 {
+            ret |= 0x80;
+        }
+        ret
     }
 
-    pub fn generate_stream(&mut self, sndptr: *mut i16, len: u32, numsamples: u32) {
-        unsafe {
-            for _ in 0..numsamples {
-                self.generate_resampled(sndptr, len);
-                let _ = sndptr.add(2);
+    pub fn generate_stream(&mut self, buf: &mut [f32]) {
+        for chunk in buf.chunks_exact_mut(2) {
+            let mut samples = [0i16; 2];
+            self.generate_resampled(&mut samples);
+            chunk[0] = samples[0] as f32 / 32768.0;
+            chunk[1] = samples[1] as f32 / 32768.0;
+        }
+        if buf.len() % 2 != 0 {
+            if let Some(last) = buf.last_mut() {
+                let mut samples = [0i16; 2];
+                self.generate_resampled(&mut samples);
+                *last = samples[0] as f32 / 32768.0;
             }
         }
     }
@@ -331,8 +368,44 @@ impl Opl3 {
                         0x05 => self.newm = v & 0x01,
                         _ => {}
                     }
-                } else if low == 0x08 {
-                    self.nts = (v >> 6) & 0x01;
+                } else {
+                    match low {
+                        0x02 => self.timer1_preset = v,
+                        0x03 => self.timer2_preset = v,
+                        0x04 => {
+                            // Timer control
+                            // bit0: timer1 start (1) / stop (0)
+                            // bit1: timer2 start (1) / stop (0)
+                            // bit2: timer1 mask (1) / unmask (0) (status bit)
+                            // bit3: timer2 mask (1) / unmask (0) (status bit)
+                            // bit5: reset timer1 overflow flag (1)
+                            // bit6: reset timer2 overflow flag (1)
+                            // bit7: reset IRQ (both timers)
+                            self.timer1_enabled = (v & 0x01) != 0;
+                            self.timer2_enabled = (v & 0x02) != 0;
+                            self.timer1_masked = (v & 0x04) != 0;
+                            self.timer2_masked = (v & 0x08) != 0;
+                            if (v & 0x20) != 0 {
+                                self.timer1_overflow = false;
+                            }
+                            if (v & 0x40) != 0 {
+                                self.timer2_overflow = false;
+                            }
+                            if (v & 0x80) != 0 {
+                                self.timer1_overflow = false;
+                                self.timer2_overflow = false;
+                            }
+                            // If timer is started and currently 0, reload preset
+                            if self.timer1_enabled && self.timer1_counter == 0 {
+                                self.timer1_counter = (256 - self.timer1_preset as u64) * 4;
+                            }
+                            if self.timer2_enabled && self.timer2_counter == 0 {
+                                self.timer2_counter = (256 - self.timer2_preset as u64) * 16;
+                            }
+                        }
+                        0x08 => self.nts = (v >> 6) & 0x01,
+                        _ => {}
+                    }
                 }
             }
             0x20 | 0x30 | 0x40 | 0x50 | 0x60 | 0x70 | 0x80 | 0x90 | 0xe0 | 0xf0 => {
@@ -713,8 +786,10 @@ impl Opl3 {
             channel.ksv = (channel.block << 1) | ((channel.f_num >> (0x09 - nts)) & 0x01) as u8;
             chtype
         };
-        self.update_envelope_ksl(0);
-        self.update_envelope_ksl(1);
+        let slot0 = self.channel[ch_idx].slot_indices[0];
+        let slot1 = self.channel[ch_idx].slot_indices[1];
+        self.update_envelope_ksl(slot0);
+        self.update_envelope_ksl(slot1);
         if newm != 0 && chtype == ChType::Op4 {
             {
                 let pair_idx = self.channel[ch_idx].pair_ch_index;
@@ -723,8 +798,11 @@ impl Opl3 {
                 self.channel[pair_idx].f_num = f_num;
                 self.channel[pair_idx].ksv = ksv;
             }
-            self.update_envelope_ksl(0);
-            self.update_envelope_ksl(1);
+            let pair_idx = self.channel[ch_idx].pair_ch_index;
+            let pair_slot0 = self.channel[pair_idx].slot_indices[0];
+            let pair_slot1 = self.channel[pair_idx].slot_indices[1];
+            self.update_envelope_ksl(pair_slot0);
+            self.update_envelope_ksl(pair_slot1);
         }
     }
 
@@ -861,8 +939,10 @@ impl Opl3 {
             channel.ksv = (channel.block << 1) | ((channel.f_num >> (0x09 - nts)) & 0x01) as u8;
             chtype
         };
-        self.update_envelope_ksl(0);
-        self.update_envelope_ksl(1);
+        let slot0 = self.channel[ch_idx].slot_indices[0];
+        let slot1 = self.channel[ch_idx].slot_indices[1];
+        self.update_envelope_ksl(slot0);
+        self.update_envelope_ksl(slot1);
         if newm != 0 && chtype == ChType::Op4 {
             {
                 let f_num = self.channel[ch_idx].f_num;
@@ -873,8 +953,11 @@ impl Opl3 {
                 self.channel[pair_idx].block = block;
                 self.channel[pair_idx].ksv = ksv;
             }
-            self.update_envelope_ksl(0);
-            self.update_envelope_ksl(1);
+            let pair_idx = self.channel[ch_idx].pair_ch_index;
+            let pair_slot0 = self.channel[pair_idx].slot_indices[0];
+            let pair_slot1 = self.channel[pair_idx].slot_indices[1];
+            self.update_envelope_ksl(pair_slot0);
+            self.update_envelope_ksl(pair_slot1);
         }
     }
 
@@ -953,7 +1036,7 @@ impl Opl3 {
 
     fn clip_sample(&mut self, idx: usize) -> i16 {
         let sample = self.mixbuff[idx];
-        max(-32768, min(sample as i16, 32767))
+        max(-32768, min(sample, 32767)) as i16
     }
 
     fn calc_slot_fb(&mut self, slot_idx: usize) {
@@ -1035,53 +1118,53 @@ impl Opl3 {
                     }
                 }
             }
-            let mut eg_rout_mut = self.slot[slot_idx].eg_rout;
-            let mut eg_inc = 0;
-            let mut eg_off = 0;
-            // Instant attack
-            if reset != 0 && rate_hi == 0x0f {
-                eg_rout_mut = 0x00;
-            }
-            // Envelope off
-            if (self.slot[slot_idx].eg_rout & 0x1f8) == 0x1f8 {
-                eg_off = 1;
-            }
-            if eg_gen != EnvelopeGenNum::Attack && reset == 0 && eg_off != 0 {
-                eg_rout_mut = 0x1ff;
-            }
-            match eg_gen {
-                EnvelopeGenNum::Attack => {
-                    let eg_rout = self.slot[slot_idx].eg_rout;
-                    let slot_key = self.slot[slot_idx].key;
-                    if eg_rout == 0 {
-                        self.slot[slot_idx].eg_gen = EnvelopeGenNum::Decay;
-                    } else if slot_key != 0 && shift > 0 && rate_hi != 0x0f {
-                        eg_inc = ((!eg_rout) << shift) >> 4;
-                    }
-                }
-                EnvelopeGenNum::Decay => {
-                    let eg_rout = self.slot[slot_idx].eg_rout;
-                    let reg_sl = self.slot[slot_idx].reg_sl as i16;
-                    if (eg_rout >> 4) == reg_sl {
-                        self.slot[slot_idx].eg_gen = EnvelopeGenNum::Sustain;
-                    } else if eg_off == 0 && reset == 0 && shift > 0 {
-                        eg_inc = 1 << (shift - 1);
-                    }
-                }
-                EnvelopeGenNum::Sustain | EnvelopeGenNum::Release => {
-                    if eg_off == 0 && reset == 0 && shift > 0 {
-                        eg_inc = 1 << (shift - 1);
-                    }
+        }
+        let mut eg_rout_mut = self.slot[slot_idx].eg_rout;
+        let mut eg_inc = 0;
+        let mut eg_off = 0;
+        // Instant attack
+        if reset != 0 && rate_hi == 0x0f {
+            eg_rout_mut = 0x00;
+        }
+        // Envelope off
+        if (self.slot[slot_idx].eg_rout & 0x1f8) == 0x1f8 {
+            eg_off = 1;
+        }
+        if eg_gen != EnvelopeGenNum::Attack && reset == 0 && eg_off != 0 {
+            eg_rout_mut = 0x1ff;
+        }
+        match eg_gen {
+            EnvelopeGenNum::Attack => {
+                let eg_rout = self.slot[slot_idx].eg_rout;
+                let slot_key = self.slot[slot_idx].key;
+                if eg_rout == 0 {
+                    self.slot[slot_idx].eg_gen = EnvelopeGenNum::Decay;
+                } else if slot_key != 0 && shift > 0 && rate_hi != 0x0f {
+                    eg_inc = ((!eg_rout) << shift) >> 4;
                 }
             }
-            self.slot[slot_idx].eg_rout = (eg_rout_mut + eg_inc) & 0x1ff;
-            // Key off
-            if reset != 0 {
-                self.slot[slot_idx].eg_gen = EnvelopeGenNum::Attack;
+            EnvelopeGenNum::Decay => {
+                let eg_rout = self.slot[slot_idx].eg_rout;
+                let reg_sl = self.slot[slot_idx].reg_sl as i16;
+                if (eg_rout >> 4) == reg_sl {
+                    self.slot[slot_idx].eg_gen = EnvelopeGenNum::Sustain;
+                } else if eg_off == 0 && reset == 0 && shift > 0 {
+                    eg_inc = 1 << (shift - 1);
+                }
             }
-            if self.slot[slot_idx].key == 0 {
-                self.slot[slot_idx].eg_gen = EnvelopeGenNum::Release;
+            EnvelopeGenNum::Sustain | EnvelopeGenNum::Release => {
+                if eg_off == 0 && reset == 0 && shift > 0 {
+                    eg_inc = 1 << (shift - 1);
+                }
             }
+        }
+        self.slot[slot_idx].eg_rout = (eg_rout_mut + eg_inc) & 0x1ff;
+        // Key off
+        if reset != 0 {
+            self.slot[slot_idx].eg_gen = EnvelopeGenNum::Attack;
+        }
+        if self.slot[slot_idx].key == 0 {
+            self.slot[slot_idx].eg_gen = EnvelopeGenNum::Release;
         }
     }
 
@@ -1177,7 +1260,7 @@ impl Opl3 {
             let val = self.target_to_value(target) as u16;
             let pg_phase_out = self.slot[slot_idx].pg_phase_out;
             let eg_out = self.slot[slot_idx].eg_out as u16;
-            self.slot[slot_idx].out = func(pg_phase_out + val, eg_out);
+            self.slot[slot_idx].out = func(pg_phase_out.wrapping_add(val), eg_out);
         }
     }
 
@@ -1185,6 +1268,21 @@ impl Opl3 {
         let v = self.clip_sample(1);
         self.samples[1] = v;
 
+        // if self.writebuf_samplecnt % 49716 == 0 {
+        //     // 約1秒毎
+        //     eprintln!(
+        //         "OPLSec s0: eg_rout={:03X} eg_out={:04X} gen={:?} out={}",
+        //         self.slot[0].eg_rout, self.slot[0].eg_out, self.slot[0].eg_gen, self.slot[0].out
+        //     );
+        //     eprintln!(
+        //         "OPLSec s3: eg_rout={:03X} eg_out={:04X} gen={:?} out={}",
+        //         self.slot[3].eg_rout, self.slot[3].eg_out, self.slot[3].eg_gen, self.slot[3].out
+        //     );
+        //     eprintln!(
+        //         "OPLSec mix={} samples=[{},{}]",
+        //         self.mixbuff[0], self.samples[0], self.samples[1]
+        //     );
+        // }
         for i in 0usize..15 {
             self.calc_slot_fb(i);
             self.calc_envelope(i);
@@ -1200,7 +1298,7 @@ impl Opl3 {
                 accm += self.target_to_value(target);
             }
             let cha = self.channel[i].cha as i16;
-            self.mixbuff[0] += (accm & cha) as i32;
+            self.mixbuff[0] += ((accm & cha) as i32) * 8;
         }
 
         for i in 15..18 {
@@ -1228,7 +1326,7 @@ impl Opl3 {
                 accm += self.target_to_value(target);
             }
             let chb = self.channel[i].chb as i16;
-            self.mixbuff[1] += (accm & chb) as i32;
+            self.mixbuff[1] += ((accm & chb) as i32) * 8;
         }
 
         for i in 33..NUM_SLOTS {
@@ -1289,6 +1387,30 @@ impl Opl3 {
 
         self.eg_state ^= 1;
 
+        // Timer 1: ~80us -> decrement every 4 samples
+        if self.timer1_enabled {
+            if self.timer1_counter > 0 {
+                self.timer1_counter -= 1;
+            }
+            if self.timer1_counter == 0 {
+                self.timer1_overflow = true;
+                // reload
+                self.timer1_counter = (256 - self.timer1_preset as u64) * 4;
+            }
+        }
+
+        // Timer 2: ~320us -> decrement every 16 samples
+        if self.timer2_enabled {
+            if self.timer2_counter > 0 {
+                self.timer2_counter -= 1;
+            }
+            if self.timer2_counter == 0 {
+                self.timer2_overflow = true;
+                // reload
+                self.timer2_counter = (256 - self.timer2_preset as u64) * 16;
+            }
+        }
+
         loop {
             let idx: usize = min(self.writebuf_cur as usize, OPL_WRITEBUF_SIZE as usize - 1);
             let time = self.writebuf[idx].time;
@@ -1308,34 +1430,25 @@ impl Opl3 {
         self.writebuf_samplecnt += 1;
     }
 
-    fn generate_resampled(&mut self, buf: *mut i16, len: u32) {
-        unsafe {
-            if len != 2 {
-                return;
-            }
-            let mut samplecnt = self.samplecnt;
-            let rateratio = self.rateratio;
-            while samplecnt >= rateratio {
-                {
-                    self.oldsamples[0] = self.samples[0];
-                    self.oldsamples[1] = self.samples[1];
-                }
-                self.generate();
-                samplecnt -= rateratio;
-            }
-            let buf_slice = from_raw_parts_mut(buf, 2);
-            let buf: &mut [i16; 2] = buf_slice.try_into().unwrap();
-            if rateratio > 0 {
-                buf[0] = ((self.oldsamples[0] as i32 * (rateratio - samplecnt)
-                    + self.samples[0] as i32 * samplecnt)
-                    / rateratio) as i16;
-                buf[1] = ((self.oldsamples[1] as i32 * (rateratio - samplecnt)
-                    + self.samples[1] as i32 * samplecnt)
-                    / rateratio) as i16;
-            }
-            samplecnt += 1 << RSM_FRAC;
-            self.samplecnt = samplecnt;
+    fn generate_resampled(&mut self, buf: &mut [i16; 2]) {
+        let mut samplecnt = self.samplecnt;
+        let rateratio = self.rateratio;
+        while samplecnt >= rateratio {
+            self.oldsamples[0] = self.samples[0];
+            self.oldsamples[1] = self.samples[1];
+            self.generate();
+            samplecnt -= rateratio;
         }
+        if rateratio > 0 {
+            buf[0] = ((self.oldsamples[0] as i32 * (rateratio - samplecnt)
+                + self.samples[0] as i32 * samplecnt)
+                / rateratio) as i16;
+            buf[1] = ((self.oldsamples[1] as i32 * (rateratio - samplecnt)
+                + self.samples[1] as i32 * samplecnt)
+                / rateratio) as i16;
+        }
+        samplecnt += 1 << RSM_FRAC;
+        self.samplecnt = samplecnt;
     }
 
     fn reset(&mut self, samplerate: u32) {
@@ -1376,6 +1489,16 @@ impl Opl3 {
         self.tremoloshift = 4;
         self.vibshift = 1;
         self.port = 0;
+        self.timer1_preset = 0;
+        self.timer2_preset = 0;
+        self.timer1_counter = 0;
+        self.timer2_counter = 0;
+        self.timer1_overflow = false;
+        self.timer2_overflow = false;
+        self.timer1_enabled = false;
+        self.timer2_enabled = false;
+        self.timer1_masked = false;
+        self.timer2_masked = false;
     }
 
     fn write_reg_buffered(&mut self, v: u8) {
@@ -1386,10 +1509,9 @@ impl Opl3 {
         }
 
         if (self.writebuf[buf_last].reg & 0x200) != 0 {
-            self.write_reg(
-                self.writebuf[buf_last].reg & 0x1ff,
-                self.writebuf[buf_last].data,
-            );
+            let flushed_reg = self.writebuf[buf_last].reg & 0x1ff;
+            let flushed_data = self.writebuf[buf_last].data;
+            self.write_reg(flushed_reg, flushed_data);
 
             self.writebuf_cur = (buf_last as u32 + 1) % OPL_WRITEBUF_SIZE;
             let time = self.writebuf[buf_last].time;

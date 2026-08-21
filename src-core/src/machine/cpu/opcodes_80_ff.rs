@@ -1436,7 +1436,7 @@ impl Cpu {
                     if (self.temp2 & 0x80) == 0x80 {
                         self.temp2 |= 0xFFFFFF00;
                     }
-                    self.temp3 = self.temp1 * self.temp2;
+                    self.temp3 = self.temp1.wrapping_mul(self.temp2);
                     self.flag_szp8(self.temp3 as u8);
                     self.regs.wordregs[regax] = (self.temp3 & 0xFFFF) as u16;
                     self.cf = if (self.temp3 & 0xFF00) == 0 { 0 } else { 1 };

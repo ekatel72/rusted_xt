@@ -65,7 +65,7 @@ impl Envelope {
         } else {
             LOGSINROM[(phase & 0xff) as usize]
         };
-        let ret = Self::calc_exp((out + (envelope << 3)) as u32);
+        let ret = Self::calc_exp(out as u32 + ((envelope as u32) << 3));
         (ret as u16 ^ neg) as i16
     }
 
@@ -78,7 +78,7 @@ impl Envelope {
         } else {
             LOGSINROM[(phase & 0xff) as usize]
         };
-        Self::calc_exp((out + (envelope << 3)) as u32)
+        Self::calc_exp(out as u32 + ((envelope as u32) << 3))
     }
 
     pub fn calc_sin2(phase: u16, envelope: u16) -> i16 {
@@ -88,7 +88,7 @@ impl Envelope {
         } else {
             LOGSINROM[(phase & 0xff) as usize]
         };
-        Self::calc_exp((out + (envelope << 3)) as u32)
+        Self::calc_exp(out as u32 + ((envelope as u32) << 3))
     }
 
     pub fn calc_sin3(phase: u16, envelope: u16) -> i16 {
@@ -98,7 +98,7 @@ impl Envelope {
         } else {
             LOGSINROM[(phase & 0xff) as usize]
         };
-        Self::calc_exp((out + (envelope << 3)) as u32)
+        Self::calc_exp(out as u32 + ((envelope as u32) << 3))
     }
 
     pub fn calc_sin4(phase: u16, envelope: u16) -> i16 {
@@ -111,7 +111,7 @@ impl Envelope {
         } else {
             LOGSINROM[((phase << 1) & 0xff) as usize]
         };
-        let ret = Self::calc_exp((out + (envelope << 3)) as u32);
+        let ret = Self::calc_exp(out as u32 + ((envelope as u32) << 3));
         (ret as u16 ^ neg) as i16
     }
 
@@ -124,13 +124,13 @@ impl Envelope {
         } else {
             LOGSINROM[((phase << 1) & 0xff) as usize]
         };
-        Self::calc_exp((out + (envelope << 3)) as u32)
+        Self::calc_exp(out as u32 + ((envelope as u32) << 3))
     }
 
     pub fn calc_sin6(phase: u16, envelope: u16) -> i16 {
         let phase = phase & 0x3ff;
         let neg: u16 = if (phase & 0x200) != 0 { 0xffff } else { 0 };
-        let ret = Self::calc_exp((envelope << 3) as u32);
+        let ret = Self::calc_exp((envelope as u32) << 3);
         (ret as u16 ^ neg) as i16
     }
 
@@ -144,7 +144,7 @@ impl Envelope {
         };
 
         let out = phase << 3;
-        let ret = Self::calc_exp((out + (envelope << 3)) as u32);
+        let ret = Self::calc_exp(out as u32 + ((envelope as u32) << 3));
         (ret as u16 ^ neg) as i16
     }
 }

@@ -209,7 +209,27 @@ impl WasmMachine {
     }
 
     pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
-        self.inner.databus.drain_pcspeaker_samples()
+        let mut samples = self.inner.databus.drain_pcspeaker_samples();
+        if self.inner.mix_opl() {
+            let opl3 = self.inner.opl3_mut();
+            let mut opl_buf = vec![0.0f32; samples.len() * 2];
+            opl3.generate_stream(&mut opl_buf);
+            // #[cfg(debug_assertions)]
+            // {
+            //     use std::fs::OpenOptions;
+            //     use std::io::Write;
+            //     let mut f = OpenOptions::new().create(true).append(true).open("/Users/ekatel/projects/rusted_xt_sdl/opldump.raw").unwrap();
+            //     for s in &opl_buf {
+            //         let v = (s * 32767.0) as i16;
+            //         f.write_all(&v.to_le_bytes()).unwrap();
+            //     }
+            // }
+            for i in 0..samples.len() {
+                let opl_mono = (opl_buf[i * 2] + opl_buf[i * 2 + 1]) / 2.0;
+                samples[i] += opl_mono;
+            }
+        }
+        samples
     }
 }
 

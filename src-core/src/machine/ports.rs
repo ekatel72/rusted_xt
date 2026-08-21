@@ -2,7 +2,7 @@ use std::ops::Range;
 
 // const PORTS_COUNT: usize = 4096;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum PortsCalleeId {
     PostRead,
     PostWrite,

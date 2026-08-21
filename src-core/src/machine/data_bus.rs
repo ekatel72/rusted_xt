@@ -51,8 +51,8 @@ pub struct DataBus {
     timing: Timing,
     scancode: u8,
     scancode_read: bool,
-    mix_opl: u8,
-    mix_blaster: u8,
+    mix_opl: bool,
+    mix_blaster: bool,
     baudrate: u32,
     post_code: u8,
 }
@@ -77,8 +77,8 @@ impl DataBus {
             timing: Timing::new(),
             scancode: 0,
             scancode_read: true,
-            mix_opl: 0,
-            mix_blaster: 0,
+            mix_opl: false,
+            mix_blaster: false,
             baudrate: 0,
             post_code: 0,
         }
@@ -212,6 +212,22 @@ impl DataBus {
 
     pub fn blaster_tick(&mut self) -> BlasterResponse {
         self.blaster.tick()
+    }
+
+    pub fn opl3(&self) -> &Opl3 {
+        &self.opl3
+    }
+
+    pub fn opl3_mut(&mut self) -> &mut Opl3 {
+        &mut self.opl3
+    }
+
+    pub fn mix_opl(&self) -> bool {
+        self.mix_opl
+    }
+
+    pub fn mix_blaster(&self) -> bool {
+        self.mix_blaster
     }
 
     pub fn i8255_tick(&mut self) {
@@ -624,14 +640,14 @@ impl DataBus {
             self.opl3.init();
             let (rp, wp) = Opl3::port_ranges();
             self.ports.reqister_ranges(rp, Some(wp));
-            self.mix_blaster = 1;
-            self.mix_opl = 1;
+            self.mix_blaster = true;
+            self.mix_opl = true;
         } else if config.attributes.contains(&MachineAttribute::HasOpl) {
             //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
             self.opl3.init();
             let (rp, wp) = Opl3::port_ranges();
             self.ports.reqister_ranges(rp, Some(wp));
-            self.mix_opl = 1;
+            self.mix_opl = true;
         }
         if config.attributes.contains(&MachineAttribute::HasRtc) {
             let read8_pair = rtc_init();

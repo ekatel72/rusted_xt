@@ -1,5 +1,6 @@
 use super::{
     cpu::{regcs, regds},
+    modules::audio::nukedopl::Opl3,
     BootDrive, Machine,
 };
 use crate::{
@@ -56,17 +57,25 @@ impl Machine {
         self.databus.speaker_sample()
     }
 
-    // pub fn mixBlaster(&self) -> u8 {
-    //     self.mixBlaster
+    // pub fn mix_blaster(&self) -> bool {
+    //     self.data_bus.mix_blaster()
     // }
 
     // pub fn blaster_sample(&mut self) -> i16 {
     //     self.blaster.getSample()
     // }
 
-    // pub fn mixOPL(&self) -> u8 {
-    //     self.mixOPL
-    // }
+    pub fn mix_opl(&self) -> bool {
+        self.databus.mix_opl()
+    }
+
+    pub fn opl3(&self) -> &Opl3 {
+        self.databus.opl3()
+    }
+
+    pub fn opl3_mut(&mut self) -> &mut Opl3 {
+        self.databus.opl3_mut()
+    }
 
     pub fn set_baudrate(&mut self, rate: u32) {
         self.databus.set_baudrate(rate);

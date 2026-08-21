@@ -15,9 +15,6 @@ use std::sync::Arc;
 
 const SAMPLE_BUFFER: u16 = 512;
 
-const SDLAUDIO_TIMING_FAST: u8 = 1;
-const SDLAUDIO_TIMING_NORMAL: u8 = 2;
-
 /// Lock‑free audio ring buffer with single producer and single consumer.
 /// The main thread calls write(), and the SDL callback thread calls read().
 pub struct AudioRingBuffer {
@@ -103,7 +100,9 @@ impl AudioCallback<f32> for SdlAudioCallback {
         for i in read..requested {
             buf[i] = f32::SILENCE;
         }
-        let _ = stream.put_data_f32(&buf);
+        if let Err(e) = stream.put_data_f32(&buf) {
+            log::warn!("put_data_f32 error: {:?}", e);
+        }
     }
 }
 
@@ -113,7 +112,6 @@ pub struct SdlAudio {
     pub ring: Arc<AudioRingBuffer>,
     pub rate_fast: f64,
     pub timer: u32,
-    pub update_timing: u8,
 }
 
 impl SdlAudio {
@@ -124,7 +122,6 @@ impl SdlAudio {
             ring: Arc::new(AudioRingBuffer::new(8192)),
             rate_fast: 0.0,
             timer: 0,
-            update_timing: 0,
         }
     }
 
@@ -157,33 +154,5 @@ impl SdlAudio {
             enabled: true,
             hz: 0,
         };
-    }
-
-    pub fn update_sample_timing(inst: *mut SdlAudio) {
-        unsafe {
-            if (*inst).update_timing == SDLAUDIO_TIMING_FAST {
-            } else if (*inst).update_timing == SDLAUDIO_TIMING_NORMAL {
-                if let Some(stream) = (*inst).stream.get() {
-                    let _ = stream.resume();
-                }
-            }
-            (*inst).update_timing = 0;
-        }
-    }
-
-    pub fn tick(&mut self, machine: &mut Machine) {
-        let mut val: f32 = machine.speaker_sample() / 3.0;
-        // TODO: Add OPL3 / Blaster mixing here when enabled
-        // if machine.mixOPL() != 0 {
-        //     let mut opl_sample: [i16; 2] = [0, 0];
-        //     machine.OPL3.generate_stream(&mut opl_sample, opl_sample.len() as u32, 1);
-        //     val += opl_sample[0] / 2;
-        // }
-        // if machine.mixBlaster() != 0 {
-        //     val += machine.blaster_sample() / 3;
-        // }
-
-        let sample = [val];
-        self.ring.write(&sample);
     }
 }
