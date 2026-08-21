@@ -4,7 +4,7 @@ use super::{
     BootDrive, Machine,
 };
 use crate::{
-    sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer},
+    sync_state::{EmuKeyEvent, EmuMouseEvent},
     types::TimerCalleeId,
 };
 use anyhow::Result;
@@ -34,18 +34,6 @@ impl Machine {
             self.execute_cpu(scancodes, mouse_events);
             let callees = self.databus.take_callees();
             self.tick_machine(callees);
-        }
-    }
-
-    pub fn render_screen(&mut self) -> FrameBuffer {
-        self.databus.render_vga();
-        if let Some((pixels, stride)) = self.databus.vga_texture_data() {
-            FrameBuffer {
-                pixels: pixels.to_vec(),
-                stride,
-            }
-        } else {
-            panic!("Failed to retrieve pixel data.");
         }
     }
 

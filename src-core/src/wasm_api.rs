@@ -1,11 +1,12 @@
 use crate::machine::modules::disk::BiosDisk;
 use crate::machine::{Machine, MachineConfig, MemoryType};
 use crate::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer};
+use crate::types::{WIN_HEIGHT, WIN_WIDTH};
 use js_sys::wasm_bindgen::prelude::*;
 use std::collections::VecDeque;
 
-const DEFAULT_SCREEN_WIDTH: u32 = 640;
-const DEFAULT_SCREEN_HEIGHT: u32 = 400;
+const DEFAULT_SCREEN_WIDTH: u32 = WIN_WIDTH;
+const DEFAULT_SCREEN_HEIGHT: u32 = WIN_HEIGHT;
 
 // #[wasm_bindgen]
 // extern "C" {
@@ -97,7 +98,7 @@ impl WasmMachine {
     /// bytes this becomes the R-G-B-A ordering required by `ImageData`.
     pub fn render_screen(&mut self) -> js_sys::Uint32Array {
         self.inner.databus.render_vga();
-        if let Some((pixels, _stride)) = self.inner.databus.vga_texture_data() {
+        if let Some((pixels, _stride, _width, _height)) = self.inner.databus.vga_texture_data() {
             js_sys::Uint32Array::from(&pixels[..])
         } else {
             // No data ready yet (e.g. before first VGA draw callback).
@@ -110,10 +111,12 @@ impl WasmMachine {
 
     pub fn render_screen_sdl(&mut self) -> FrameBuffer {
         self.inner.databus.render_vga();
-        if let Some((pixels, stride)) = self.inner.databus.vga_texture_data() {
+        if let Some((pixels, stride, width, height)) = self.inner.databus.vga_texture_data() {
             FrameBuffer {
                 pixels: pixels.to_vec(),
                 stride,
+                width,
+                height,
             }
         } else {
             panic!("Failed to retrieve pixel data.");

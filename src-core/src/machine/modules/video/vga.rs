@@ -26,8 +26,8 @@ enum VgaMode {
     Graphics_1bpp = 4,
 }
 
-const BUFFER_SIZE_X: usize = 640;
-const BUFFER_SIZE_Y: usize = 400;
+const BUFFER_SIZE_X: usize = WIN_WIDTH as usize;
+const BUFFER_SIZE_Y: usize = WIN_HEIGHT as usize;
 const VGA_DAC_MODE_READ: u32 = 0;
 const VGA_DAC_MODE_WRITE: u32 = 3;
 const VGA_REG_DATA_CURSOR_BEGIN: u32 = 10;
@@ -261,12 +261,17 @@ impl Vga {
         }
     }
 
-    pub fn texture_data(&mut self) -> Option<(&[u32], usize)> {
+    pub fn texture_data(&mut self) -> Option<(&[u32], usize, u32, u32)> {
         let doBlit = self.doBlit;
         if doBlit {
             self.doBlit = false;
             let pixels = &self.framebuffer;
-            return Some((pixels, (BUFFER_SIZE_X * size_of::<u32>()) as usize));
+            let w = self.w;
+            let h = self.h;
+            if w == 0 || h == 0 {
+                return None;
+            }
+            return Some((pixels, (BUFFER_SIZE_X * size_of::<u32>()) as usize, w, h));
         }
         None
     }

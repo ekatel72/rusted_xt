@@ -13,6 +13,8 @@ pub struct EmuMouseEvent {
 pub struct FrameBuffer {
     pub pixels: Vec<u32>,
     pub stride: usize,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[cfg(not(target_arch = "wasm32"))]

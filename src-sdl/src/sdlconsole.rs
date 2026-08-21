@@ -58,11 +58,17 @@ impl SdlConsole {
     pub fn blit(&mut self, fb: FrameBuffer) {
         let curtime = now_us_from_epoch();
         let v8 = bytemuck::cast_slice(&fb.pixels);
-        if let Err(_) = self.texture.update(None, v8, fb.stride) {
+        let update_rect = sdl3::rect::Rect::new(0, 0, fb.width, fb.height);
+        if let Err(_) = self.texture.update(Some(update_rect), v8, fb.stride) {
             panic!("texture.update() failed");
         }
+        let _ = self
+            .texture
+            .set_scale_mode(sdl3::render::ScaleMode::Nearest);
         self.canvas.clear();
-        if let Err(_) = self.canvas.copy(&self.texture, None, None) {
+        let src_rect = sdl3::rect::Rect::new(0, 0, fb.width, fb.height);
+        let dst_rect = self.canvas.viewport();
+        if let Err(_) = self.canvas.copy(&self.texture, src_rect, dst_rect) {
             panic!("canvas.copy() failed")
         }
         self.canvas.present();

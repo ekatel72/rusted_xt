@@ -7,7 +7,7 @@ pub const DEFAULT_SPEED: f64 = 14.31;
 pub const FPS: u64 = 60;
 pub const DEFAULT_FREQUENCY: u64 = 14_310_000;
 pub const WIN_WIDTH: u32 = 640;
-pub const WIN_HEIGHT: u32 = 400;
+pub const WIN_HEIGHT: u32 = 480;
 
 #[cfg(debug_assertions)]
 use std::sync::atomic::AtomicBool;

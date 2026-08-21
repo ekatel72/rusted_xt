@@ -112,7 +112,7 @@ impl DataBus {
         self.vga.render();
     }
 
-    pub fn vga_texture_data(&mut self) -> Option<(&[u32], usize)> {
+    pub fn vga_texture_data(&mut self) -> Option<(&[u32], usize, u32, u32)> {
         self.vga.texture_data()
     }
 
