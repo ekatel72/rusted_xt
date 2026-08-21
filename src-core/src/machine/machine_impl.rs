@@ -5,10 +5,10 @@ use super::{
 };
 use crate::{
     sync_state::{EmuKeyEvent, EmuMouseEvent},
-    types::TimerCalleeId,
+    types::{TimerCalleeId, DEBUG2_FIRED},
 };
 use anyhow::Result;
-use std::collections::VecDeque;
+use std::{collections::VecDeque, path::PathBuf};
 
 #[cfg(debug_assertions)]
 use crate::types::LOGGING_ENABLED;
@@ -16,8 +16,13 @@ use crate::types::LOGGING_ENABLED;
 use std::sync::atomic::Ordering;
 
 impl Machine {
-    pub fn insert_disk(&mut self, drivenum: usize, data: Vec<u8>) -> Result<()> {
-        let res = self.databus.bios_disk_insert(drivenum, data)?;
+    pub fn insert_disk(
+        &mut self,
+        drivenum: usize,
+        data: Vec<u8>,
+        path: Option<PathBuf>,
+    ) -> Result<()> {
+        let res = self.databus.bios_disk_insert(drivenum, data, path)?;
         if let Some((addr, cnt)) = res {
             self.databus.write8(addr, cnt);
         }
@@ -34,6 +39,12 @@ impl Machine {
             self.execute_cpu(scancodes, mouse_events);
             let callees = self.databus.take_callees();
             self.tick_machine(callees);
+        }
+        if DEBUG2_FIRED.load(Ordering::Relaxed) {
+            DEBUG2_FIRED.store(false, Ordering::Relaxed);
+            self.cpu_logger.write_to_file("cpu_log_rust.log");
+            let mem = self.databus.dump_memory();
+            self.cpu_logger.dump_memory(mem);
         }
     }
 
@@ -71,6 +82,10 @@ impl Machine {
 
     pub fn set_bootdrive(&mut self, drive: BootDrive) {
         self.databus.set_bios_disk_boot_drive(drive);
+    }
+
+    pub fn flush_to_disk(&self) -> Result<()> {
+        self.databus.flush_bios_disk_to_disk()
     }
 
     pub fn set_show_mips(&mut self, b: bool) {
@@ -156,6 +171,21 @@ impl Machine {
                 }
             }
             {
+                let ip = self.cpu.ip();
+                if !DEBUG2_FIRED.load(Ordering::Relaxed) && ip == 0x0F && opcode == 0x06 {
+                    // let cs = self.cpu.segregs(regcs);
+                    let mem = self.databus.dump_memory();
+                    // self.cpu_logger
+                    //     .dump_memory_debug_style(mem, cs, ip - 1, "MEM_DUMP.txt");
+                    self.cpu_logger.dump_memory(mem);
+                    DEBUG2_FIRED.store(true, Ordering::Relaxed);
+                    LOGGING_ENABLED.store(true, Ordering::Relaxed);
+                }
+                // if LOGGING_ENABLED.load(Ordering::Relaxed) {
+                //     let cs32 = (self.cpu.segregs(regcs) as u32) << 4;
+                //     let addr = cs32 + ip as u32 - 1;
+                //     self.cpu_logger.write_state(ip-1, addr, opcode);
+                // }
                 self.cpu.increase_totalexec(); // += 1;
                 match opcode {
                     0x0 => self.cpu.x00(&mut self.databus),

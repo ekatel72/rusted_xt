@@ -88,4 +88,9 @@ impl MemoryMap {
             self.memory_types[i] = MemoryType::Vram;
         }
     }
+
+    #[allow(unused)]
+    pub fn dump_memory(&self) -> &[u8] {
+        self.memory
+    }
 }

@@ -78,6 +78,29 @@ impl Cpu {
                 self.int19h(databus, intnum);
                 return;
             }
+            // 0x21 => {
+            //                 // DOS function call
+            //                 if self.register8(regah) == 0x4B {
+            //                     // EXEC - Load and/or execute program
+            //                     let seg = self.segregs(regds);
+            //                     let off = self.register16(regdx);
+            //                     let mut filename = String::new();
+            //                     for i in 0..64 {
+            //                         let b = databus.read_segment_u8(seg, off.wrapping_add(i));
+            //                         if b == 0 { break; }
+            //                         filename.push(b as char);
+            //                     }
+            //                     if filename.to_ascii_uppercase().ends_with("MAIN.EXE") {
+            //                         eprintln!(
+            //                             "[EXE_DETECT] INT 21h AH=4Bh CS:IP={:04X}:{:04X} file={}",
+            //                             self.segregs(regcs),
+            //                             self.ip(),
+            //                             filename
+            //                         );
+            //                         LOGGING_ENABLED.store(true, Ordering::Relaxed);
+            //                     }
+            //                 }
+            //             }
             _ => {}
         }
         self.push(databus, self.build_flags_word());
@@ -180,10 +203,10 @@ impl Cpu {
                     let sect = (self.register8(regcl) as u16) & 63;
                     let head = self.register8(regdh) as u16;
                     let sectcount = self.register8(regal) as u16;
-
-                    let dstseg = self.register16(regbx) as u32;
-                    let dstoff = cyl as u32;
+                    let dstseg = self.segregs(reges) as u32;
+                    let dstoff = self.register16(regbx) as u32;
                     let mut dst_addr = (dstseg << 4) + dstoff;
+
                     let mut data: Vec<u8> = Vec::new();
                     for _ in 0..sectcount {
                         let mut buf = vec![0u8; SECTOR_SIZE as usize];

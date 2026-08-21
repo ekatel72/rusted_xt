@@ -1,5 +1,6 @@
 mod chipset;
 mod cpu;
+mod cpu_logger;
 mod data_bus;
 mod machine_definition;
 mod machine_impl;

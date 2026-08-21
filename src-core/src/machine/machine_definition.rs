@@ -1,6 +1,6 @@
 use super::{cpu::Cpu, data_bus::DataBus};
 use crate::{
-    machine::modules::disk::BiosDisk,
+    machine::{cpu_logger::CpuLogger, modules::disk::BiosDisk},
     speed_control::SpeedControl,
     types::{DEFAULT_SPEED, MACHINE_CONFIG_FILE},
 };
@@ -63,6 +63,7 @@ pub struct Machine {
     pub speed: f64,
     pub config: OnceCell<MachineConfig>,
     pub config_path: PathBuf,
+    pub cpu_logger: CpuLogger,
 }
 
 unsafe impl Send for Machine {}
@@ -75,6 +76,7 @@ impl Machine {
             speed: 0.0,
             config: OnceCell::new(),
             config_path: PathBuf::from_str(MACHINE_CONFIG_FILE).unwrap(),
+            cpu_logger: CpuLogger::new(),
         }
     }
 

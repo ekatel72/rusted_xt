@@ -37,6 +37,9 @@ fn emulator_thread(
         }
         framesync.wait_main_done();
     }
+    if let Err(e) = machine.flush_to_disk() {
+        eprintln!("Failed to flush disk images: {}", e);
+    }
 }
 
 pub fn emulator_main() -> Result<()> {
@@ -57,7 +60,8 @@ pub fn emulator_main() -> Result<()> {
     for disk_idx in 0..4 {
         if bios_disk.inserted(disk_idx) {
             let data = bios_disk.get_disk_data(disk_idx).unwrap();
-            let _ = machine.insert_disk(disk_idx, &data);
+            let path = bios_disk.disk_ref(disk_idx).original_path.clone();
+            let _ = machine.insert_disk(disk_idx, &data, path);
         }
     }
     machine.set_bootdrive(bios_disk.boot_drive() as u8);
@@ -81,7 +85,7 @@ pub fn emulator_main() -> Result<()> {
     let fsync_emu = framesync.clone();
     let scancodes_emu = scancodes.clone();
     let mouse_events_emu = mouse_events.clone();
-    thread::spawn(move || {
+    let emu_handle = thread::spawn(move || {
         emulator_thread(
             machine,
             frame_tx,
@@ -110,7 +114,14 @@ pub fn emulator_main() -> Result<()> {
                 LOGGING_ENABLED.store(!b, Ordering::Relaxed);
             }
         }
-        if input_adapter.debug2_pressed() {}
+        if input_adapter.debug2_pressed() {
+            #[cfg(debug_assertions)]
+            {
+                use rusted_xt_core::types::DEBUG2_FIRED;
+
+                DEBUG2_FIRED.store(true, Ordering::Relaxed);
+            }
+        }
         for key_evt in input_adapter.emu_key_events() {
             scancodes.lock().unwrap().push_back(key_evt);
         }
@@ -138,5 +149,6 @@ pub fn emulator_main() -> Result<()> {
             Err(_) => {}
         }
     }
+    let _ = emu_handle.join();
     Ok(())
 }

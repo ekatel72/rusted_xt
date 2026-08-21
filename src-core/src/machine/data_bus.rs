@@ -11,6 +11,7 @@ use anyhow::Result;
 
 #[cfg(debug_assertions)]
 use crate::types::LOGGING_ENABLED;
+use std::path::PathBuf;
 #[cfg(debug_assertions)]
 use std::sync::atomic::Ordering;
 
@@ -325,8 +326,9 @@ impl DataBus {
         &mut self,
         drivenum: usize,
         data: Vec<u8>,
+        path: Option<PathBuf>,
     ) -> Result<Option<(u32, u8)>> {
-        self.bios_disk.insert(drivenum, data)
+        self.bios_disk.insert(drivenum, data, path)
     }
 
     pub fn bios_disk_read(
@@ -352,6 +354,10 @@ impl DataBus {
         head: u16,
     ) -> Result<(), DiskAccessError> {
         self.bios_disk.write(data, drivenum, cyl, sect, head)
+    }
+
+    pub fn flush_bios_disk_to_disk(&self) -> Result<()> {
+        self.bios_disk.flush_to_disk()
     }
 
     pub fn read8(&mut self, addr32: u32) -> u8 {
@@ -737,5 +743,9 @@ impl DataBus {
 impl DataBus {
     pub fn post_code(&self) -> u8 {
         return self.post_code;
+    }
+
+    pub fn dump_memory(&self) -> &[u8] {
+        return self.memmap.dump_memory();
     }
 }

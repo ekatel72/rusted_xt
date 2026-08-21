@@ -13,6 +13,8 @@ pub const WIN_HEIGHT: u32 = 480;
 use std::sync::atomic::AtomicBool;
 #[cfg(debug_assertions)]
 pub static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
+#[cfg(debug_assertions)]
+pub static DEBUG2_FIRED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
 pub enum TimerCalleeId {
@@ -59,4 +61,20 @@ pub struct ConsoleEvent {
     pub pressed: bool,
     pub x_rel: f32,
     pub y_rel: f32,
+}
+use std::env;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn generate_temp_path(prefix: &str) -> PathBuf {
+    let mut dir = env::temp_dir();
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+
+    let file_name = format!("{}_{}_{}.tmp", prefix, std::process::id(), nanos);
+    dir.push(file_name);
+    dir
 }

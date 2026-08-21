@@ -1,7 +1,13 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::{
+    fs,
+    io::{Cursor, Read, Seek, SeekFrom, Write},
+    path::PathBuf,
+};
+
+use crate::types::generate_temp_path;
 
 pub const NUM_DISKS: usize = 4;
 pub const SECTOR_SIZE: u16 = 512;
@@ -35,6 +41,7 @@ pub struct Disk {
     pub heads: u16,
     pub inserted: bool,
     pub is_hdd: bool,
+    pub original_path: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -57,6 +64,7 @@ impl BiosDisk {
                 heads: 0,
                 inserted: false,
                 is_hdd: false,
+                original_path: None,
             });
         }
         BiosDisk {
@@ -67,7 +75,12 @@ impl BiosDisk {
         }
     }
 
-    pub fn insert(&mut self, drivenum: usize, data: Vec<u8>) -> Result<Option<(u32, u8)>> {
+    pub fn insert(
+        &mut self,
+        drivenum: usize,
+        data: Vec<u8>,
+        path: Option<PathBuf>,
+    ) -> Result<Option<(u32, u8)>> {
         let disk = self.disks.get_mut(drivenum).unwrap();
         let mut hd_count_params: Option<(u32, u8)> = None;
         let bs = data;
@@ -75,6 +88,7 @@ impl BiosDisk {
         disk.is_hdd = false;
         disk.filesize = bs.len();
         disk.diskfile = Cursor::new(bs);
+        disk.original_path = path;
 
         if drivenum >= 2 {
             //it's a hard disk image
@@ -108,6 +122,22 @@ impl BiosDisk {
             }
         }
         Ok(hd_count_params)
+    }
+
+    pub fn flush_to_disk(&self) -> Result<()> {
+        for disk in &self.disks {
+            if let Some(ref path) = disk.original_path {
+                if !disk.inserted {
+                    continue;
+                }
+                let data = disk.diskfile.clone().into_inner();
+                let temp_path = generate_temp_path("tmp");
+                fs::write(&temp_path, &data)
+                    .with_context(|| format!("Failed to write disk image: {}", path.display()))?;
+                let _ = fs::rename(temp_path, path);
+            }
+        }
+        Ok(())
     }
 
     pub fn set_boot(&mut self, drive: BootDrive) {
@@ -199,6 +229,8 @@ impl BiosDisk {
         {
             panic!("Cursor::write() failed");
         }
+        let new_size = self.disks[drivenum as usize].diskfile.get_ref().len();
+        self.disks[drivenum as usize].filesize = new_size;
         Ok(())
     }
 

@@ -175,22 +175,45 @@ impl SdlConsole {
                     }
                 },
                 Event::KeyUp {
+                    keycode: Some(keycode),
                     scancode,
                     timestamp,
                     ..
-                } => {
-                    let emu_scan_code = Self::translate_scancode(scancode.unwrap()) | 0x80;
-                    if emu_scan_code != 0x80 {
+                } => match keycode {
+                    Keycode::F11 => {
                         events.push(ConsoleEvent {
-                            type_: ConsoleEventType::EventKey,
-                            emu_scan_code,
+                            type_: ConsoleEventType::Debug1,
+                            emu_scan_code: 0,
                             timestamp: ts_ms(timestamp),
                             pressed: false,
                             x_rel: 0.0,
                             y_rel: 0.0,
                         });
                     }
-                }
+                    Keycode::F12 => {
+                        events.push(ConsoleEvent {
+                            type_: ConsoleEventType::Debug2,
+                            emu_scan_code: 0,
+                            timestamp: ts_ms(timestamp),
+                            pressed: false,
+                            x_rel: 0.0,
+                            y_rel: 0.0,
+                        });
+                    }
+                    _ => {
+                        let emu_scan_code = Self::translate_scancode(scancode.unwrap()) | 0x80;
+                        if emu_scan_code != 0x80 {
+                            events.push(ConsoleEvent {
+                                type_: ConsoleEventType::EventKey,
+                                emu_scan_code,
+                                timestamp: ts_ms(timestamp),
+                                pressed: false,
+                                x_rel: 0.0,
+                                y_rel: 0.0,
+                            });
+                        }
+                    }
+                },
                 Event::MouseMotion {
                     xrel,
                     yrel,

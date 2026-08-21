@@ -123,14 +123,15 @@ impl ConfigLoader {
         for (opt_filename, drivenum) in &disk_entries {
             if let Some(filename) = opt_filename {
                 let path = base_dir.join(filename);
+                let disp = path.display();
                 if !path.exists() {
-                    bail!("Disk image not found: {}", path.display());
+                    bail!("Disk image not found: {}", disp);
                 }
                 let disk_data = fs::read(&path)
-                    .with_context(|| format!("Failed to read disk image: {}", path.display()))?;
+                    .with_context(|| format!("Failed to read disk image: {}", disp))?;
                 bios_disk
-                    .insert(*drivenum, disk_data)
-                    .with_context(|| format!("Failed to load disk image: {}", path.display()))?;
+                    .insert(*drivenum, disk_data, Some(path.clone()))
+                    .with_context(|| format!("Failed to load disk image: {}", disp))?;
             }
         }
 

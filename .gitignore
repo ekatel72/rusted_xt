@@ -1,35 +1,20 @@
-#Ignore thumbnails created by Windows
-Thumbs.db
-#Ignore files built by Visual Studio
-*.user
-*.aps
-*.pch
-*.vspscc
-*_i.c
-*_p.c
-*.ncb
-*.suo
-*.bak
-*.cache
-*.ilk
-*.log
-*.o
-*.img
-[Bb]in
-[Dd]ebug*/
-*.sbr
-obj/
-[Rr]elease*/
-_ReSharper*/
 .vs/
 .kilo
 .vscode
-.DS_Store
-/bindgen
-/roms
+bin/
+roms
 config.toml
 /*.txt
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+target/
+*.raw
 
-# Added by cargo
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
 
-/target

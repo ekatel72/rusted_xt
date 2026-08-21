@@ -4,6 +4,7 @@ use crate::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer};
 use crate::types::{WIN_HEIGHT, WIN_WIDTH};
 use js_sys::wasm_bindgen::prelude::*;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 const DEFAULT_SCREEN_WIDTH: u32 = WIN_WIDTH;
 const DEFAULT_SCREEN_HEIGHT: u32 = WIN_HEIGHT;
@@ -127,6 +128,12 @@ impl WasmMachine {
         self.inner.spd_ctrl.max_cycles_per_sec()
     }
 
+    pub fn flush_to_disk(&self) -> Result<(), String> {
+        self.inner
+            .flush_to_disk()
+            .map_err(|e| format!("flush_to_disk error: {}", e))
+    }
+
     /// Return the stride (width in pixels) of the framebuffer.
     // #[wasm_bindgen(getter)]
     pub fn stride(&self) -> usize {
@@ -175,9 +182,14 @@ impl WasmMachine {
     }
 
     /// Insert a disk image into the given drive number (0=A:, 1=B:, ...).
-    pub fn insert_disk(&mut self, drivenum: usize, data: &[u8]) -> Result<(), JsValue> {
+    pub fn insert_disk(
+        &mut self,
+        drivenum: usize,
+        data: &[u8],
+        path: Option<PathBuf>,
+    ) -> Result<(), JsValue> {
         self.inner
-            .insert_disk(drivenum, data.to_vec())
+            .insert_disk(drivenum, data.to_vec(), path)
             .map_err(|e| JsValue::from_str(&format!("insert_disk error: {}", e)))?;
         Ok(())
     }
@@ -191,9 +203,10 @@ impl WasmMachine {
     pub fn set_bootdrive(&mut self, drive: u8) {
         use crate::machine::BootDrive;
         let bd = match drive {
-            0 => BootDrive::Fd0,
-            1 => BootDrive::Fd1,
-            2 => BootDrive::Hd0,
+            0x00 => BootDrive::Fd0,
+            0x01 => BootDrive::Fd1,
+            0x80 => BootDrive::Hd0,
+            0x81 => BootDrive::Hd1,
             _ => BootDrive::Fd0,
         };
         self.inner.set_bootdrive(bd);

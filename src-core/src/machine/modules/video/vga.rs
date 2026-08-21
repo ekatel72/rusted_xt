@@ -69,12 +69,18 @@ pub struct Vga {
     attrd: [u8; 0x15],
     attrflipflop: u8,
     attrpal: u8,
+    egapal: [u8; 16],
+    attr_changed: bool,
+    dac_mask: u8,
+    subsystem_enable: u8,
     gfxi: u8,
     gfxd: [u8; 0x09],
     seqi: u8,
     seqd: [u8; 0x05],
     misc: u8,
     status1: u8,
+    fcr: u8,
+    dispon: bool,
     cursor_blink_state: u8,
     wmode: u8,
     rmode: u8,
@@ -83,6 +89,10 @@ pub struct Vga {
     logicop: u8,
     enableplane: u8,
     readmap: u8,
+    chain2_write: u8,
+    chain2_read: u8,
+    charseta: u8,
+    charsetb: u8,
     scandbl: u8,
     latch: [u8; 4],
     RAM: &'static mut [[u8; 65536]; 4],
@@ -136,12 +146,18 @@ impl Vga {
             attrd: [0; 0x15],
             attrflipflop: 0,
             attrpal: 0x20,
+            egapal: [0; 16],
+            attr_changed: false,
+            dac_mask: 0xFF,
+            subsystem_enable: 1,
             gfxi: 0,
             gfxd: [0; 0x09],
             seqi: 0,
             seqd: [0; 0x05],
             misc: 0,
             status1: 0,
+            fcr: 0,
+            dispon: true,
             cursor_blink_state: 0,
             wmode: 0,
             rmode: 0,
@@ -150,6 +166,10 @@ impl Vga {
             logicop: 0,
             enableplane: 0,
             readmap: 0,
+            chain2_write: 0,
+            chain2_read: 0,
+            charseta: 0,
+            charsetb: 0,
             scandbl: 0,
             latch: [0; 4],
             RAM,
@@ -249,15 +269,17 @@ impl Vga {
         let doRender = self.doRender;
         let w = self.w;
         let h = self.h;
-        if doRender {
+        if doRender || self.attr_changed {
             if w == 0 || h == 0 {
                 self.doRender = false;
+                self.attr_changed = false;
                 return;
             }
             let end_x = w.wrapping_sub(1);
             let end_y = h.wrapping_sub(1);
             self.update(0, 0, end_x, end_y);
             self.doRender = false;
+            self.attr_changed = false;
         }
     }
 
@@ -299,47 +321,76 @@ impl Vga {
                 if self.attrflipflop == 0 {
                     self.attri = value & 0x1F;
                     self.attrpal = value & 0x20;
-                } else if self.attri < 0x15 {
+                } else {
                     let attri = self.attri as usize;
-                    self.attrd[attri] = value;
+                    if attri < self.attrd.len() {
+                        let old_value = self.attrd[attri];
+                        if old_value != value {
+                            self.attrd[attri] = value;
+                            match attri {
+                                0x00..=0x0F | 0x14 => {
+                                    self.recalc_egapal();
+                                }
+                                0x10 => {
+                                    // Mode Control: affects palette resolution AND timing
+                                    self.recalc_egapal();
+                                    req = Some(self.updateScanlineTiming(timing_freq));
+                                }
+                                0x11..=0x13 => {
+                                    // Overscan / Color Plane Enable / Horizontal Pixel Pan
+                                    self.attr_changed = true;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
                 }
                 self.attrflipflop ^= 1;
             }
+            0x3C3 => {
+                self.subsystem_enable = value & 1;
+            }
+            0x3C6 => {
+                self.dac_mask = value;
+            }
             0x3C7 => {
                 self.DAC.state = VGA_DAC_MODE_READ as u8;
-                self.DAC.index = value;
+                self.DAC.index = value & self.dac_mask;
                 self.DAC.step = 0;
             }
             0x3C8 => {
                 self.DAC.state = VGA_DAC_MODE_WRITE as u8;
-                self.DAC.index = value;
+                self.DAC.index = value & self.dac_mask;
                 self.DAC.step = 0;
             }
             0x3C9 => {
-                let a = self.DAC.index as usize;
-                let b = self.DAC.step as usize;
+                let idx = self.DAC.index as usize;
+                let step = self.DAC.step as usize;
                 let p_len = self.DAC.pal.len();
                 let p0_len = self.DAC.pal[0].len();
-                if a < p_len && b < p0_len {
-                    self.DAC.pal[a][b] = value & 0x3F;
+                if idx < p_len && step < p0_len {
+                    self.DAC.pal[idx][step] = value & 0x3f;
                 }
                 self.DAC.step += 1;
                 let step = self.DAC.step;
                 if step == 3 {
-                    let idx = self.DAC.index as usize;
-                    let p0 = self.DAC.pal[idx][0] << 2;
-                    let p1 = self.DAC.pal[idx][1] << 2;
-                    let p2 = self.DAC.pal[idx][2] << 2;
-                    self.palette[idx][0] = p0;
-                    self.palette[idx][1] = p1;
-                    self.palette[idx][2] = p2;
+                    let p0 = self.DAC.pal[idx][0];
+                    let p1 = self.DAC.pal[idx][1];
+                    let p2 = self.DAC.pal[idx][2];
+                    self.palette[idx][0] = Self::calc_6to8(p0);
+                    self.palette[idx][1] = Self::calc_6to8(p1);
+                    self.palette[idx][2] = Self::calc_6to8(p2);
                     self.DAC.step = 0;
                     let idx1 = self.DAC.index.wrapping_add(1);
                     self.DAC.index = idx1;
                 }
             }
             0x3C2 => {
+                let old_misc = self.misc;
                 self.misc = value;
+                if (old_misc & 0x04) != (value & 0x04) {
+                    req = Some(self.updateScanlineTiming(timing_freq));
+                }
             }
             0x3C4 => {
                 self.seqi = value & 0x1F;
@@ -354,9 +405,12 @@ impl Vga {
                             self.dbl = if (value & 0x08) != 0 { 1 } else { 0 };
                             req = Some(self.calcscreensize(timing_freq));
                         }
-                        0x02 => {
-                            self.enableplane = value & 0x0F;
+                        0x02 => self.enableplane = value & 0x0F,
+                        0x03 => {
+                            self.charseta = (value & 0x03) | ((value & 0x10) >> 2);
+                            self.charsetb = ((value & 0x0C) >> 2) | ((value & 0x20) >> 3);
                         }
+                        0x04 => self.chain2_write = if (value & 0x04) == 0 { 1 } else { 0 },
                         _ => {}
                     }
                 }
@@ -369,6 +423,7 @@ impl Vga {
                 if gfxi < 0x09 {
                     self.gfxd[gfxi] = value;
                     match gfxi {
+                        0x02 => self.gfxd[2] = value, //colorcompare
                         0x03 => {
                             self.rotate = value & 7;
                             self.logicop = (value >> 3) & 3;
@@ -380,10 +435,12 @@ impl Vga {
                             self.wmode = value & 3;
                             self.rmode = (value >> 3) & 1;
                             self.shiftmode = (value >> 5) & 3;
+                            self.chain2_read = value & 0x10;
                         }
                         0x06 => {
                             self.calcmemorymap();
                         }
+                        0x07 => self.gfxd[7] = value, //colournocare
                         _ => {}
                     }
                 }
@@ -398,6 +455,7 @@ impl Vga {
                     req = self.writecrtcd(timing_freq, value);
                 }
             }
+            0x3DA => self.fcr = value,
             _ => {}
         }
         req
@@ -418,18 +476,7 @@ impl Vga {
                 }
                 0xFF
             }
-            0x3C0 => {
-                let attrflipflop = self.attrflipflop;
-                let attri = self.attri;
-                let attrpal = self.attrpal;
-                if attrflipflop == 0 {
-                    attri | attrpal
-                } else if attri < 0x15 {
-                    self.attrd[attri as usize]
-                } else {
-                    0xFF
-                }
-            }
+            0x3C0 => self.attri | self.attrpal,
             0x3C1 => {
                 let attri = self.attri;
                 if attri < 0x15 {
@@ -437,7 +484,19 @@ impl Vga {
                 }
                 0xFF
             }
+            0x3C2 => {
+                let r = self.palette[0][0] as u16;
+                let g = self.palette[0][1] as u16;
+                let b = self.palette[0][2] as u16;
+                if (r + g + b) >= 0x4e {
+                    0
+                } else {
+                    0x10
+                }
+            }
+            0x3C3 => return self.subsystem_enable,
             0x3C4 => return self.seqi,
+            0x3C6 => return self.dac_mask,
             0x3C5 => {
                 let seqi = self.seqi as usize;
                 if seqi < 0x05 {
@@ -461,14 +520,21 @@ impl Vga {
                 }
                 value
             }
+            0x3CA => return self.fcr,
             0x3CC => return misc,
             0x3CE => return self.gfxi,
             0x3CF => {
                 let gfxi = self.gfxi as usize;
-                if gfxi < 0x09 {
-                    return self.gfxd[gfxi];
+                match gfxi {
+                    0xF8 => self.latch[0],
+                    0xF9 => self.latch[1],
+                    0xFA => self.latch[2],
+                    0xFB => self.latch[3],
+                    _ => {
+                        let idx = min(gfxi & 0xF, self.gfxd.len() - 1);
+                        return self.gfxd[idx];
+                    }
                 }
-                0xFF
             }
             0x3D4 => {
                 if (misc & 1) == 1 {
@@ -484,7 +550,16 @@ impl Vga {
             }
             0x3DA => {
                 self.attrflipflop = 0; //because VGA is weird
-                self.status1
+                if (self.status1 & 0x01) != 0 {
+                    self.status1 &= !0x30;
+                } else {
+                    self.status1 ^= 0x30;
+                }
+                if (self.fcr & 0x08) != 0 && self.dispon {
+                    self.status1 | 0x08
+                } else {
+                    self.status1
+                }
             }
             _ => 0xFF,
         };
@@ -512,9 +587,15 @@ impl Vga {
             self.RAM[addr & 3][addr >> 2] = value;
             return Ok(());
         }
+        let mut enableplane = self.enableplane;
+        if self.chain2_write != 0 {
+            // chain2 (odd/even write addressing via sequencer)
+            // Adjust plane mask based on address parity and transform address
+            enableplane &= (0x05u8 << (addr & 1)) as u8;
+            addr = (addr & !1usize) >> 1;
+        }
 
         let wmode = self.wmode;
-        let enableplane = self.enableplane;
         match wmode {
             0 => {
                 for plane in 0..4 {
@@ -592,16 +673,14 @@ impl Vga {
         let memmask = self.memmask as usize;
         addr = addr.wrapping_sub(membase) & memmask;
 
-        let gfxd05 = self.gfxd[0x05];
-        if (gfxd05 & 0x10) != 0 {
-            //host odd/even mode (text)
-            return self.RAM[addr & 1][addr >> 1];
-        }
-
         let seqd04 = self.seqd[0x04];
         if (seqd04 & 0x08) != 0 {
             //chain-4
             return self.RAM[addr & 3][addr >> 2];
+        }
+        if self.chain2_read != 0 {
+            //host odd/even mode (text)
+            return self.RAM[addr & 1][addr >> 1];
         }
 
         let r0 = self.RAM[0][addr];
@@ -650,9 +729,11 @@ impl Vga {
         let vblankend = self.vblankend;
         if curScanline == vblankstart {
             self.status1 |= 0x08;
+            self.dispon = false;
         } else if curScanline == vblankend {
             self.curScanline = 0;
             self.status1 &= 0xF7;
+            self.dispon = true;
         }
         let hblankEndTimer = self.hblankEndTimer;
         Some(TimerRequest {
@@ -774,10 +855,10 @@ impl Vga {
             0x01 | 0x12 | 0x07 => {
                 req = Some(self.calcscreensize(timing_freq));
             }
-            //0x09 => {
-            //    vga_scandbl = value & 0x1F; //(value & 0x80) ? 1 : 0;
-            //    vga_calcscreensize();
-            //},
+            // 0x09 => {
+            //    self.scandbl = value & 0x1F; //(value & 0x80) ? 1 : 0;
+            //    self.calcscreensize(timing_freq);
+            // },
             _ => {}
         }
         req
@@ -823,6 +904,22 @@ impl Vga {
         r | g | b | 0xFF
     }
 
+    fn recalc_egapal(&mut self) {
+        let attrd10 = self.attrd[0x10];
+        let attrd14 = self.attrd[0x14];
+        for i in 0..16 {
+            let mut color = self.attrd[i];
+            if (attrd10 & 0x80) != 0 {
+                // Palette Address Source bit7: P5,P4 replacement mode
+                color = (color & 0xCF) | ((attrd14 & 3) << 4);
+            } else {
+                color |= attrd14 << 4;
+            }
+            self.egapal[i] = color;
+        }
+        self.attr_changed = true;
+    }
+
     fn dorotate(&self, v: u8) -> u8 {
         let v = v as u32;
         let rot = self.rotate;
@@ -835,7 +932,7 @@ impl Vga {
             0x00 => {
                 //0xA0000 - 0xBFFFF (128 KB)
                 self.membase = 0x00000;
-                self.memmask = 0xFFFF;
+                self.memmask = 0x1FFFF; // 128KB mask
             }
             0x04 => {
                 //0xA0000 - 0xAFFFF (64 KB)
@@ -885,13 +982,12 @@ impl Vga {
         let dbl = self.dbl;
         let dots = self.dots;
         let crtcd0A = self.crtcd[0x0A];
-        let seqd03 = self.seqd[0x03];
         let hchars = if dbl != 0 { 40 } else { 80 };
         let divx = max(1, if dbl != 0 { dots * 2 } else { dots });
         let cursorenable = if (crtcd0A & 0x20) != 0 { 0 } else { 1 };
-        let idx = min(7, seqd03 as usize);
-        let fontbase = VGA_FONTBASES[idx];
-        // let dup9 = if (vga_attrd[0x10] & 0x04) != 0 {0} else {1};
+        let fontbase_a = VGA_FONTBASES[(self.charseta as usize) & 0x07];
+        let fontbase_b = VGA_FONTBASES[(self.charsetb as usize) & 0x07];
+        // let dup9 = if (self.attrd[0x10] & 0x04) != 0 { 0 } else { 1 };
         let dup9 = 1;
         self.scandbl = 0;
 
@@ -915,6 +1011,11 @@ impl Vga {
                 let cc = self.RAM[0][addr as usize];
                 let attr = self.RAM[1][addr as usize];
                 let blink = (attr & 0x80) != 0;
+                let fontbase = if (attr & 0x08) != 0 {
+                    fontbase_b
+                } else {
+                    fontbase_a
+                };
                 let mut fontdata =
                     self.RAM[2][fontbase as usize + (cc as usize * 32) + (scy % maxscan) as usize];
                 let dots = max(1, dots);
@@ -933,14 +1034,8 @@ impl Vga {
                     && b_state != 0
                     && cursorenable != 0
                 {
-                    //cursor should be displayed
-                    let attrd0F = self.attrd[attr as usize & 0x0F] as u32;
-                    let attrd14 = self.attrd[0x14] as u32;
-                    let mut color32: u32 = attrd0F | attrd14 << 4;
-                    if (self.attrd[0x10] & 0x80) != 0 {
-                        //P5, P4 replace
-                        color32 = (color32 & 0xCF) | ((attrd14 & 3) << 4) as u32;
-                    }
+                    let fg_idx = (attr as usize) & 0x0F;
+                    let mut color32: u32 = self.egapal[fg_idx] as u32;
                     color32 = self.color(color32);
                     let a = scy as usize;
                     let b = scx as usize;
@@ -952,22 +1047,12 @@ impl Vga {
                     if blink && self.cursor_blink_state == 0 {
                         fontdata = 0; //all pixels in character get background color if blink attribute set and blink visible state is false
                     }
-                    //determine index into actual DAC palette
-                    let idx = min(
-                        if fontdata != 0 {
-                            attr as usize & 0x0F
-                        } else {
-                            attr as usize >> 4
-                        },
-                        self.attrd.len() - 1,
-                    );
-                    let attrd_i = self.attrd[idx] as u32;
-                    let attrd14 = self.attrd[0x14] as u32;
-                    let mut color32: u32 = attrd_i | (attrd14 << 4) as u32;
-                    if (self.attrd[0x10] & 0x80) != 0 {
-                        //P5, P4 replace
-                        color32 = (color32 & 0xCF) | ((attrd14 & 3) << 4) as u32;
-                    }
+                    let pal_idx = if fontdata != 0 {
+                        (attr as usize) & 0x0F
+                    } else {
+                        (attr as usize >> 4) & 0x0F
+                    };
+                    let mut color32: u32 = self.egapal[pal_idx] as u32;
                     color32 = self.color(color32);
                     let a = scy as usize;
                     let b = scx as usize;
@@ -1050,16 +1135,7 @@ impl Vga {
                         cc |= ((self.RAM[1][cnt] >> shift) & 1) << 1;
                         cc |= ((self.RAM[2][cnt] >> shift) & 1) << 2;
                         cc |= ((self.RAM[3][cnt] >> shift) & 1) << 3;
-                        //determine index into actual DAC palette
-                        let attrd_cc = self.attrd[cc as usize] as u32;
-                        let attrd14 = self.attrd[0x14] as u32;
-                        let attrd10 = self.attrd[0x10] as u32;
-                        let mut color32: u32 = attrd_cc | attrd14 << 4;
-                        if (attrd10 & 0x80) != 0 {
-                            //P5, P4 replace
-                            color32 = (color32 & 0xCF) | ((attrd14 & 3) << 4);
-                        }
-                        color32 = self.color(color32);
+                        let color32 = self.color(self.egapal[(cc & 0x0F) as usize] as u32);
                         for yadd in 0..yscanpixels {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
@@ -1085,16 +1161,7 @@ impl Vga {
                         addr = addr + startaddr;
                         let shift = (3 - (x & 3)) << 1;
                         let cc = (self.RAM[(addr & 1) as usize][(addr >> 1) as usize] >> shift) & 3;
-                        //determine index into actual DAC palette
-                        let attrd_cc = self.attrd[cc as usize] as u32;
-                        let attrd14 = self.attrd[0x14] as u32;
-                        let attrd10 = self.attrd[0x10] as u32;
-                        let mut color32 = attrd_cc | attrd14 << 4;
-                        if (attrd10 & 0x80) != 0 {
-                            //P5, P4 replace
-                            color32 = (color32 & 0xCF) | ((attrd14 & 3) << 4) as u32;
-                        }
-                        color32 = self.color(color32);
+                        let color32 = self.color(self.egapal[(cc & 0x0F) as usize] as u32);
                         for yadd in 0..yscanpixels {
                             for xadd in 0..xscanpixels {
                                 let a = (scy + yadd) as usize;
@@ -1136,5 +1203,10 @@ impl Vga {
             }
             _ => {}
         }
+    }
+
+    #[inline]
+    fn calc_6to8(val: u8) -> u8 {
+        (val << 2) | (val >> 4)
     }
 }
