@@ -3,7 +3,6 @@ use super::{
     BootDrive, Machine,
 };
 use crate::{
-    // sdlaudio::{AudioRingBuffer, SdlAudio},
     sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer},
     types::TimerCalleeId,
 };
@@ -495,11 +494,6 @@ impl Machine {
             }
         }
     }
-
-    // #[allow(unused)]
-    // fn update_sample_timing(&mut self, sdl_audio: *mut SdlAudio) {
-    //     SdlAudio::update_sample_timing(sdl_audio);
-    // }
 
     fn check_interruption(&mut self) -> bool {
         /* get next interrupt from the i8259, if any */

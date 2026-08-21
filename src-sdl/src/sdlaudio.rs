@@ -1,14 +1,17 @@
 #![allow(unused)]
 
-use sdl2::audio::{AudioCallback, AudioDevice, AudioSpecDesired};
-use sdl2::{AudioSubsystem, Sdl};
+use sdl3::audio::{
+    AudioCallback, AudioDevice, AudioFormat, AudioFormatNum, AudioSpec, AudioStream,
+    AudioStreamWithCallback,
+};
+use sdl3::{AudioSubsystem, Sdl};
 
-use crate::machine::Machine;
-use crate::types::{SAMPLE_RATE, Timer, TimerCalleeId, TimerRequest};
+use rusted_xt_core::machine::Machine;
+use rusted_xt_core::types::{Timer, TimerCalleeId, TimerRequest, SAMPLE_RATE};
 use std::cell::OnceCell;
 use std::cell::UnsafeCell;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 const SAMPLE_BUFFER: u16 = 512;
 
@@ -92,21 +95,21 @@ pub struct SdlAudioCallback {
     ring: Arc<AudioRingBuffer>,
 }
 
-impl AudioCallback for SdlAudioCallback {
-    type Channel = i16;
-
-    fn callback(&mut self, out: &mut [i16]) {
-        let read = self.ring.read(out);
-        // Fill any missing buffer with silence
-        for i in read..out.len() {
-            out[i] = 0;
+impl AudioCallback<i16> for SdlAudioCallback {
+    fn callback(&mut self, stream: &mut AudioStream, requested: i32) {
+        let requested = requested.max(0) as usize;
+        let mut buf = vec![0i16; requested];
+        let read = self.ring.read(&mut buf);
+        for i in read..requested {
+            buf[i] = i16::SILENCE;
         }
+        let _ = stream.put_data_i16(&buf);
     }
 }
 
 pub struct SdlAudio {
     pub audio: OnceCell<AudioSubsystem>,
-    pub device: OnceCell<AudioDevice<SdlAudioCallback>>,
+    pub stream: OnceCell<AudioStreamWithCallback<SdlAudioCallback>>,
     pub ring: Arc<AudioRingBuffer>,
     pub rate_fast: f64,
     pub timer: u32,
@@ -117,7 +120,7 @@ impl SdlAudio {
     pub fn new() -> SdlAudio {
         SdlAudio {
             audio: OnceCell::new(),
-            device: OnceCell::new(),
+            stream: OnceCell::new(),
             ring: Arc::new(AudioRingBuffer::new(8192)),
             rate_fast: 0.0,
             timer: 0,
@@ -126,41 +129,42 @@ impl SdlAudio {
     }
 
     pub fn init(&mut self, context: Sdl) {
-        unsafe {
-            let audio = context.audio().unwrap();
-            let _ = self.audio.set(audio.clone());
+        let audio = context.audio().unwrap();
+        let _ = self.audio.set(audio.clone());
 
-            let desired = AudioSpecDesired {
-                freq: Some(SAMPLE_RATE as i32),
-                channels: Some(1),
-                samples: Some(SAMPLE_BUFFER >> 2),
-            };
+        let spec = AudioSpec {
+            freq: Some(SAMPLE_RATE as i32),
+            channels: Some(1),
+            format: Some(AudioFormat::s16_sys()),
+        };
 
-            let ring = self.ring.clone();
-            let device: AudioDevice<SdlAudioCallback> = audio
-                .open_playback(None, &desired, |_spec| SdlAudioCallback { ring })
-                .unwrap();
+        let ring = self.ring.clone();
+        let callback = SdlAudioCallback { ring };
 
-            device.resume();
-            let _ = self.device.set(device);
+        let device = AudioDevice::open_playback(&audio, None, &spec).unwrap();
+        let stream = device
+            .open_playback_stream_with_callback::<SdlAudioCallback, i16>(&spec, callback)
+            .unwrap();
 
-            self.rate_fast = SAMPLE_RATE * 1.01;
-            let timer = Timer {
-                interval: SAMPLE_RATE as u64,
-                previous: 0,
-                callee_id: TimerCalleeId::SdlAudio,
-                enabled: true,
-                hz: 0,
-            };
-        }
+        let _ = stream.resume();
+        let _ = self.stream.set(stream);
+
+        self.rate_fast = SAMPLE_RATE * 1.01;
+        let _timer = Timer {
+            interval: SAMPLE_RATE as u64,
+            previous: 0,
+            callee_id: TimerCalleeId::SdlAudio,
+            enabled: true,
+            hz: 0,
+        };
     }
 
     pub fn update_sample_timing(inst: *mut SdlAudio) {
         unsafe {
             if (*inst).update_timing == SDLAUDIO_TIMING_FAST {
             } else if (*inst).update_timing == SDLAUDIO_TIMING_NORMAL {
-                if let Some(device) = (*inst).device.get() {
-                    device.resume();
+                if let Some(stream) = (*inst).stream.get() {
+                    let _ = stream.resume();
                 }
             }
             (*inst).update_timing = 0;

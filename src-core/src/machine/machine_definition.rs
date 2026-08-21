@@ -80,6 +80,8 @@ impl Machine {
 
     pub fn init(&mut self, config: MachineConfig, bios_disk: BiosDisk) {
         self.speed = config.speed;
+        self.spd_ctrl
+            .set_speed(self.speed, self.databus.timing_mut());
         self.set_show_mips(config.show_mips);
         if (300..=115200).contains(&config.baudrate) {
             self.set_baudrate(config.baudrate);

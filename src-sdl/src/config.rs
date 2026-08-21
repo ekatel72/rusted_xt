@@ -7,14 +7,11 @@ use std::str::FromStr;
 use std::sync::atomic::Ordering;
 
 use rusted_xt_core::machine::modules::disk::BiosDisk;
-use rusted_xt_core::machine::{
-    BootDrive, Machine, MachineAttribute, MachineConfig, MemoryConfig, MemoryType,
-};
-use rusted_xt_core::types::DEFAULT_SPEED;
+use rusted_xt_core::machine::{BootDrive, MachineConfig};
 #[cfg(debug_assertions)]
 use rusted_xt_core::types::LOGGING_ENABLED;
 
-const CONFIG_TOML: &str = "config.toml";
+const CONFIG_TOML: &str = "../config.toml";
 
 #[derive(Debug, Deserialize)]
 struct DiskConfig {
@@ -35,7 +32,6 @@ struct AppConfig {
 pub struct ConfigLoader {
     bios_disk: BiosDisk,
     machine_config: MachineConfig,
-    config_path: PathBuf,
 }
 
 impl ConfigLoader {
@@ -47,11 +43,6 @@ impl ConfigLoader {
         }
         let loader = ConfigLoader::build(&config_path)?;
         Ok(loader)
-    }
-
-    pub fn apply_to_machine(&self, machine: &mut Machine) -> Result<()> {
-        machine.init(self.machine_config.clone(), self.bios_disk.clone());
-        Ok(())
     }
 
     pub fn machine_config(&self) -> &MachineConfig {
@@ -172,7 +163,6 @@ impl ConfigLoader {
         Ok(ConfigLoader {
             bios_disk,
             machine_config: app_config.machine,
-            config_path: config_path.clone(),
         })
     }
 }

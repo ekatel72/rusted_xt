@@ -55,8 +55,8 @@ pub enum ConsoleEventType {
 pub struct ConsoleEvent {
     pub type_: ConsoleEventType,
     pub emu_scan_code: u8,
-    pub timestamp: u32,
+    pub timestamp: u64,
     pub pressed: bool,
-    pub x_rel: i32,
-    pub y_rel: i32,
+    pub x_rel: f32,
+    pub y_rel: f32,
 }

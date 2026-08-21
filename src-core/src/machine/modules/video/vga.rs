@@ -812,11 +812,10 @@ impl Vga {
         if c >= 256 {
             return 0;
         }
-        let r = self.palette[c as usize][0] as u32;
-        let g = (self.palette[c as usize][1] as u32) << 8;
-        let b = (self.palette[c as usize][2] as u32) << 16;
-        let a = 0xFF000000u32;
-        r | g | b | a
+        let r = (self.palette[c as usize][0] as u32) << 24;
+        let g = (self.palette[c as usize][1] as u32) << 16;
+        let b = (self.palette[c as usize][2] as u32) << 8;
+        r | g | b | 0xFF
     }
 
     fn dorotate(&self, v: u8) -> u8 {

@@ -1,40 +1,20 @@
-use sdl2::Sdl;
-use sdl2::mouse::MouseButton;
-use sdl2::render::{Canvas, Texture, TextureAccess};
-use sdl2::video::Window;
-
-use crate::machine::now_us_from_epoch;
+use rusted_xt_core::sync_state::FrameBuffer;
+use sdl3::mouse::MouseButton;
+use sdl3::render::{Canvas, Texture, TextureAccess};
+use sdl3::video::Window;
+use sdl3::Sdl;
 
 use bytemuck;
 use core::cmp::{max, min};
-use sdl2::event::Event;
-use sdl2::keyboard::{Keycode, Scancode};
-use sdl2::pixels::PixelFormatEnum;
+use sdl3::event::Event;
+use sdl3::keyboard::{Keycode, Scancode};
+use sdl3::pixels::PixelFormat;
 
-pub const WIN_WIDTH: u32 = 640;
-pub const WIN_HEIGHT: u32 = 400;
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum ConsoleEventType {
-    EventKey,
-    None,
-    Debug1,
-    Debug2,
-    Quit,
-    MouseMove,
-    MouseLeft,
-    MouseRight,
-}
-pub struct ConsoleEvent {
-    pub type_: ConsoleEventType,
-    pub emu_scan_code: u8,
-    pub timestamp: u32,
-    pub pressed: bool,
-    pub x_rel: i32,
-    pub y_rel: i32,
-}
+use rusted_xt_core::machine::now_us_from_epoch;
+use rusted_xt_core::types::{ConsoleEvent, ConsoleEventType, WIN_HEIGHT, WIN_WIDTH};
 
 pub struct SdlConsole {
+    #[allow(unused)]
     context: Sdl,
     canvas: Canvas<Window>,
     texture: Texture<'static>,
@@ -52,11 +32,11 @@ impl SdlConsole {
             .position_centered()
             .build()
             .unwrap();
-        let canvas = window.into_canvas().build().unwrap();
+        let canvas = window.into_canvas();
         let tc = canvas.texture_creator();
         let tex = tc
             .create_texture(
-                PixelFormatEnum::ARGB8888,
+                PixelFormat::RGBA8888,
                 TextureAccess::Streaming,
                 WIN_WIDTH,
                 WIN_HEIGHT,
@@ -75,11 +55,10 @@ impl SdlConsole {
         }
     }
 
-    pub fn blit(&mut self, pixels: &[u32], stride: usize) {
+    pub fn blit(&mut self, fb: FrameBuffer) {
         let curtime = now_us_from_epoch();
-
-        let v8 = bytemuck::cast_slice(pixels);
-        if let Err(_) = self.texture.update(None, v8, stride) {
+        let v8 = bytemuck::cast_slice(&fb.pixels);
+        if let Err(_) = self.texture.update(None, v8, fb.stride) {
             panic!("texture.update() failed");
         }
         self.canvas.clear();
@@ -125,6 +104,9 @@ impl SdlConsole {
         let context = self.context.clone();
         let mut evt_pomp = context.event_pump().unwrap();
         for event in evt_pomp.poll_iter() {
+            // SDL3 event timestamps are in nanoseconds; convert to milliseconds
+            // to match sdl3::timer::ticks() used elsewhere.
+            let ts_ms = |ts: u64| -> u64 { ts / 1_000_000 };
             match event {
                 Event::Quit { .. } => {
                     events.push(ConsoleEvent {
@@ -132,8 +114,8 @@ impl SdlConsole {
                         emu_scan_code: 0,
                         timestamp: 0,
                         pressed: false,
-                        x_rel: 0,
-                        y_rel: 0,
+                        x_rel: 0.0,
+                        y_rel: 0.0,
                     });
                 }
                 Event::KeyDown {
@@ -150,10 +132,10 @@ impl SdlConsole {
                         events.push(ConsoleEvent {
                             type_: ConsoleEventType::Debug1,
                             emu_scan_code: 0,
-                            timestamp,
+                            timestamp: ts_ms(timestamp),
                             pressed: true,
-                            x_rel: 0,
-                            y_rel: 0,
+                            x_rel: 0.0,
+                            y_rel: 0.0,
                         });
                     }
                     Keycode::F12 => {
@@ -163,10 +145,10 @@ impl SdlConsole {
                         events.push(ConsoleEvent {
                             type_: ConsoleEventType::Debug2,
                             emu_scan_code: 0,
-                            timestamp,
+                            timestamp: ts_ms(timestamp),
                             pressed: true,
-                            x_rel: 0,
-                            y_rel: 0,
+                            x_rel: 0.0,
+                            y_rel: 0.0,
                         });
                     }
                     _ => {
@@ -178,10 +160,10 @@ impl SdlConsole {
                             events.push(ConsoleEvent {
                                 type_: ConsoleEventType::EventKey,
                                 emu_scan_code,
-                                timestamp,
+                                timestamp: ts_ms(timestamp),
                                 pressed: true,
-                                x_rel: 0,
-                                y_rel: 0,
+                                x_rel: 0.0,
+                                y_rel: 0.0,
                             });
                         }
                     }
@@ -196,10 +178,10 @@ impl SdlConsole {
                         events.push(ConsoleEvent {
                             type_: ConsoleEventType::EventKey,
                             emu_scan_code,
-                            timestamp,
+                            timestamp: ts_ms(timestamp),
                             pressed: false,
-                            x_rel: 0,
-                            y_rel: 0,
+                            x_rel: 0.0,
+                            y_rel: 0.0,
                         });
                     }
                 }
@@ -212,10 +194,10 @@ impl SdlConsole {
                     events.push(ConsoleEvent {
                         type_: ConsoleEventType::MouseMove,
                         emu_scan_code: 0,
-                        timestamp,
+                        timestamp: ts_ms(timestamp),
                         pressed: false,
-                        x_rel: max(-128, min(xrel, 127)),
-                        y_rel: max(-128, min(yrel, 127)),
+                        x_rel: (-128.0 as f32).max(xrel.min(127.0)),
+                        y_rel: (-128.0 as f32).max(yrel.min(127.0)),
                     });
                 }
                 Event::MouseButtonDown {
@@ -230,10 +212,10 @@ impl SdlConsole {
                             _ => ConsoleEventType::None,
                         },
                         emu_scan_code: 0,
-                        timestamp,
+                        timestamp: ts_ms(timestamp),
                         pressed: true,
-                        x_rel: 0,
-                        y_rel: 0,
+                        x_rel: 0.0,
+                        y_rel: 0.0,
                     };
                     events.push(con_evt);
                 }
@@ -249,10 +231,10 @@ impl SdlConsole {
                             _ => ConsoleEventType::None,
                         },
                         emu_scan_code: 0,
-                        timestamp,
+                        timestamp: ts_ms(timestamp),
                         pressed: false,
-                        x_rel: 0,
-                        y_rel: 0,
+                        x_rel: 0.0,
+                        y_rel: 0.0,
                     };
                     events.push(con_evt);
                 }
@@ -262,8 +244,8 @@ impl SdlConsole {
         events
     }
 
-    pub fn sdl_ticks(&self) -> u32 {
-        self.context.timer().unwrap().ticks()
+    pub fn sdl_ticks(&self) -> u64 {
+        sdl3::timer::ticks()
     }
 
     pub fn set_title(&mut self, title: &str) {
@@ -289,16 +271,16 @@ impl SdlConsole {
     fn translate_scancode(code: Scancode) -> u8 {
         match code {
             Scancode::Escape => 0x01,
-            Scancode::Num1 => 0x02,
-            Scancode::Num2 => 0x03,
-            Scancode::Num3 => 0x04,
-            Scancode::Num4 => 0x05,
-            Scancode::Num5 => 0x06,
-            Scancode::Num6 => 0x07,
-            Scancode::Num7 => 0x08,
-            Scancode::Num8 => 0x09,
-            Scancode::Num9 => 0x0A,
-            Scancode::Num0 => 0x0B,
+            Scancode::_1 => 0x02,
+            Scancode::_2 => 0x03,
+            Scancode::_3 => 0x04,
+            Scancode::_4 => 0x05,
+            Scancode::_5 => 0x06,
+            Scancode::_6 => 0x07,
+            Scancode::_7 => 0x08,
+            Scancode::_8 => 0x09,
+            Scancode::_9 => 0x0A,
+            Scancode::_0 => 0x0B,
             Scancode::Minus => 0x0C,
             Scancode::Equals => 0x0D,
             Scancode::Backspace => 0x0E,

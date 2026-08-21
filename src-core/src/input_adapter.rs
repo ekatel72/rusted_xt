@@ -6,8 +6,8 @@ use crate::{
     types::{DEFAULT_FREQUENCY, FPS},
 };
 
-const KEY_REPEAT_DELAY: u32 = 500;
-const KEY_REPEAT_INTERVAL: u32 = 100;
+const KEY_REPEAT_DELAY: u64 = 500;
+const KEY_REPEAT_INTERVAL: u64 = 100;
 
 // Modifier keys that should not generate repeat events
 const MODIFIER_SCAN_CODES: [u8; 4] = [0x1D, 0x2A, 0x36, 0x38]; // LCtrl, LShift, RShift, LAlt
@@ -16,9 +16,9 @@ pub struct InputAdapter {
     max_cycles_per_sec: u64,
     cycles_per_frame: u64,
     current_frame: u64,
-    start_ticks: u32,
+    start_ticks: u64,
     //Store the repeat fire tick. The index should be emu_scan_code.
-    keyboard_state: [Option<u32>; 0x80],
+    keyboard_state: [Option<u64>; 0x80],
     pending_emu_key_events: Vec<EmuKeyEvent>,
     pending_emu_mouse_events: Vec<EmuMouseEvent>,
     quit_requested: bool,
@@ -41,7 +41,7 @@ impl InputAdapter {
         }
     }
 
-    pub fn update_inputs(&mut self, events: Vec<ConsoleEvent>, end_ticks: u32) {
+    pub fn update_inputs(&mut self, events: Vec<ConsoleEvent>, end_ticks: u64) {
         let start_cycle = self.cycles_per_frame * self.current_frame;
         for evt in events {
             let elapsed_ms = evt.timestamp.saturating_sub(self.start_ticks);
@@ -106,7 +106,7 @@ impl InputAdapter {
         self.cycles_per_frame = cycles / FPS;
     }
 
-    pub fn set_start_ticks(&mut self, ticks: u32) {
+    pub fn set_start_ticks(&mut self, ticks: u64) {
         self.start_ticks = ticks;
     }
 
