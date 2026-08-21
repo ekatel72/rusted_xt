@@ -21,7 +21,7 @@ const SDLAUDIO_TIMING_NORMAL: u8 = 2;
 /// Lock‑free audio ring buffer with single producer and single consumer.
 /// The main thread calls write(), and the SDL callback thread calls read().
 pub struct AudioRingBuffer {
-    data: UnsafeCell<Vec<i16>>,
+    data: UnsafeCell<Vec<f32>>,
     write_idx: AtomicUsize,
     read_idx: AtomicUsize,
 }
@@ -32,7 +32,7 @@ unsafe impl Sync for AudioRingBuffer {}
 impl AudioRingBuffer {
     pub fn new(capacity: usize) -> Self {
         Self {
-            data: UnsafeCell::new(vec![0i16; capacity]),
+            data: UnsafeCell::new(vec![0.0f32; capacity]),
             write_idx: AtomicUsize::new(0),
             read_idx: AtomicUsize::new(0),
         }
@@ -53,7 +53,7 @@ impl AudioRingBuffer {
     }
 
     /// Called from the main thread (producer). Returns the number of samples written.
-    pub fn write(&self, samples: &[i16]) -> usize {
+    pub fn write(&self, samples: &[f32]) -> usize {
         let w = self.write_idx.load(Ordering::Relaxed);
         let r = self.read_idx.load(Ordering::Acquire);
         let data = unsafe { &mut *self.data.get() };
@@ -72,7 +72,7 @@ impl AudioRingBuffer {
     }
 
     /// Called from the SDL callback (consumer). Returns the number of samples read.
-    pub fn read(&self, out: &mut [i16]) -> usize {
+    pub fn read(&self, out: &mut [f32]) -> usize {
         let r = self.read_idx.load(Ordering::Relaxed);
         let w = self.write_idx.load(Ordering::Acquire);
         let data = unsafe { &*self.data.get() };
@@ -95,15 +95,15 @@ pub struct SdlAudioCallback {
     ring: Arc<AudioRingBuffer>,
 }
 
-impl AudioCallback<i16> for SdlAudioCallback {
+impl AudioCallback<f32> for SdlAudioCallback {
     fn callback(&mut self, stream: &mut AudioStream, requested: i32) {
         let requested = requested.max(0) as usize;
-        let mut buf = vec![0i16; requested];
+        let mut buf = vec![0.0f32; requested];
         let read = self.ring.read(&mut buf);
         for i in read..requested {
-            buf[i] = i16::SILENCE;
+            buf[i] = f32::SILENCE;
         }
-        let _ = stream.put_data_i16(&buf);
+        let _ = stream.put_data_f32(&buf);
     }
 }
 
@@ -135,7 +135,7 @@ impl SdlAudio {
         let spec = AudioSpec {
             freq: Some(SAMPLE_RATE as i32),
             channels: Some(1),
-            format: Some(AudioFormat::s16_sys()),
+            format: Some(AudioFormat::f32_sys()),
         };
 
         let ring = self.ring.clone();
@@ -143,7 +143,7 @@ impl SdlAudio {
 
         let device = AudioDevice::open_playback(&audio, None, &spec).unwrap();
         let stream = device
-            .open_playback_stream_with_callback::<SdlAudioCallback, i16>(&spec, callback)
+            .open_playback_stream_with_callback::<SdlAudioCallback, f32>(&spec, callback)
             .unwrap();
 
         let _ = stream.resume();
@@ -172,7 +172,7 @@ impl SdlAudio {
     }
 
     pub fn tick(&mut self, machine: &mut Machine) {
-        let mut val: i16 = machine.speaker_sample() / 3;
+        let mut val: f32 = machine.speaker_sample() / 3.0;
         // TODO: Add OPL3 / Blaster mixing here when enabled
         // if machine.mixOPL() != 0 {
         //     let mut opl_sample: [i16; 2] = [0, 0];

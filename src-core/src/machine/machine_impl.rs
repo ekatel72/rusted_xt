@@ -52,7 +52,7 @@ impl Machine {
         self.databus.pic8259_doirq(val);
     }
 
-    pub fn speaker_sample(&self) -> i16 {
+    pub fn speaker_sample(&self) -> f32 {
         self.databus.speaker_sample()
     }
 

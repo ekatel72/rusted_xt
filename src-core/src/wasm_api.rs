@@ -7,13 +7,25 @@ use std::collections::VecDeque;
 const DEFAULT_SCREEN_WIDTH: u32 = 640;
 const DEFAULT_SCREEN_HEIGHT: u32 = 400;
 
+// #[wasm_bindgen]
+// extern "C" {
+//     #[wasm_bindgen(js_namespace = console)]
+//     fn log(s: &str);
+// }
+
+/// JS/WASM bridge for the emulator core.
+/// Wraps a `Machine` instance and exposes a simple API for frame-by-frame execution.
+// #[wasm_bindgen]
 pub struct WasmMachine {
     inner: Machine,
     scancodes: VecDeque<EmuKeyEvent>,
     mouse_events: VecDeque<EmuMouseEvent>,
 }
 
+// #[wasm_bindgen]
 impl WasmMachine {
+    /// Create a new uninitialized machine.
+    // #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self {
             inner: Machine::new(),
@@ -22,6 +34,10 @@ impl WasmMachine {
         }
     }
 
+    /// Initialize the machine with a custom `MachineConfig` and ROM data buffers.
+    /// `config_json` is the MachineConfig serialized as JSON.
+    /// `rom_data_list` is an Array of Uint8Array buffers corresponding to mem_configs indices.
+    /// Only entries for Rom/VideoRom memory types are consumed.
     pub fn init_machine(
         &mut self,
         config_json: &str,
@@ -62,6 +78,7 @@ impl WasmMachine {
         Ok(())
     }
 
+    /// Execute a single frame of emulation.
     pub fn execute_frame(&mut self) {
         self.inner
             .execute_frame(&mut self.scancodes, &mut self.mouse_events);
@@ -75,6 +92,9 @@ impl WasmMachine {
         self.inner.execute_frame(scancodes, mouse_events);
     }
 
+    /// Render the current screen and return a `Uint32Array` pixel buffer.
+    /// Each element is a little-endian 0xAABBGGRR value; when viewed as
+    /// bytes this becomes the R-G-B-A ordering required by `ImageData`.
     pub fn render_screen(&mut self) -> js_sys::Uint32Array {
         self.inner.databus.render_vga();
         if let Some((pixels, _stride)) = self.inner.databus.vga_texture_data() {
@@ -104,19 +124,28 @@ impl WasmMachine {
         self.inner.spd_ctrl.max_cycles_per_sec()
     }
 
+    /// Return the stride (width in pixels) of the framebuffer.
+    // #[wasm_bindgen(getter)]
     pub fn stride(&self) -> usize {
         DEFAULT_SCREEN_WIDTH as usize
     }
 
+    /// Return the screen height in pixels.
+    // #[wasm_bindgen(getter)]
     pub fn screen_height(&self) -> u32 {
         DEFAULT_SCREEN_HEIGHT
     }
 
+    /// Return the screen width in pixels.
+    // #[wasm_bindgen(getter)]
     pub fn screen_width(&self) -> u32 {
         DEFAULT_SCREEN_WIDTH
     }
 
+    /// Queue a keyboard scancode for the next frame.
     pub fn key_event(&mut self, scancode: u8, pressed: bool) {
+        // fire_cycle is used to delay the scancode injection.
+        // For WASM, we fire immediately at the current CPU cycle.
         let fire_cycle = self.inner.cpu.cycles();
         self.scancodes.push_back(EmuKeyEvent {
             code: scancode | if pressed { 0x00 } else { 0x80 },
@@ -124,6 +153,7 @@ impl WasmMachine {
         });
     }
 
+    /// Queue a mouse movement event.
     pub fn mouse_move(&mut self, x_rel: i32, y_rel: i32) {
         self.mouse_events.push_back(EmuMouseEvent {
             x_rel,
@@ -132,6 +162,7 @@ impl WasmMachine {
         });
     }
 
+    /// Queue a mouse button event.
     pub fn mouse_button(&mut self, pressed: bool) {
         self.mouse_events.push_back(EmuMouseEvent {
             x_rel: 0,
@@ -140,6 +171,7 @@ impl WasmMachine {
         });
     }
 
+    /// Insert a disk image into the given drive number (0=A:, 1=B:, ...).
     pub fn insert_disk(&mut self, drivenum: usize, data: &[u8]) -> Result<(), JsValue> {
         self.inner
             .insert_disk(drivenum, data.to_vec())
@@ -147,10 +179,12 @@ impl WasmMachine {
         Ok(())
     }
 
+    /// Set the serial baud rate.
     pub fn set_baudrate(&mut self, rate: u32) {
         self.inner.set_baudrate(rate);
     }
 
+    /// Set the boot drive.
     pub fn set_bootdrive(&mut self, drive: u8) {
         use crate::machine::BootDrive;
         let bd = match drive {
@@ -162,16 +196,19 @@ impl WasmMachine {
         self.inner.set_bootdrive(bd);
     }
 
+    /// Toggle MIPS display.
     pub fn set_show_mips(&mut self, show: bool) {
         self.inner.set_show_mips(show);
     }
 
-    pub fn drain_audio_samples(&mut self) -> js_sys::Int16Array {
+    /// Drain the accumulated PC speaker audio samples for this frame.
+    /// Returns an `Int16Array` view into WASM linear memory. Callers should copy promptly.
+    pub fn drain_audio_samples(&mut self) -> js_sys::Float32Array {
         let samples = self.inner.databus.drain_pcspeaker_samples();
-        js_sys::Int16Array::from(&samples[..])
+        js_sys::Float32Array::from(&samples[..])
     }
 
-    pub fn drain_audio_samples_sdl(&mut self) -> Vec<i16> {
+    pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
         self.inner.databus.drain_pcspeaker_samples()
     }
 }

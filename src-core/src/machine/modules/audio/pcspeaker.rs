@@ -5,14 +5,14 @@ pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
 pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
-const PC_SPEAKER_MOVEMENT: i16 = 800;
+const PC_SPEAKER_MOVEMENT: f32 = 800.0 / 32768.0;
 
 #[derive(Debug, Default)]
 pub struct PcSpeaker {
     gate_select: u8,
     gate: [u8; 2usize],
-    amplitude: i16,
-    sample_buffer: Vec<i16>,
+    amplitude: f32,
+    sample_buffer: Vec<f32>,
 }
 
 impl PcSpeaker {
@@ -49,48 +49,48 @@ impl PcSpeaker {
             if self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
                 && self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
             {
-                if self.amplitude < 15000 {
+                if self.amplitude < 15000.0 / 32768.0 {
                     self.amplitude += PC_SPEAKER_MOVEMENT;
                 }
-            } else if self.amplitude > 0 {
+            } else if self.amplitude > 0.0 {
                 self.amplitude -= PC_SPEAKER_MOVEMENT;
             }
         } else {
             if self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
-                if self.amplitude < 15000 {
+                if self.amplitude < 15000.0 / 32768.0 {
                     self.amplitude += PC_SPEAKER_MOVEMENT;
                 }
-            } else if self.amplitude > 0 {
+            } else if self.amplitude > 0.0 {
                 self.amplitude -= PC_SPEAKER_MOVEMENT;
             }
         }
-        if self.amplitude > 15000 {
-            self.amplitude = 15000;
+        if self.amplitude > 15000.0 / 32768.0 {
+            self.amplitude = 15000.0 / 32768.0;
         }
-        if self.amplitude < 0 {
-            self.amplitude = 0;
+        if self.amplitude < 0.0 {
+            self.amplitude = 0.0;
         }
         self.sample_buffer.push(self.amplitude);
     }
 
-    pub fn drain_samples(&mut self) -> Vec<i16> {
+    pub fn drain_samples(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.sample_buffer)
     }
 
-    pub fn amplitude(&self) -> i16 {
+    pub fn amplitude(&self) -> f32 {
         if self.gate_select == PC_SPEAKER_USE_TIMER2 {
             if self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0
                 && self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0
             {
-                5000
+                5000.0 / 32768.0
             } else {
-                -5000
+                -5000.0 / 32768.0
             }
         } else {
             if self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0 {
-                5000
+                5000.0 / 32768.0
             } else {
-                -5000
+                -5000.0 / 32768.0
             }
         }
     }
