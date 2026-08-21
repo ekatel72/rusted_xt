@@ -1,0 +1,21 @@
+[package]
+name = "rusted_xt"
+version = "0.1.0"
+description = "Sdl3 App"
+authors = ["ekatel72"]
+rust-version = "1.77.2"
+edition = "2021"
+
+[lib]
+name = "app_lib"
+
+[build-dependencies]
+
+[dependencies]
+image = "0.25.6"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_yaml = "0.9.34"
+rusted-xt-core = { path = "../src-core" }
+anyhow = "1.0.104"
+toml = "1.0.7"
+log = "0.4.33"
