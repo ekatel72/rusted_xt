@@ -99,8 +99,8 @@ struct _Opl3Slot {
     fbmod: i16,
     mod_: AudioSource,
     prout: i16,
-    eg_rout: i16,
-    eg_out: i16,
+    eg_rout: u16,
+    eg_out: u16,
     eg_gen: EnvelopeGenNum,
     eg_ksl: u8,
     trem: AudioSource,
@@ -161,13 +161,17 @@ struct _Opl3Channel {
     out: [AudioSource; 4usize],
     chtype: ChType,
     f_num: u16,
+    f_num_reg: u16,
     block: u8,
+    block_reg: u8,
     fb: u8,
     con: u8,
     alg: u8,
     ksv: u8,
     cha: u16,
     chb: u16,
+    chc: u16,
+    chd: u16,
     ch_num: u8,
 }
 impl _Opl3Channel {
@@ -178,13 +182,17 @@ impl _Opl3Channel {
             out: std::array::from_fn(|_| AudioSource::default()),
             chtype: ChType::Op2,
             f_num: 0,
+            f_num_reg: 0,
             block: 0,
+            block_reg: 0,
             fb: 0,
             con: 0,
             alg: 0,
             ksv: 0,
             cha: 0,
             chb: 0,
+            chc: 0,
+            chd: 0,
             ch_num: 0,
         }
     }
@@ -198,6 +206,7 @@ pub struct Opl3 {
     eg_timerrem: u8,
     eg_state: u8,
     eg_add: u8,
+    eg_timer_lo: u8,
     newm: u8,
     nts: u8,
     rhy: u8,
@@ -209,7 +218,7 @@ pub struct Opl3 {
     noise: u32,
     #[allow(dead_code)]
     zeromod: i16,
-    mixbuff: [i32; 2usize],
+    mixbuff: [i32; 4usize],
     rm_hh_bit2: u8,
     rm_hh_bit3: u8,
     rm_hh_bit7: u8,
@@ -218,8 +227,8 @@ pub struct Opl3 {
     rm_tc_bit5: u8,
     rateratio: i32,
     samplecnt: i32,
-    oldsamples: [i16; 2usize],
-    samples: [i16; 2usize],
+    oldsamples: [i16; 4usize],
+    samples: [i16; 4usize],
     writebuf_samplecnt: u64,
     writebuf_cur: u32,
     writebuf_last: u32,
@@ -250,6 +259,7 @@ impl Opl3 {
             eg_timerrem: 0,
             eg_state: 0,
             eg_add: 0,
+            eg_timer_lo: 0,
             newm: 0,
             nts: 0,
             rhy: 0,
@@ -260,7 +270,7 @@ impl Opl3 {
             tremoloshift: 0,
             noise: 0,
             zeromod: 0,
-            mixbuff: [0; 2usize],
+            mixbuff: [0; 4usize],
             rm_hh_bit2: 0,
             rm_hh_bit3: 0,
             rm_hh_bit7: 0,
@@ -269,8 +279,8 @@ impl Opl3 {
             rm_tc_bit5: 0,
             rateratio: 0,
             samplecnt: 0,
-            oldsamples: [0; 2usize],
-            samples: [0; 2usize],
+            oldsamples: [0; 4usize],
+            samples: [0; 4usize],
             writebuf_samplecnt: 0,
             writebuf_cur: 0,
             writebuf_last: 0,
@@ -339,19 +349,25 @@ impl Opl3 {
         ret
     }
 
+    pub fn generate_4ch_stream(&mut self, buf1: &mut [f32], buf2: &mut [f32]) {
+        let mut samples: [i16; 4] = [0, 0, 0, 0];
+        let rng = (0..buf1.len()).step_by(2);
+        for i in rng {
+            self.generate_4ch_resampled(&mut samples);
+            buf1[i] = samples[0] as f32 / 32768.0;
+            buf1[i + 1] = samples[1] as f32 / 32768.0;
+            buf2[i] = samples[2] as f32 / 32768.0;
+            buf2[i + 1] = samples[3] as f32 / 32768.0;
+        }
+    }
+
     pub fn generate_stream(&mut self, buf: &mut [f32]) {
-        for chunk in buf.chunks_exact_mut(2) {
+        let rng = (0..buf.len()).step_by(2);
+        for i in rng {
             let mut samples = [0i16; 2];
             self.generate_resampled(&mut samples);
-            chunk[0] = samples[0] as f32 / 32768.0;
-            chunk[1] = samples[1] as f32 / 32768.0;
-        }
-        if buf.len() % 2 != 0 {
-            if let Some(last) = buf.last_mut() {
-                let mut samples = [0i16; 2];
-                self.generate_resampled(&mut samples);
-                *last = samples[0] as f32 / 32768.0;
-            }
+            buf[i] = samples[0] as f32 / 32768.0;
+            buf[i + 1] = samples[1] as f32 / 32768.0;
         }
     }
 
@@ -491,6 +507,7 @@ impl Opl3 {
                         slot_index,
                         field: TargetField::SlotFbmod,
                     };
+                    let slot_index = self.channel[ch_idx].slot_indices[0];
                     let dst_slot1 = self.channel[ch_idx].slot_indices[1];
                     self.slot[dst_slot1].mod_ = AudioSource {
                         slot_index,
@@ -534,7 +551,7 @@ impl Opl3 {
                         field: TargetField::SlotOut,
                     };
                     let slot_index = self.channel[pair_idx].slot_indices[1];
-                    let dst_slot = self.channel[pair_idx].slot_indices[0];
+                    let dst_slot = self.channel[ch_idx].slot_indices[0];
                     self.slot[dst_slot].mod_ = AudioSource {
                         slot_index,
                         field: TargetField::SlotOut,
@@ -706,20 +723,75 @@ impl Opl3 {
         }
     }
 
+    fn channel_update_frequency(&mut self, idx: usize) {
+        let block = self.channel[idx].block;
+        let f_num = self.channel[idx].f_num;
+        let nts = self.nts;
+        self.channel[idx].ksv = (block << 1) | ((f_num >> (0x09 - nts)) as u8 & 0x01);
+        let slot0 = self.channel[idx].slot_indices[0];
+        let slot1 = self.channel[idx].slot_indices[1];
+        self.update_envelope_ksl(slot0);
+        self.update_envelope_ksl(slot1);
+    }
+
+    fn channel_restore_frequency(&mut self, idx: usize) {
+        let f_num_reg = self.channel[idx].f_num_reg;
+        let block_reg = self.channel[idx].block_reg;
+        self.channel[idx].f_num = f_num_reg;
+        self.channel[idx].block = block_reg;
+        self.channel_update_frequency(idx);
+    }
+
+    fn channel_sync_4op(&mut self, idx: usize) {
+        let pair_idx = self.channel[idx].pair_ch_index;
+        let f_num = self.channel[idx].f_num;
+        let block = self.channel[idx].block;
+        self.channel[pair_idx].f_num = f_num;
+        self.channel[pair_idx].block = block;
+        self.channel_update_frequency(pair_idx);
+    }
+
+    fn channel_update_alg(&mut self, idx: usize) {
+        let con = self.channel[idx].con;
+        self.channel[idx].alg = con;
+        let pair_idx = self.channel[idx].pair_ch_index;
+        let pair_con = self.channel[pair_idx].con;
+        let chtype = self.channel[idx].chtype;
+        match chtype {
+            ChType::Op4 => {
+                self.channel[pair_idx].alg = 0x04 | (con << 1) | pair_con;
+                self.channel[idx].alg = 0x08;
+                self.set_channel_alg(pair_idx, false);
+            }
+            ChType::Op4_2 => {
+                self.channel[idx].alg = 0x04 | (pair_con << 1) | con;
+                self.channel[pair_idx].alg = 0x08;
+                self.set_channel_alg(idx, false);
+            }
+            _ => {
+                self.set_channel_alg(idx, false);
+            }
+        }
+    }
+
     fn set_channel_4op(&mut self, data: u8) {
         for bit in 0u8..6 {
             let mut chnum = bit;
             if bit >= 3 {
                 chnum += 9 - 3;
             }
-
             let idx = chnum as usize;
             if ((data >> bit) & 0x01) != 0 {
                 self.channel[idx].chtype = ChType::Op4;
                 self.channel[idx + 3].chtype = ChType::Op4_2;
+                self.channel_sync_4op(idx);
+                self.channel_update_alg(idx);
             } else {
                 self.channel[idx].chtype = ChType::Op2;
                 self.channel[idx + 3].chtype = ChType::Op2;
+                self.channel_restore_frequency(idx + 3);
+                self.channel_update_alg(idx);
+                self.channel_update_alg(idx + 3);
             }
         }
     }
@@ -774,35 +846,29 @@ impl Opl3 {
     }
 
     fn write_channel_a0(&mut self, ch_idx: usize, data: u8) {
-        let newm = self.newm;
-        let nts = self.nts;
-        let chtype = {
-            let channel = &mut self.channel[ch_idx];
-            let chtype = channel.chtype;
-            if newm != 0 && chtype == ChType::Op4_2 {
-                return;
-            }
-            channel.f_num = (channel.f_num & 0x300) | data as u16;
-            channel.ksv = (channel.block << 1) | ((channel.f_num >> (0x09 - nts)) & 0x01) as u8;
-            chtype
-        };
-        let slot0 = self.channel[ch_idx].slot_indices[0];
-        let slot1 = self.channel[ch_idx].slot_indices[1];
-        self.update_envelope_ksl(slot0);
-        self.update_envelope_ksl(slot1);
-        if newm != 0 && chtype == ChType::Op4 {
-            {
-                let pair_idx = self.channel[ch_idx].pair_ch_index;
-                let f_num = self.channel[ch_idx].f_num;
-                let ksv = self.channel[ch_idx].ksv;
-                self.channel[pair_idx].f_num = f_num;
-                self.channel[pair_idx].ksv = ksv;
-            }
-            let pair_idx = self.channel[ch_idx].pair_ch_index;
-            let pair_slot0 = self.channel[pair_idx].slot_indices[0];
-            let pair_slot1 = self.channel[pair_idx].slot_indices[1];
-            self.update_envelope_ksl(pair_slot0);
-            self.update_envelope_ksl(pair_slot1);
+        let f_num_reg = self.channel[ch_idx].f_num_reg;
+        self.channel[ch_idx].f_num_reg = (f_num_reg & 0x300) | data as u16;
+        let chtype = self.channel[ch_idx].chtype;
+        if chtype == ChType::Op4_2 {
+            return;
+        }
+        self.channel_restore_frequency(ch_idx);
+        if chtype == ChType::Op4 {
+            self.channel_sync_4op(ch_idx);
+        }
+    }
+
+    fn write_channel_b0(&mut self, ch_idx: usize, data: u8) {
+        let f_num_reg = self.channel[ch_idx].f_num_reg;
+        self.channel[ch_idx].f_num_reg = (f_num_reg & 0xff) | ((data as u16 & 0x03) << 8);
+        self.channel[ch_idx].block_reg = (data >> 2) & 0x07;
+        let chtype = self.channel[ch_idx].chtype;
+        if chtype == ChType::Op4_2 {
+            return;
+        }
+        self.channel_restore_frequency(ch_idx);
+        if chtype == ChType::Op4 {
+            self.channel_sync_4op(ch_idx);
         }
     }
 
@@ -859,7 +925,7 @@ impl Opl3 {
                 slot_index,
                 field: TargetField::SlotOut,
             };
-            let slot_index = self.channel[7].slot_indices[0];
+            let slot_index = self.channel[8].slot_indices[0];
             self.channel[8].out[0] = AudioSource {
                 slot_index,
                 field: TargetField::SlotOut,
@@ -868,7 +934,7 @@ impl Opl3 {
                 slot_index,
                 field: TargetField::SlotOut,
             };
-            let slot_index = self.channel[7].slot_indices[1];
+            let slot_index = self.channel[8].slot_indices[1];
             self.channel[8].out[2] = AudioSource {
                 slot_index,
                 field: TargetField::SlotOut,
@@ -919,79 +985,33 @@ impl Opl3 {
             for chnum in 6..9 {
                 self.channel[chnum].chtype = ChType::Op2;
                 self.set_channel_alg(chnum, false);
-                self.keyoff_envelope(chnum, 0, true, Egk::Drum);
-                self.keyoff_envelope(chnum, 1, true, Egk::Drum);
+                self.keyoff_envelope(chnum, 0, false, Egk::Drum);
+                self.keyoff_envelope(chnum, 1, false, Egk::Drum);
             }
-        }
-    }
-
-    fn write_channel_b0(&mut self, ch_idx: usize, data: u8) {
-        let newm = self.newm;
-        let nts = self.nts;
-        let chtype = {
-            let channel = &mut self.channel[ch_idx];
-            let chtype = channel.chtype;
-            if newm != 0 && chtype == ChType::Op4_2 {
-                return;
-            }
-            channel.f_num = (channel.f_num & 0xff) | (((data & 0x03) as u16) << 8);
-            channel.block = (data >> 2) & 0x07;
-            channel.ksv = (channel.block << 1) | ((channel.f_num >> (0x09 - nts)) & 0x01) as u8;
-            chtype
-        };
-        let slot0 = self.channel[ch_idx].slot_indices[0];
-        let slot1 = self.channel[ch_idx].slot_indices[1];
-        self.update_envelope_ksl(slot0);
-        self.update_envelope_ksl(slot1);
-        if newm != 0 && chtype == ChType::Op4 {
-            {
-                let f_num = self.channel[ch_idx].f_num;
-                let block = self.channel[ch_idx].block;
-                let ksv = self.channel[ch_idx].ksv;
-                let pair_idx = self.channel[ch_idx].pair_ch_index;
-                self.channel[pair_idx].f_num = f_num;
-                self.channel[pair_idx].block = block;
-                self.channel[pair_idx].ksv = ksv;
-            }
-            let pair_idx = self.channel[ch_idx].pair_ch_index;
-            let pair_slot0 = self.channel[pair_idx].slot_indices[0];
-            let pair_slot1 = self.channel[pair_idx].slot_indices[1];
-            self.update_envelope_ksl(pair_slot0);
-            self.update_envelope_ksl(pair_slot1);
         }
     }
 
     fn keyon_channel(&mut self, ch_idx: usize) {
-        if self.newm != 0 {
-            let chtype = self.channel[ch_idx].chtype;
-            if chtype == ChType::Op4 {
-                self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
-                self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
-                self.keyon_envelope(ch_idx, 0, true, Egk::Norm);
-                self.keyon_envelope(ch_idx, 1, true, Egk::Norm);
-            } else if chtype == ChType::Op2 || self.channel[ch_idx].chtype == ChType::Drum {
-                self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
-                self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
-            }
-        } else {
+        let chtype = self.channel[ch_idx].chtype;
+        if chtype == ChType::Op4 {
+            self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
+            self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
+            self.keyon_envelope(ch_idx, 0, true, Egk::Norm);
+            self.keyon_envelope(ch_idx, 1, true, Egk::Norm);
+        } else if chtype == ChType::Op2 || self.channel[ch_idx].chtype == ChType::Drum {
             self.keyon_envelope(ch_idx, 0, false, Egk::Norm);
             self.keyon_envelope(ch_idx, 1, false, Egk::Norm);
         }
     }
 
     fn keyoff_channel(&mut self, ch_idx: usize) {
-        if self.newm != 0 {
-            let chtype = self.channel[ch_idx].chtype;
-            if chtype == ChType::Op4 {
-                self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
-                self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
-                self.keyoff_envelope(ch_idx, 0, true, Egk::Norm);
-                self.keyoff_envelope(ch_idx, 1, true, Egk::Norm);
-            } else if chtype == ChType::Op2 || chtype == ChType::Drum {
-                self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
-                self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
-            }
-        } else {
+        let chtype = self.channel[ch_idx].chtype;
+        if chtype == ChType::Op4 {
+            self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
+            self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
+            self.keyoff_envelope(ch_idx, 0, true, Egk::Norm);
+            self.keyoff_envelope(ch_idx, 1, true, Egk::Norm);
+        } else if chtype == ChType::Op2 || chtype == ChType::Drum {
             self.keyoff_envelope(ch_idx, 0, false, Egk::Norm);
             self.keyoff_envelope(ch_idx, 1, false, Egk::Norm);
         }
@@ -1027,10 +1047,14 @@ impl Opl3 {
         if self.newm != 0 {
             self.channel[ch_idx].cha = if (data >> 4) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chb = if (data >> 5) & 0x01 != 0 { !0 } else { 0 };
+            self.channel[ch_idx].chc = if (data >> 6) & 0x01 != 0 { !0 } else { 0 };
+            self.channel[ch_idx].chd = if (data >> 7) & 0x01 != 0 { !0 } else { 0 };
         } else {
             let v = !0 as u16;
             self.channel[ch_idx].cha = v;
             self.channel[ch_idx].chb = v;
+            self.channel[ch_idx].chc = 0;
+            self.channel[ch_idx].chd = 0;
         }
     }
 
@@ -1058,11 +1082,13 @@ impl Opl3 {
             .get(self.slot[slot_idx].reg_ksl as usize)
             .unwrap_or(&0);
         let eg_rout = self.slot[slot_idx].eg_rout;
-        let reg_tl = self.slot[slot_idx].reg_tl as i16;
-        let eg_ksl = self.slot[slot_idx].eg_ksl as i16;
+        let reg_tl = self.slot[slot_idx].reg_tl as u16;
+        let eg_ksl = self.slot[slot_idx].eg_ksl as u16;
         let target: AudioSource = self.slot[slot_idx].trem;
-        let trem = self.target_to_value(target);
-        self.slot[slot_idx].eg_out = eg_rout + (reg_tl << 2) + (eg_ksl >> *sft) + trem;
+        let trem = self.target_to_value(target) as u16;
+        self.slot[slot_idx].eg_out =
+            (eg_rout as u32 + ((reg_tl as u32) << 2) + ((eg_ksl as u32) >> *sft) + trem as u32)
+                as u16;
 
         let eg_gen = self.slot[slot_idx].eg_gen;
         let slot_key = self.slot[slot_idx].key;
@@ -1107,15 +1133,14 @@ impl Opl3 {
                         14 => shift = rate_lo & 0x01,
                         _ => {}
                     }
-                } else {
-                    shift = (rate_hi & 0x03)
-                        + EG_INCSTEP[rate_lo as usize][(self.timer & 0x03) as usize];
-                    if shift & 0x04 != 0 {
-                        shift = 0x03;
-                    }
-                    if shift == 0 {
-                        shift = self.eg_state;
-                    }
+                }
+            } else {
+                shift = (rate_hi & 0x03) + EG_INCSTEP[rate_lo as usize][self.eg_timer_lo as usize];
+                if shift & 0x04 != 0 {
+                    shift = 0x03;
+                }
+                if shift == 0 {
+                    shift = self.eg_state;
                 }
             }
         }
@@ -1140,12 +1165,12 @@ impl Opl3 {
                 if eg_rout == 0 {
                     self.slot[slot_idx].eg_gen = EnvelopeGenNum::Decay;
                 } else if slot_key != 0 && shift > 0 && rate_hi != 0x0f {
-                    eg_inc = ((!eg_rout) << shift) >> 4;
+                    eg_inc = !eg_rout >> (4 - shift);
                 }
             }
             EnvelopeGenNum::Decay => {
                 let eg_rout = self.slot[slot_idx].eg_rout;
-                let reg_sl = self.slot[slot_idx].reg_sl as i16;
+                let reg_sl = self.slot[slot_idx].reg_sl as u16;
                 if (eg_rout >> 4) == reg_sl {
                     self.slot[slot_idx].eg_gen = EnvelopeGenNum::Sustain;
                 } else if eg_off == 0 && reset == 0 && shift > 0 {
@@ -1187,13 +1212,9 @@ impl Opl3 {
             if (vibpos & 4) != 0 {
                 range = -range;
             }
-            if range < 0 {
-                f_num -= range as u16
-            } else {
-                f_num += range as u16
-            }
+            f_num = (f_num as i32 + range as i32) as u16;
         }
-        let basefreq = (f_num << self.channel[ch_idx].block) >> 1;
+        let basefreq = ((f_num as u32) << self.channel[ch_idx].block) >> 1;
         let phase = (self.slot[slot_idx].pg_phase >> 9) as u16;
         let pg_reset = self.slot[slot_idx].pg_reset;
         if pg_reset != 0 {
@@ -1203,7 +1224,9 @@ impl Opl3 {
         if idx >= MT.len() {
             return;
         }
-        self.slot[slot_idx].pg_phase += ((basefreq * MT[idx] as u16) >> 1) as u32;
+        self.slot[slot_idx].pg_phase = self.slot[slot_idx]
+            .pg_phase
+            .wrapping_add(((basefreq.wrapping_mul(MT[idx] as u32)) >> 1) as u32);
         // Rhythm mode
         let noise = self.noise;
         self.slot[slot_idx].pg_phase_out = phase;
@@ -1264,78 +1287,67 @@ impl Opl3 {
         }
     }
 
-    fn generate(&mut self) {
-        let v = self.clip_sample(1);
-        self.samples[1] = v;
+    #[allow(unused)]
+    fn generate(&mut self, buf: &mut [i16; 2]) {
+        let mut samples: [i16; 4] = [0, 0, 0, 0];
+        self.generate_4ch(&mut samples);
+        buf[0] = samples[0];
+        buf[1] = samples[1];
+    }
 
-        // if self.writebuf_samplecnt % 49716 == 0 {
-        //     // 約1秒毎
-        //     eprintln!(
-        //         "OPLSec s0: eg_rout={:03X} eg_out={:04X} gen={:?} out={}",
-        //         self.slot[0].eg_rout, self.slot[0].eg_out, self.slot[0].eg_gen, self.slot[0].out
-        //     );
-        //     eprintln!(
-        //         "OPLSec s3: eg_rout={:03X} eg_out={:04X} gen={:?} out={}",
-        //         self.slot[3].eg_rout, self.slot[3].eg_out, self.slot[3].eg_gen, self.slot[3].out
-        //     );
-        //     eprintln!(
-        //         "OPLSec mix={} samples=[{},{}]",
-        //         self.mixbuff[0], self.samples[0], self.samples[1]
-        //     );
-        // }
-        for i in 0usize..15 {
-            self.calc_slot_fb(i);
-            self.calc_envelope(i);
-            self.generate_phase(i);
-            self.generate_slot(i);
+    fn process_slot(&mut self, slot_idx: usize) {
+        self.calc_slot_fb(slot_idx);
+        self.calc_envelope(slot_idx);
+        self.generate_phase(slot_idx);
+        self.generate_slot(slot_idx);
+    }
+
+    fn generate_4ch(&mut self, buf4: &mut [i16; 4]) {
+        buf4[1] = self.clip_sample(1);
+        buf4[3] = self.clip_sample(3);
+        for slot_idx in 0..15 {
+            self.process_slot(slot_idx);
         }
-
-        self.mixbuff[0] = 0;
-        for i in 0..NUM_CHANNELS {
-            let mut accm: i16 = 0;
+        let mut mix: [i32; 2] = [0, 0];
+        for ch_idx in 0..18 {
+            let mut accm: i32 = 0;
             for k in 0..4 {
-                let target = self.channel[i].out[k];
-                accm += self.target_to_value(target);
+                let target = self.channel[ch_idx].out[k];
+                accm += self.target_to_value(target) as i32;
             }
-            let cha = self.channel[i].cha as i16;
-            self.mixbuff[0] += ((accm & cha) as i32) * 8;
+            mix[0] += ((accm as i16) & self.channel[ch_idx].cha as i16) as i32;
+            mix[1] += ((accm as i16) & self.channel[ch_idx].chc as i16) as i32;
+        }
+        self.mixbuff[0] = mix[0];
+        self.mixbuff[2] = mix[1];
+
+        for slot_idx in 15..18 {
+            self.process_slot(slot_idx);
         }
 
-        for i in 15..18 {
-            self.calc_slot_fb(i);
-            self.calc_envelope(i);
-            self.generate_phase(i);
-            self.generate_slot(i);
+        buf4[0] = self.clip_sample(0);
+        buf4[2] = self.clip_sample(2);
+
+        for slot_idx in 18..33 {
+            self.process_slot(slot_idx);
         }
 
-        let v = self.clip_sample(0);
-        self.samples[0] = v;
-
-        for i in 18..33 {
-            self.calc_slot_fb(i);
-            self.calc_envelope(i);
-            self.generate_phase(i);
-            self.generate_slot(i);
-        }
-
-        self.mixbuff[1] = 0;
-        for i in 0..NUM_CHANNELS {
-            let mut accm: i16 = 0;
+        let mut mix: [i32; 2] = [0, 0];
+        for ch_idx in 0..18 {
+            let mut accm: i32 = 0;
             for k in 0..4 {
-                let target = self.channel[i].out[k];
-                accm += self.target_to_value(target);
+                let target = self.channel[ch_idx].out[k];
+                accm += self.target_to_value(target) as i32;
             }
-            let chb = self.channel[i].chb as i16;
-            self.mixbuff[1] += ((accm & chb) as i32) * 8;
+            mix[0] += ((accm as i16) & self.channel[ch_idx].chb as i16) as i32;
+            mix[1] += ((accm as i16) & self.channel[ch_idx].chd as i16) as i32;
         }
+        self.mixbuff[1] = mix[0];
+        self.mixbuff[3] = mix[1];
 
-        for i in 33..NUM_SLOTS {
-            self.calc_slot_fb(i);
-            self.calc_envelope(i);
-            self.generate_phase(i);
-            self.generate_slot(i);
+        for slot_idx in 33..36 {
+            self.process_slot(slot_idx);
         }
-
         if (self.timer & 0x3f) == 0x3f {
             let tremolopos = self.tremolopos;
             self.tremolopos = (tremolopos + 1) % 210;
@@ -1358,17 +1370,14 @@ impl Opl3 {
         let t1 = self.timer.wrapping_add(1);
         self.timer = t1;
 
-        self.eg_add = 0;
-        if self.eg_timer != 0 {
-            let mut shift: u8 = 0;
-            while shift < NUM_SLOTS as u8 && ((self.eg_timer >> shift) & 1) == 0 {
+        if self.eg_state != 0 {
+            let mut shift = 0;
+            while shift < 13 && ((self.eg_timer >> shift) & 1) == 0 {
                 shift += 1;
             }
-            if shift > 12 {
-                self.eg_add = 0;
-            } else {
-                self.eg_add = shift + 1;
-            }
+            self.eg_add = if shift > 12 { 0 } else { shift + 1 };
+            let eg_timer_u8 = self.eg_timer as u8;
+            self.eg_timer_lo = eg_timer_u8 & 0x3;
         }
 
         let eg_timerrem = self.eg_timerrem;
@@ -1430,25 +1439,36 @@ impl Opl3 {
         self.writebuf_samplecnt += 1;
     }
 
-    fn generate_resampled(&mut self, buf: &mut [i16; 2]) {
+    fn generate_4ch_resampled(&mut self, buf4: &mut [i16; 4]) {
         let mut samplecnt = self.samplecnt;
         let rateratio = self.rateratio;
+        let mut samples: [i16; 4] = [0, 0, 0, 0];
         while samplecnt >= rateratio {
             self.oldsamples[0] = self.samples[0];
             self.oldsamples[1] = self.samples[1];
-            self.generate();
+            self.oldsamples[2] = self.samples[2];
+            self.oldsamples[3] = self.samples[3];
+            self.generate_4ch(&mut samples);
+            self.samples[0] = samples[0];
+            self.samples[1] = samples[1];
+            self.samples[2] = samples[2];
+            self.samples[3] = samples[3];
             samplecnt -= rateratio;
         }
-        if rateratio > 0 {
-            buf[0] = ((self.oldsamples[0] as i32 * (rateratio - samplecnt)
-                + self.samples[0] as i32 * samplecnt)
-                / rateratio) as i16;
-            buf[1] = ((self.oldsamples[1] as i32 * (rateratio - samplecnt)
-                + self.samples[1] as i32 * samplecnt)
+        for i in 0..4 {
+            buf4[i] = ((self.oldsamples[i] as i32 * (rateratio - samplecnt)
+                + self.samples[i] as i32 * samplecnt)
                 / rateratio) as i16;
         }
         samplecnt += 1 << RSM_FRAC;
         self.samplecnt = samplecnt;
+    }
+
+    fn generate_resampled(&mut self, buf: &mut [i16; 2]) {
+        let mut samples: [i16; 4] = [0, 0, 0, 0];
+        self.generate_4ch_resampled(&mut samples);
+        buf[0] = samples[0];
+        buf[1] = samples[1];
     }
 
     fn reset(&mut self, samplerate: u32) {
@@ -1465,11 +1485,11 @@ impl Opl3 {
             self.channel[channum].slot_indices[0] = idx;
             self.channel[channum].slot_indices[1] = idx + 3;
             self.slot[idx].ch_index = channum;
-
-            let ii = min(idx + 3, self.slot.len() - 1); // I think it's necessary
+            let ii = min(idx + 3, self.slot.len() - 1);
             self.slot[ii].ch_index = channum;
+
             if (channum % 9) < 3 {
-                let kk = min(channum + 3, self.channel.len() - 1); // I think it's necessary
+                let kk = min(channum + 3, self.channel.len() - 1);
                 self.channel[channum].pair_ch_index = kk;
             } else if (channum % 9) < 6 {
                 self.channel[channum].pair_ch_index = channum - 3;
