@@ -305,6 +305,7 @@ impl DataBus {
 
     pub fn update_timing(&mut self, cpu_cycles: u64) {
         self.timing.update(cpu_cycles);
+        self.opl3.update_timer(cpu_cycles, self.timing.freq());
     }
 
     pub fn remaining_cycles(&self) -> u64 {

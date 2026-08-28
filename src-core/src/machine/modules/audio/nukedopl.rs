@@ -1,13 +1,16 @@
-use core::cmp::{max, min};
-
-use crate::machine::{
-    modules::audio::envelope::Envelope,
-    ports::{PortsCalleeId, PortsPair},
-};
 use crate::types::SAMPLE_RATE;
+use crate::{
+    machine::{
+        modules::audio::envelope::Envelope,
+        ports::{PortsCalleeId, PortsPair},
+    },
+    types::DEFAULT_FREQUENCY,
+};
+use core::cmp::{max, min};
 
 const NUM_SLOTS: usize = 36;
 pub(crate) const NUM_CHANNELS: usize = 18;
+const OPL_CYCLES_PER_SAMPLE: u64 = 288;
 
 #[repr(u8)]
 #[derive(Copy, Default, Clone, Debug, PartialEq)]
@@ -104,8 +107,8 @@ struct _Opl3Slot {
     eg_gen: EnvelopeGenNum,
     eg_ksl: u8,
     trem: AudioSource,
-    reg_vib: u8,
-    reg_type: u8,
+    reg_vib: bool,
+    reg_type: bool,
     reg_ksr: u8,
     reg_mult: u8,
     reg_ksl: u8,
@@ -134,8 +137,8 @@ impl _Opl3Slot {
             eg_gen: EnvelopeGenNum::Attack,
             eg_ksl: 0,
             trem: AudioSource::default(),
-            reg_vib: 0,
-            reg_type: 0,
+            reg_vib: false,
+            reg_type: false,
             reg_ksr: 0,
             reg_mult: 0,
             reg_ksl: 0,
@@ -207,7 +210,7 @@ pub struct Opl3 {
     eg_state: u8,
     eg_add: u8,
     eg_timer_lo: u8,
-    newm: u8,
+    newm: bool,
     nts: u8,
     rhy: u8,
     vibpos: u8,
@@ -216,8 +219,6 @@ pub struct Opl3 {
     tremolopos: u8,
     tremoloshift: u8,
     noise: u32,
-    #[allow(dead_code)]
-    zeromod: i16,
     mixbuff: [i32; 4usize],
     rm_hh_bit2: u8,
     rm_hh_bit3: u8,
@@ -247,6 +248,9 @@ pub struct Opl3 {
     timer2_enabled: bool,
     timer1_masked: bool,
     timer2_masked: bool,
+    last_cpu_cycles: u64,
+    timer1_cycle_accum: u64,
+    timer2_cycle_accum: u64,
 }
 
 impl Opl3 {
@@ -260,7 +264,7 @@ impl Opl3 {
             eg_state: 0,
             eg_add: 0,
             eg_timer_lo: 0,
-            newm: 0,
+            newm: false,
             nts: 0,
             rhy: 0,
             vibpos: 0,
@@ -269,7 +273,6 @@ impl Opl3 {
             tremolopos: 0,
             tremoloshift: 0,
             noise: 0,
-            zeromod: 0,
             mixbuff: [0; 4usize],
             rm_hh_bit2: 0,
             rm_hh_bit3: 0,
@@ -298,6 +301,9 @@ impl Opl3 {
             timer2_enabled: false,
             timer1_masked: false,
             timer2_masked: false,
+            last_cpu_cycles: 0,
+            timer1_cycle_accum: 0,
+            timer2_cycle_accum: 0,
         }
     }
 
@@ -319,10 +325,16 @@ impl Opl3 {
                 self.port = (value as u16) | if portnum == 0x38A { 0x100 } else { 0 };
             }
             0x389 | 0x38B => {
-                if self.port == 0x04 {
+                let port = self.port;
+                if port == 0x04 {
                     self.data4 = value;
                 }
-                self.write_reg_buffered(value);
+                // Timer  control registers should take effect immediately for detection routines
+                if port == 0x02 || port == 0x03 || port == 0x04 {
+                    self.write_reg(port, value);
+                } else {
+                    self.write_reg_buffered(value);
+                }
             }
             _ => {}
         }
@@ -347,6 +359,45 @@ impl Opl3 {
             ret |= 0x80;
         }
         ret
+    }
+
+    pub fn update_timer(&mut self, cpu_cycles: u64, cpu_freq_hz: u64) {
+        let delta_cycles = cpu_cycles.saturating_sub(self.last_cpu_cycles);
+        self.last_cpu_cycles = cpu_cycles;
+        if delta_cycles == 0 || cpu_freq_hz == 0 {
+            return;
+        }
+        let adjusted_cycles = (delta_cycles * DEFAULT_FREQUENCY) / cpu_freq_hz;
+
+        // Timer 1
+        if self.timer1_enabled {
+            self.timer1_cycle_accum += adjusted_cycles;
+            let timer1_tick_cycles = OPL_CYCLES_PER_SAMPLE * 4;
+            while self.timer1_cycle_accum >= timer1_tick_cycles {
+                self.timer1_cycle_accum -= timer1_tick_cycles;
+                if self.timer1_counter > 1 {
+                    self.timer1_counter -= 1;
+                } else {
+                    self.timer1_overflow = true;
+                    self.timer1_counter = 256 - self.timer1_preset as u64;
+                }
+            }
+        }
+
+        // Timer 2
+        if self.timer2_enabled {
+            self.timer2_cycle_accum += adjusted_cycles;
+            let timer2_tick_cycles = OPL_CYCLES_PER_SAMPLE * 16;
+            while self.timer2_cycle_accum >= timer2_tick_cycles {
+                self.timer2_cycle_accum -= timer2_tick_cycles;
+                if self.timer2_counter > 1 {
+                    self.timer2_counter -= 1;
+                } else {
+                    self.timer2_overflow = true;
+                    self.timer2_counter = 256 - self.timer2_preset as u64;
+                }
+            }
+        }
     }
 
     pub fn generate_4ch_stream(&mut self, buf1: &mut [f32], buf2: &mut [f32]) {
@@ -381,7 +432,7 @@ impl Opl3 {
                 if high != 0 {
                     match low {
                         0x04 => self.set_channel_4op(v),
-                        0x05 => self.newm = v & 0x01,
+                        0x05 => self.newm = (v & 0x01) != 0,
                         _ => {}
                     }
                 } else {
@@ -411,12 +462,19 @@ impl Opl3 {
                                 self.timer1_overflow = false;
                                 self.timer2_overflow = false;
                             }
+                            // Reset counter when timer is stopped
+                            if !self.timer1_enabled {
+                                self.timer1_counter = 0;
+                            }
+                            if !self.timer2_enabled {
+                                self.timer2_counter = 0;
+                            }
                             // If timer is started and currently 0, reload preset
                             if self.timer1_enabled && self.timer1_counter == 0 {
-                                self.timer1_counter = (256 - self.timer1_preset as u64) * 4;
+                                self.timer1_counter = 256 - self.timer1_preset as u64;
                             }
                             if self.timer2_enabled && self.timer2_counter == 0 {
-                                self.timer2_counter = (256 - self.timer2_preset as u64) * 16;
+                                self.timer2_counter = 256 - self.timer2_preset as u64;
                             }
                         }
                         0x08 => self.nts = (v >> 6) & 0x01,
@@ -806,8 +864,8 @@ impl Opl3 {
         } else {
             slot.trem = AudioSource::default();
         }
-        slot.reg_vib = (data >> 6) & 0x01;
-        slot.reg_type = (data >> 5) & 0x01;
+        slot.reg_vib = ((data >> 6) & 0x01) != 0;
+        slot.reg_type = ((data >> 5) & 0x01) != 0;
         slot.reg_ksr = (data >> 4) & 0x01;
         slot.reg_mult = data & 0x0f;
     }
@@ -840,7 +898,7 @@ impl Opl3 {
         let newm = self.newm;
         let slot = &mut self.slot[slot_idx];
         slot.reg_wf = data & 0x07;
-        if newm == 0x00 {
+        if !newm {
             slot.reg_wf &= 0x03;
         }
     }
@@ -1022,7 +1080,7 @@ impl Opl3 {
         self.channel[ch_idx].con = data & 0x01;
         let con = self.channel[ch_idx].con;
         self.channel[ch_idx].alg = con;
-        if self.newm != 0 {
+        if self.newm {
             let chtype = self.channel[ch_idx].chtype;
             if chtype == ChType::Op4 {
                 let pair_idx = self.channel[ch_idx].pair_ch_index;
@@ -1044,7 +1102,7 @@ impl Opl3 {
         } else {
             self.set_channel_alg(ch_idx, false);
         }
-        if self.newm != 0 {
+        if self.newm {
             self.channel[ch_idx].cha = if (data >> 4) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chb = if (data >> 5) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chc = if (data >> 6) & 0x01 != 0 { !0 } else { 0 };
@@ -1101,7 +1159,7 @@ impl Opl3 {
                 EnvelopeGenNum::Decay => self.slot[slot_idx].reg_dr,
                 EnvelopeGenNum::Sustain => {
                     let reg_type = self.slot[slot_idx].reg_type;
-                    if reg_type == 0 {
+                    if !reg_type {
                         self.slot[slot_idx].reg_rr
                     } else {
                         0
@@ -1198,7 +1256,7 @@ impl Opl3 {
         let mut f_num = self.channel[ch_idx].f_num;
 
         let reg_vib = self.slot[slot_idx].reg_vib;
-        if reg_vib != 0 {
+        if reg_vib {
             let mut range = (f_num >> 7) as i16 & 7;
             let vibpos = self.vibpos;
 
@@ -1395,30 +1453,6 @@ impl Opl3 {
         }
 
         self.eg_state ^= 1;
-
-        // Timer 1: ~80us -> decrement every 4 samples
-        if self.timer1_enabled {
-            if self.timer1_counter > 0 {
-                self.timer1_counter -= 1;
-            }
-            if self.timer1_counter == 0 {
-                self.timer1_overflow = true;
-                // reload
-                self.timer1_counter = (256 - self.timer1_preset as u64) * 4;
-            }
-        }
-
-        // Timer 2: ~320us -> decrement every 16 samples
-        if self.timer2_enabled {
-            if self.timer2_counter > 0 {
-                self.timer2_counter -= 1;
-            }
-            if self.timer2_counter == 0 {
-                self.timer2_overflow = true;
-                // reload
-                self.timer2_counter = (256 - self.timer2_preset as u64) * 16;
-            }
-        }
 
         loop {
             let idx: usize = min(self.writebuf_cur as usize, OPL_WRITEBUF_SIZE as usize - 1);
