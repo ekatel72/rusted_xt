@@ -1,5 +1,5 @@
 use crate::config::ConfigLoader;
-use crate::sdlaudio::{AudioRingBuffer, SdlAudio};
+use crate::sdlaudio::SdlAudio;
 use crate::sdlconsole::SdlConsole;
 use anyhow::Result;
 use rusted_xt_core::input_adapter::InputAdapter;
@@ -21,7 +21,7 @@ fn emulator_thread(
     mouse_events: Arc<Mutex<VecDeque<EmuMouseEvent>>>,
     framesync: Arc<FrameSync>,
     running: Arc<AtomicBool>,
-    audio_ring: Arc<AudioRingBuffer>,
+    mut sdl_audio: SdlAudio,
 ) {
     while running.load(Ordering::Relaxed) {
         let mut sc = scancodes.lock().unwrap();
@@ -32,8 +32,8 @@ fn emulator_thread(
         let fb = machine.render_screen_sdl();
         let _ = frame_tx.send(fb);
         let samples = machine.drain_audio_samples_sdl();
-        if !samples.is_empty() {
-            audio_ring.write(&samples);
+        if let Err(e) = sdl_audio.stream.get_mut().unwrap().put_data_f32(&samples) {
+            log::warn!("Audio push error: {:?}", e);
         }
         framesync.wait_main_done();
     }
@@ -72,7 +72,6 @@ pub fn emulator_main() -> Result<()> {
     let context = sdl3::init().unwrap();
     let mut console = SdlConsole::new(title, context.clone());
     let mut sdl_audio = SdlAudio::new();
-    let audio_ring = sdl_audio.ring.clone();
     sdl_audio.init(context);
 
     let running = Arc::new(AtomicBool::new(true));
@@ -93,7 +92,7 @@ pub fn emulator_main() -> Result<()> {
             mouse_events_emu,
             fsync_emu,
             running_emu,
-            audio_ring,
+            sdl_audio,
         );
     });
     let target_frame_duration = Duration::from_secs(1) / FPS as u32;

@@ -71,6 +71,7 @@ impl PcSpeaker {
             self.amplitude = 0.0;
         }
         self.sample_buffer.push(self.amplitude);
+        self.sample_buffer.push(self.amplitude);
     }
 
     pub fn drain_samples(&mut self) -> Vec<f32> {
