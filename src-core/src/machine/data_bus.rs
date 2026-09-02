@@ -2,7 +2,10 @@ use crate::{
     machine::{
         chipset::{i8255::I8255Response, pit8253::Pit8253Response},
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
-        modules::{audio::blaster::BlasterResponse, input::mouse::MouseResponse},
+        modules::{
+            audio::{blaster::BlasterResponse, pcspeaker::PC_SPEAKER_GATE_TIMER2},
+            input::mouse::MouseResponse,
+        },
         rtc_init, PortsPair,
     },
     types::{ConsoleEvent, Timer, TimerCalleeId, TimerRequest, POST_PORT},
@@ -22,9 +25,7 @@ use super::{
         audio::{
             blaster::Blaster,
             nukedopl::Opl3,
-            pcspeaker::{
-                PcSpeaker, PC_SPEAKER_GATE_DIRECT, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2,
-            },
+            pcspeaker::{PcSpeaker, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2},
         },
         disk::biosdisk::{BiosDisk, BootDrive, Disk, DiskAccessError},
         input::mouse::Mouse,
@@ -183,8 +184,10 @@ impl DataBus {
         self.uart[idx].rxdata(value)
     }
 
-    pub fn pcspeaker_tick(&mut self) {
-        self.pcspeaker.tick();
+    pub fn pcspeaker_tick_with_pit_response(&mut self, pit_response: &Pit8253Response) {
+        let cpu_cycles = self.timing.cycles();
+        let cpu_freq = self.timing.freq();
+        self.pcspeaker.tick(cpu_cycles, cpu_freq, pit_response);
     }
 
     pub fn drain_pcspeaker_samples(&mut self) -> Vec<f32> {
@@ -520,8 +523,12 @@ impl DataBus {
                                 } else {
                                     self.pcspeaker.select_gate(PC_SPEAKER_USE_DIRECT);
                                 }
+                                let cycles = self.timing.cycles();
+                                self.pcspeaker.record_direct_event(cycles, req.direct_gate);
+
+                                let timer2_gate = if req.use_timer2 { 1 } else { 0 };
                                 self.pcspeaker
-                                    .set_gate_state(PC_SPEAKER_GATE_DIRECT, req.direct_gate);
+                                    .set_gate_state(PC_SPEAKER_GATE_TIMER2, timer2_gate);
                             }
                         }
                     }
@@ -635,8 +642,6 @@ impl DataBus {
         self.i8255.init(timing);
         let (rp, wp) = I8255::port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
-
-        self.pcspeaker.init(timing);
 
         //check machine HW flags and init devices accordingly
         if config.attributes.contains(&MachineAttribute::HasBlaster) {

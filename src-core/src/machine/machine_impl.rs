@@ -474,23 +474,17 @@ impl Machine {
                 }
                 TimerCalleeId::I8253 => {
                     let res = self.databus.pit8253_tick();
-                    if let Some(gate) = res.speaker_gate {
-                        self.databus
-                            .set_pcspeaker_gate_state(gate, res.speaker_value);
-                    }
                     if let Some(irq) = res.i8259_irq {
                         self.databus.pic8259_doirq(irq);
                     }
+                    self.databus.pcspeaker_tick_with_pit_response(&res);
                     None
                 }
                 TimerCalleeId::I8255 => {
                     self.databus.i8255_tick();
                     None
                 }
-                TimerCalleeId::PCSpeaker => {
-                    self.databus.pcspeaker_tick();
-                    None
-                }
+                TimerCalleeId::PCSpeaker => None,
                 TimerCalleeId::Mouse => {
                     let res = self.databus.mouse_tick();
                     if let Some(idx) = res.rxdata_uart_index {

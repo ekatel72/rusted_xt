@@ -1,16 +1,15 @@
-use crate::machine::{
-    modules::audio::pcspeaker::PC_SPEAKER_GATE_TIMER2, PortsCalleeId, PortsPair, Timing,
-};
+use crate::machine::{PortsCalleeId, PortsPair, Timing};
 use crate::types::{Timer, TimerCalleeId};
 
 const NUM_PORTS: usize = 4;
 
 pub struct Pit8253Response {
     pub i8259_irq: Option<u8>,
-    pub speaker_gate: Option<u8>,
-    pub speaker_value: u8,
+    pub speaker_reload: Option<i32>,
+    pub speaker_mode: Option<u8>,
+    pub speaker_output: bool,
+    pub speaker_counter_reached_zero: bool,
 }
-
 #[derive(Debug, Default)]
 pub struct Pit8253 {
     active: [u8; 3usize],
@@ -23,6 +22,8 @@ pub struct Pit8253 {
     latch: [u16; 3usize],
     out: [u8; 3usize],
     last_out: [u8; 3usize],
+    pending_reload: Option<i32>,
+    pending_mode: Option<u8>,
 }
 
 impl Pit8253 {
@@ -51,16 +52,14 @@ impl Pit8253 {
 
     pub fn tick(&mut self) -> Pit8253Response {
         let mut response = Pit8253Response {
-            speaker_gate: None,
-            speaker_value: 0,
             i8259_irq: None,
+            speaker_reload: self.pending_reload.take(),
+            speaker_mode: self.pending_mode.take(),
+            speaker_output: self.out[2] != 0,
+            speaker_counter_reached_zero: false,
         };
 
         for i in 0..3 {
-            if (i == 2) && self.mode[2] != 3 {
-                response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
-                response.speaker_value = 0;
-            }
             if self.active[i] != 0 {
                 match self.mode[i] {
                     0 => {
@@ -73,6 +72,9 @@ impl Pit8253 {
                             if i == 0 {
                                 response.i8259_irq = Some(0);
                             }
+                            if i == 2 {
+                                response.speaker_counter_reached_zero = true;
+                            }
                         }
                     }
                     2 => {
@@ -83,6 +85,9 @@ impl Pit8253 {
                             self.out[i] ^= 1;
                             if i == 0 {
                                 response.i8259_irq = Some(0);
+                            }
+                            if i == 2 {
+                                response.speaker_counter_reached_zero = true;
                             }
                             self.counter[i] += self.reload[i];
                         }
@@ -105,9 +110,7 @@ impl Pit8253 {
                                 response.i8259_irq = Some(0);
                             }
                             if i == 2 {
-                                let val = if self.reload[i] < 50 { 0 } else { self.out[i] };
-                                response.speaker_gate = Some(PC_SPEAKER_GATE_TIMER2);
-                                response.speaker_value = val;
+                                response.speaker_counter_reached_zero = true;
                             }
                         }
                     }
@@ -115,6 +118,7 @@ impl Pit8253 {
                 }
             }
         }
+        response.speaker_output = self.out[2] != 0;
         response
     }
 
@@ -167,6 +171,10 @@ impl Pit8253 {
                     _ => {}
                 }
                 if loaded {
+                    if portnum == 2 {
+                        self.pending_reload = Some(self.reload[portnum]);
+                        self.pending_mode = Some(self.mode[portnum]);
+                    }
                     match self.mode[portnum] {
                         0 | 1 => {
                             self.out[portnum] = 0;
@@ -197,6 +205,9 @@ impl Pit8253 {
                         self.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
                     }
                     self.bcd[sel] = value & 1;
+                    if sel == 2 {
+                        self.pending_mode = Some(self.mode[sel]);
+                    }
                 }
                 self.dataflipflop[sel] = 0;
             }

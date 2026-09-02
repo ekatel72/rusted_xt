@@ -44,6 +44,10 @@ impl Timing {
         self.next_fire_cycle
     }
 
+    pub fn cycles(&self) -> u64 {
+        self.cpu_cycles
+    }
+
     fn calculate_next_fire_cycles(&mut self) {
         let mut next_fire = u64::MAX;
         for timer in self.timers.iter_mut() {
