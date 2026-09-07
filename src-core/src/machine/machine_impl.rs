@@ -477,7 +477,7 @@ impl Machine {
                     if let Some(irq) = res.i8259_irq {
                         self.databus.pic8259_doirq(irq);
                     }
-                    self.databus.pcspeaker_tick_with_pit_response(&res);
+                    self.databus.pcspeaker_tick();
                     None
                 }
                 TimerCalleeId::I8255 => {
