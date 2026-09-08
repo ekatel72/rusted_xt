@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use crate::machine::chipset::pit8253::{PitCounter, PitMode, Transition, MINIMUM_COUNTER_F};
-use crate::types::SAMPLE_RATE;
+use crate::types::{FPS, SAMPLE_RATE};
 
 pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
@@ -15,8 +15,7 @@ const SINC_FILTER_DURATION_US: usize = 3125; // 3.125 ms
 const SINC_FILTER_QUALITY: usize =
     (SAMPLE_RATE as usize * SINC_FILTER_DURATION_US + 1_000_000 - 1) / 1_000_000; // =150
 const SINC_LUT_SIZE: usize = SINC_FILTER_QUALITY * SINC_OVERSAMPLING_FACTOR; // =4800
-const SAMPLE_RATE_PER_MS: usize = (SAMPLE_RATE / 1000.0) as usize; // =48
-const WAVEFORM_SIZE: usize = SINC_FILTER_QUALITY + SAMPLE_RATE_PER_MS; // =198
+const WAVEFORM_SIZE: usize = ((SAMPLE_RATE as usize) / (FPS as usize)) + SINC_FILTER_QUALITY; // =800+150=950
 const SINC_AMPLITUDE_FADE: f32 = 0.999f32;
 const REFERENCE_SAMPLE_RATE: f64 = 32000.0;
 const REFERENCE_CUTOFF_MARGIN: f64 = 0.2;
@@ -98,7 +97,6 @@ impl PcSpeaker {
 
     pub fn reset_cpu_cycles(&mut self, cpu_cycles: u64) {
         self.last_cpu_cycles = cpu_cycles;
-        self.pit_clocks_accumulated = 0.0;
     }
 
     pub fn set_gate_state(&mut self, gate: u8, value: u8) {
@@ -145,24 +143,21 @@ impl PcSpeaker {
         let tick_start = cpu_cycles.saturating_sub(elapsed_cpu);
 
         let mut merged: Vec<(f32, f32)> = Vec::new();
-
-        if self.speaker_enabled {
-            for i in 0..self.direct_events.len() {
-                let (event_cycles, value) = self.direct_events[i];
-                if event_cycles < tick_start || event_cycles > cpu_cycles {
-                    continue;
-                }
-                let offset = if cpu_freq_hz == 0 {
-                    0.0f32
-                } else {
-                    ((event_cycles - tick_start) as f64 / cpu_freq_hz as f64 * SAMPLE_RATE) as f32
-                };
-                self.gate[PC_SPEAKER_GATE_DIRECT as usize] = value;
-                if value != self.prev_gate_direct {
-                    let amp = self.compute_target_amplitude();
-                    merged.push((offset, amp));
-                    self.prev_gate_direct = value;
-                }
+        for i in 0..self.direct_events.len() {
+            let (event_cycles, value) = self.direct_events[i];
+            if event_cycles < tick_start || event_cycles > cpu_cycles {
+                continue;
+            }
+            let offset = if cpu_freq_hz == 0 {
+                0.0f32
+            } else {
+                ((event_cycles - tick_start) as f64 / cpu_freq_hz as f64 * SAMPLE_RATE) as f32
+            };
+            self.gate[PC_SPEAKER_GATE_DIRECT as usize] = value;
+            if value != self.prev_gate_direct {
+                let amp = self.compute_target_amplitude();
+                merged.push((offset, amp));
+                self.prev_gate_direct = value;
             }
         }
         self.direct_events.clear();
@@ -198,9 +193,6 @@ impl PcSpeaker {
     }
 
     fn compute_target_amplitude(&self) -> f32 {
-        if !self.speaker_enabled {
-            return AMPLITUDE_NEGATIVE;
-        }
         if self.gate_select == PC_SPEAKER_USE_TIMER2 {
             if self.pit_counter.output_state() {
                 AMPLITUDE_POSITIVE
@@ -233,9 +225,6 @@ impl PcSpeaker {
             self.sample_buffer.push(out);
             self.sample_buffer.push(out);
             self.integrator_state *= SINC_AMPLITUDE_FADE;
-        }
-        if count > available {
-            self.prev_amplitude = 0.0f32; // NeutralAmplitude reset
         }
     }
 

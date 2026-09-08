@@ -1,10 +1,10 @@
 use crate::config::ConfigLoader;
-use crate::sdlaudio::SdlAudio;
+use crate::sdlaudio::{AudioRingBuffer, SdlAudio};
 use crate::sdlconsole::SdlConsole;
 use anyhow::Result;
 use rusted_xt_core::input_adapter::InputAdapter;
 use rusted_xt_core::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer, FrameSync};
-use rusted_xt_core::types::{FPS, STR_TITLE, STR_VERSION};
+use rusted_xt_core::types::{FPS, SAMPLE_RATE, STR_TITLE, STR_VERSION};
 use rusted_xt_core::wasm_api::WasmMachine;
 use std::collections::VecDeque;
 use std::sync::{
@@ -19,10 +19,17 @@ fn emulator_thread(
     frame_tx: mpsc::Sender<FrameBuffer>,
     scancodes: Arc<Mutex<VecDeque<EmuKeyEvent>>>,
     mouse_events: Arc<Mutex<VecDeque<EmuMouseEvent>>>,
-    framesync: Arc<FrameSync>,
     running: Arc<AtomicBool>,
-    mut sdl_audio: SdlAudio,
+    audio_ring: Arc<AudioRingBuffer>,
+    framesync: Arc<FrameSync>,
 ) {
+    // Pre-fill ring buffer with silence to establish a stable watermark.
+    // Target: 2 frames worth of stereo samples.
+    let samples_per_frame = ((SAMPLE_RATE as usize) / (FPS as usize)) * 2; // stereo
+    let target_watermark = samples_per_frame * 2;
+    let silence = vec![0.0f32; target_watermark];
+    audio_ring.write(&silence);
+
     while running.load(Ordering::Relaxed) {
         let mut sc = scancodes.lock().unwrap();
         let mut me = mouse_events.lock().unwrap();
@@ -32,8 +39,11 @@ fn emulator_thread(
         let fb = machine.render_screen_sdl();
         let _ = frame_tx.send(fb);
         let samples = machine.drain_audio_samples_sdl();
-        if let Err(e) = sdl_audio.stream.get_mut().unwrap().put_data_f32(&samples) {
-            log::warn!("Audio push error: {:?}", e);
+        let _written = audio_ring.write(&samples);
+        let current_len = audio_ring.len();
+        if current_len < target_watermark {
+            let padding = target_watermark - current_len;
+            let _ = audio_ring.write(&vec![0.0f32; padding]);
         }
         framesync.wait_main_done();
     }
@@ -72,30 +82,31 @@ pub fn emulator_main() -> Result<()> {
     let context = sdl3::init().unwrap();
     let mut console = SdlConsole::new(title, context.clone());
     let mut sdl_audio = SdlAudio::new();
+    let audio_ring = sdl_audio.ring.clone();
     sdl_audio.init(context);
 
     let running = Arc::new(AtomicBool::new(true));
-    let framesync = Arc::new(FrameSync::new());
     let (frame_tx, frame_rx) = mpsc::channel::<FrameBuffer>();
     let scancodes = Arc::new(Mutex::new(VecDeque::<EmuKeyEvent>::new()));
     let mouse_events = Arc::new(Mutex::new(VecDeque::<EmuMouseEvent>::new()));
+    let framesync = Arc::new(FrameSync::new());
 
     let running_emu = running.clone();
-    let fsync_emu = framesync.clone();
     let scancodes_emu = scancodes.clone();
     let mouse_events_emu = mouse_events.clone();
+    let framesync_emu = framesync.clone();
     let emu_handle = thread::spawn(move || {
         emulator_thread(
             machine,
             frame_tx,
             scancodes_emu,
             mouse_events_emu,
-            fsync_emu,
             running_emu,
-            sdl_audio,
+            audio_ring,
+            framesync_emu,
         );
     });
-    let target_frame_duration = Duration::from_secs(1) / FPS as u32;
+    let target_frame_duration = Duration::from_secs_f64(1.0 / FPS as f64);
     let mut next_frame_time = Instant::now();
 
     while running.load(Ordering::Relaxed) {
@@ -128,24 +139,24 @@ pub fn emulator_main() -> Result<()> {
             mouse_events.lock().unwrap().push_back(mouse_evt);
         }
 
-        let now = Instant::now();
-        if now < next_frame_time {
-            thread::sleep(next_frame_time - now);
-        }
-
         match frame_rx.recv() {
             Ok(fb) => {
                 console.blit(fb);
                 let ticks = console.sdl_ticks();
                 input_adapter.set_start_ticks(ticks);
                 framesync.notify_main_done();
-                next_frame_time += target_frame_duration;
-                // If the frame processing took too long, do not try to catch up.
-                if next_frame_time < Instant::now() {
-                    next_frame_time = Instant::now();
-                }
             }
-            Err(_) => {}
+            Err(_) => break,
+        }
+
+        next_frame_time += target_frame_duration;
+        let now = Instant::now();
+        if now < next_frame_time {
+            thread::sleep(next_frame_time - now);
+        }
+        // If we fell behind significantly, reset to avoid runaway catch-up.
+        if next_frame_time < now {
+            next_frame_time = now;
         }
     }
     let _ = emu_handle.join();
