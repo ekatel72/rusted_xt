@@ -40,6 +40,7 @@ impl Machine {
             let callees = self.databus.take_callees();
             self.tick_machine(callees);
         }
+        self.databus.pcspeaker_tick();
         if DEBUG2_FIRED.load(Ordering::Relaxed) {
             DEBUG2_FIRED.store(false, Ordering::Relaxed);
             self.cpu_logger.write_to_file("cpu_log_rust.log");
@@ -477,7 +478,6 @@ impl Machine {
                     if let Some(irq) = res.i8259_irq {
                         self.databus.pic8259_doirq(irq);
                     }
-                    self.databus.pcspeaker_tick();
                     None
                 }
                 TimerCalleeId::I8255 => {

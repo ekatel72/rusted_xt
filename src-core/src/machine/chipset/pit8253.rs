@@ -24,13 +24,6 @@ pub enum PitMode {
     HardwareStrobe,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum PitEvent {
-    WriteControl(PitMode),
-    WriteCount(i32),
-    SetGate(bool),
-}
-
 impl PitMode {
     pub fn from_u8(mode: u8) -> PitMode {
         match mode {
@@ -208,6 +201,16 @@ impl PitCounter {
         }
     }
 
+    /// Ultrasonic reload invalidation: stop oscillation as DOSBox-Staging does.
+    pub fn invalidate(&mut self) {
+        if self.mode3_active && !self.output_state {
+            self.output_state = true;
+        }
+        self.mode3_active = false;
+        self.mode3_retain_phase = true;
+        self.counting = false;
+    }
+
     pub fn write_control(&mut self, new_mode: PitMode) -> Vec<Transition> {
         let mut out = Vec::new();
         self.mode = new_mode;
@@ -274,13 +277,7 @@ impl PitCounter {
                 let effective_count = if count == 0 { 0x10000 } else { count as usize };
                 let effective_count_f = effective_count as f32;
                 if effective_count_f > 0.0 && effective_count_f < MINIMUM_COUNTER_F {
-                    let new_output = !self.output_state;
-                    self.output_state = new_output;
-                    out.push(Transition {
-                        offset_ms: 0.0,
-                        state: new_output,
-                        toggled: true,
-                    });
+                    self.invalidate();
                     return out;
                 }
                 self.new_period_ms = duration_ms;
@@ -371,28 +368,13 @@ impl PitCounter {
         }
         out
     }
-
-    pub fn output_state(&self) -> bool {
-        self.output_state
-    }
-
-    pub fn invalidate(&mut self) {
-        if self.mode3_active {
-            self.output_state = true;
-        }
-        self.mode3_active = false;
-        self.mode3_retain_phase = true;
-        self.counting = false;
-    }
-
-    pub fn mode(&self) -> PitMode {
-        self.mode
-    }
 }
 
 pub struct Pit8253Response {
     pub i8259_irq: Option<u8>,
+    pub transitions: Vec<Transition>,
 }
+
 #[derive(Debug, Default)]
 pub struct Pit8253 {
     active: [u8; 3usize],
@@ -410,6 +392,10 @@ pub struct Pit8253 {
     gate: [bool; 3usize],
     gate_prev: [bool; 3usize],
     waiting_trigger: [bool; 3usize],
+    pit_counter: PitCounter,
+    last_timer2_reload_value: i32,
+    timer2_reloaded: bool,
+    last_pit2_event_cpu_cycles: u64,
 }
 
 impl Pit8253 {
@@ -419,18 +405,30 @@ impl Pit8253 {
         pit.gate[1] = true;
         pit.gate_prev[0] = true;
         pit.gate_prev[1] = true;
+        pit.last_timer2_reload_value = 0;
+        pit.timer2_reloaded = false;
+        pit.last_pit2_event_cpu_cycles = 0;
         pit
     }
 
-    pub fn set_gate(&mut self, channel: usize, high: bool) -> Vec<PitEvent> {
-        let mut events = Vec::new();
+    pub fn set_gate(&mut self, channel: usize, high: bool, cpu_cycles: u64) -> Vec<Transition> {
+        let mut transitions = Vec::new();
         if channel < 3 {
             self.gate[channel] = high;
             if channel == 2 {
-                events.push(PitEvent::SetGate(high));
+                transitions.extend(self.advance_pit2_if_needed(cpu_cycles));
+                let mut gate_trans = self.pit_counter.enable_gate(high);
+                if self.cpu_freq != 0 {
+                    let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
+                    let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+                    for t in &mut gate_trans {
+                        t.offset_ms += offset_ms;
+                    }
+                }
+                transitions.extend(gate_trans);
             }
         }
-        events
+        transitions
     }
 
     pub fn port_ranges() -> (PortsPair, PortsPair) {
@@ -454,11 +452,31 @@ impl Pit8253 {
         timing.add_timer(timer);
     }
 
+    fn advance_pit2_if_needed(&mut self, cpu_cycles: u64) -> Vec<Transition> {
+        let mut transitions = Vec::new();
+        if self.cpu_freq != 0 {
+            let elapsed = cpu_cycles.saturating_sub(self.last_pit2_event_cpu_cycles);
+            self.last_pit2_event_cpu_cycles = cpu_cycles;
+            if elapsed > 0 {
+                let elapsed_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+                if elapsed_ms > 0.0 {
+                    transitions.extend(self.pit_counter.advance(elapsed_ms));
+                }
+            }
+        } else {
+            self.last_pit2_event_cpu_cycles = cpu_cycles;
+        }
+        transitions
+    }
+
     pub fn tick(&mut self, cpu_cycles: u64) -> Pit8253Response {
         let elapsed_cpu = cpu_cycles.saturating_sub(self.last_cpu_cycles);
         self.last_cpu_cycles = cpu_cycles;
 
-        let mut response = Pit8253Response { i8259_irq: None };
+        let mut response = Pit8253Response {
+            i8259_irq: None,
+            transitions: Vec::new(),
+        };
         if self.cpu_freq == 0 {
             return response;
         }
@@ -562,7 +580,16 @@ impl Pit8253 {
                     }
                 }
             }
+        }
 
+        let elapsed_ms = (elapsed_cpu as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+        if elapsed_ms > 0.0 {
+            let trans = self.pit_counter.advance(elapsed_ms);
+            response.transitions.extend(trans);
+            self.last_pit2_event_cpu_cycles = cpu_cycles;
+        }
+
+        for i in 0..2 {
             if matches!(self.mode[i], 1 | 5)
                 && !self.gate_prev[i]
                 && self.gate[i]
@@ -574,14 +601,14 @@ impl Pit8253 {
                 self.active[i] = 1;
                 self.waiting_trigger[i] = false;
             }
-
             self.gate_prev[i] = self.gate[i];
         }
+
         response
     }
 
-    pub fn write(&mut self, portnum: u16, value: u8) -> Vec<PitEvent> {
-        let mut events = Vec::new();
+    pub fn write(&mut self, portnum: u16, value: u8, cpu_cycles: u64) -> Vec<Transition> {
+        let mut transitions = Vec::new();
         let portnum = portnum as usize & 3;
         match portnum {
             0 | 1 | 2 => {
@@ -631,7 +658,18 @@ impl Pit8253 {
                 }
                 if loaded {
                     if portnum == 2 {
-                        events.push(PitEvent::WriteCount(self.reload[portnum]));
+                        transitions.extend(self.advance_pit2_if_needed(cpu_cycles));
+                        let mut count_trans = self.pit_counter.write_count(self.reload[portnum]);
+                        if self.cpu_freq != 0 {
+                            let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
+                            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+                            for t in &mut count_trans {
+                                t.offset_ms += offset_ms;
+                            }
+                        }
+                        transitions.extend(count_trans);
+                        self.last_timer2_reload_value = self.reload[portnum];
+                        self.timer2_reloaded = true;
                     }
                     match self.mode[portnum] {
                         0 => {
@@ -663,8 +701,8 @@ impl Pit8253 {
                 //control word
                 let sel: usize = value as usize >> 6;
                 if sel == 3 {
-                    return events;
-                } //illegal
+                    return transitions;
+                }
 
                 let rl: u8 = (value >> 4) & 3 as u8; //read/load mode
                 if rl == 0 {
@@ -684,14 +722,25 @@ impl Pit8253 {
                         _ => {}
                     }
                     if sel == 2 {
-                        events.push(PitEvent::WriteControl(PitMode::from_u8(self.mode[sel])));
+                        transitions.extend(self.advance_pit2_if_needed(cpu_cycles));
+                        let mut ctrl_trans = self
+                            .pit_counter
+                            .write_control(PitMode::from_u8(self.mode[sel]));
+                        if self.cpu_freq != 0 {
+                            let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
+                            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+                            for t in &mut ctrl_trans {
+                                t.offset_ms += offset_ms;
+                            }
+                        }
+                        transitions.extend(ctrl_trans);
                     }
                 }
                 self.dataflipflop[sel] = 0;
             }
             _ => {}
         }
-        events
+        transitions
     }
 
     pub fn read(&mut self, portnum: u16) -> u8 {
@@ -727,6 +776,7 @@ impl Pit8253 {
 
     pub fn reset_cpu_cycles(&mut self, cpu_cycles: u64) {
         self.last_cpu_cycles = cpu_cycles;
+        self.last_pit2_event_cpu_cycles = cpu_cycles;
     }
 }
 
@@ -747,16 +797,16 @@ mod tests {
         let sel = ((channel as u8) & 3) << 6;
         let rl = 3u8 << 4;
         let m = (mode & 7) << 1;
-        let _ = pit.write(3, sel | rl | m);
-        let _ = pit.write(channel, (reload & 0xFF) as u8);
-        let _ = pit.write(channel, (reload >> 8) as u8);
+        let _ = pit.write(3, sel | rl | m, 0);
+        let _ = pit.write(channel, (reload & 0xFF) as u8, 0);
+        let _ = pit.write(channel, (reload >> 8) as u8, 0);
     }
 
     #[test]
     fn test_mode2_channel_zero_crossing_count() {
         let mut pit = make_pit();
         setup_channel(&mut pit, 0, 2, 10); // Mode 2, reload=10 on channel 0
-        pit.set_gate(0, true);
+        pit.set_gate(0, true, 0);
 
         let resp = pit.tick(100);
         // With cpu_freq == PIT_BASE_FREQUENCY, 100 cpu cycles == 100 pit_clocks.
@@ -768,7 +818,7 @@ mod tests {
     fn test_mode0_channel_zero_crossing_once() {
         let mut pit = make_pit();
         setup_channel(&mut pit, 0, 0, 5); // Mode 0, reload=5 on channel 0
-        pit.set_gate(0, true);
+        pit.set_gate(0, true, 0);
 
         let resp = pit.tick(10);
         // Mode 0 counts down once and stops at 0.
@@ -786,7 +836,7 @@ mod tests {
     fn test_mode1_one_shot_gate_trigger() {
         let mut pit = make_pit();
         setup_channel(&mut pit, 1, 1, 10);
-        pit.set_gate(1, false);
+        pit.set_gate(1, false, 0);
         pit.gate_prev[1] = false;
 
         // Initially waiting for trigger; out should be 1
@@ -794,7 +844,7 @@ mod tests {
         assert!(pit.waiting_trigger[1]);
 
         // GATE rise -> start counting
-        pit.set_gate(1, true);
+        pit.set_gate(1, true, 0);
         let _ = pit.tick(5);
         // 5 clocks passed, reload=10, still counting -> out=0
         assert_eq!(pit.out[1], 0);
@@ -808,7 +858,7 @@ mod tests {
     fn test_mode4_software_strobe() {
         let mut pit = make_pit();
         setup_channel(&mut pit, 1, 4, 5);
-        pit.set_gate(1, true);
+        pit.set_gate(1, true, 0);
 
         let resp = pit.tick(10);
         // TC -> out=0 (strobe low) then counting stops
@@ -819,12 +869,12 @@ mod tests {
     fn test_mode5_hardware_strobe_gate_trigger() {
         let mut pit = make_pit();
         setup_channel(&mut pit, 1, 5, 10);
-        pit.set_gate(1, false);
+        pit.set_gate(1, false, 0);
         pit.gate_prev[1] = false;
         pit.waiting_trigger[1] = true;
 
         // GATE rise -> start counting
-        pit.set_gate(1, true);
+        pit.set_gate(1, true, 0);
         let resp = pit.tick(5);
         assert_eq!(pit.out[1], 0); // counting
         assert!(resp.i8259_irq.is_none());
@@ -863,5 +913,40 @@ mod tests {
                 trans
             );
         }
+    }
+
+    #[test]
+    fn mode3_flips_average_near_zero() {
+        use crate::machine::modules::audio::pcspeaker::PcSpeaker;
+        use crate::types::SAMPLE_RATE;
+
+        let mut pit = Pit8253::new();
+        pit.cpu_freq = PIT_BASE_FREQUENCY as u64;
+        pit.last_cpu_cycles = 0;
+
+        let _ = pit.write(3, 0xB6, 0); // sel=2, rl=3, mode=3, bcd=0
+        let trans = pit.write(2, 0x0A, 0);
+
+        let mut spk = PcSpeaker::new();
+        spk.add_transitions(&trans);
+        spk.add_transitions(&pit.set_gate(2, true, 0));
+
+        let cpu_freq = PIT_BASE_FREQUENCY as u64;
+        let cycles_per_tick = (PIT_BASE_FREQUENCY / SAMPLE_RATE * 50.0) as u64;
+
+        for _ in 0..10 {
+            let res = pit.tick(cycles_per_tick);
+            spk.add_transitions(&res.transitions);
+            spk.tick(cycles_per_tick, cpu_freq);
+        }
+        spk.flush_samples();
+
+        let s = spk.drain_samples();
+        let avg = s.iter().sum::<f32>() / s.len() as f32;
+        assert!(
+            avg.abs() < 0.1,
+            "average should be near zero under rapid toggling, got {}",
+            avg
+        );
     }
 }

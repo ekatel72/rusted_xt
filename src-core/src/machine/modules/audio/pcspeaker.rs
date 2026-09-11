@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use crate::machine::chipset::pit8253::{PitCounter, PitMode, Transition, MINIMUM_COUNTER_F};
+use crate::machine::chipset::pit8253::Transition;
 use crate::types::{FPS, SAMPLE_RATE};
 
 pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
@@ -33,8 +33,10 @@ pub struct PcSpeaker {
     waveform: VecDeque<f32>,
     sinc_lut: Vec<f32>,
     integrator_state: f32,
-    pit_counter: PitCounter,
     speaker_enabled: bool,
+    pending_output_samples: usize,
+    timer2_output_state: bool,
+    pit_tick_samples_accumulated: f64,
 }
 
 impl PcSpeaker {
@@ -52,47 +54,11 @@ impl PcSpeaker {
             waveform: VecDeque::from(vec![0.0f32; WAVEFORM_SIZE]),
             sinc_lut,
             integrator_state: 0.0,
-            pit_counter: PitCounter::default(),
             speaker_enabled: false,
+            pending_output_samples: 0,
+            timer2_output_state: true,
+            pit_tick_samples_accumulated: 0.0,
         }
-    }
-
-    pub fn pit_write_control(&mut self, mode: PitMode) {
-        let trans = self.pit_counter.write_control(mode);
-        self.add_pit_transitions(trans);
-    }
-
-    pub fn pit_write_count(&mut self, count: i32) {
-        let effective_count = if count == 0 { 0x10000 } else { count };
-        let count_f = effective_count as f32;
-
-        if self.pit_counter.mode() == PitMode::SquareWave
-            && count_f > 0.0
-            && count_f < MINIMUM_COUNTER_F
-        {
-            let toggled = if self.prev_amplitude > 0.0 {
-                AMPLITUDE_NEGATIVE
-            } else {
-                AMPLITUDE_POSITIVE
-            };
-            self.add_impulse(0.0, toggled);
-
-            self.pit_counter.invalidate();
-            return;
-        }
-
-        let trans = self.pit_counter.write_count(count);
-        self.add_pit_transitions(trans);
-    }
-
-    pub fn pit_set_gate(&mut self, gate: bool) {
-        let trans = self.pit_counter.enable_gate(gate);
-        self.add_pit_transitions(trans);
-    }
-
-    pub fn pit_sync_advance(&mut self, duration_ms: f32) {
-        let trans = self.pit_counter.advance(duration_ms);
-        self.add_pit_transitions(trans);
     }
 
     pub fn reset_cpu_cycles(&mut self, cpu_cycles: u64) {
@@ -119,6 +85,7 @@ impl PcSpeaker {
     }
 
     pub fn tick(&mut self, cpu_cycles: u64, cpu_freq_hz: u64) {
+        self.pit_tick_samples_accumulated = 0.0;
         let elapsed_cpu = cpu_cycles.saturating_sub(self.last_cpu_cycles);
         self.last_cpu_cycles = cpu_cycles;
         let elapsed_samples_f = if cpu_freq_hz == 0 {
@@ -130,28 +97,19 @@ impl PcSpeaker {
         let output_samples = total_samples_f.floor() as usize;
         self.pit_clocks_accumulated = total_samples_f - output_samples as f64;
 
-        let duration_ms = if cpu_freq_hz == 0 {
-            0.0f32
-        } else {
-            (elapsed_cpu as f64 / cpu_freq_hz as f64 * 1000.0) as f32
-        };
-        if duration_ms > 0.0 {
-            self.pit_sync_advance(duration_ms);
-        }
-
         self.direct_events.sort_by_key(|(c, _)| *c);
         let tick_start = cpu_cycles.saturating_sub(elapsed_cpu);
 
-        let mut merged: Vec<(f32, f32)> = Vec::new();
+        let mut merged: Vec<(f64, f32)> = Vec::new();
         for i in 0..self.direct_events.len() {
             let (event_cycles, value) = self.direct_events[i];
             if event_cycles < tick_start || event_cycles > cpu_cycles {
                 continue;
             }
             let offset = if cpu_freq_hz == 0 {
-                0.0f32
+                0.0f64
             } else {
-                ((event_cycles - tick_start) as f64 / cpu_freq_hz as f64 * SAMPLE_RATE) as f32
+                (event_cycles - tick_start) as f64 / cpu_freq_hz as f64 * SAMPLE_RATE
             };
             self.gate[PC_SPEAKER_GATE_DIRECT as usize] = value;
             if value != self.prev_gate_direct {
@@ -167,13 +125,27 @@ impl PcSpeaker {
             self.add_impulse(offset, amp);
         }
 
-        self.generate_samples(output_samples);
-        self.apply_output_filters();
+        self.pending_output_samples += output_samples;
     }
 
-    fn add_pit_transitions(&mut self, transitions: Vec<Transition>) {
+    pub fn flush_samples(&mut self) {
+        if self.pending_output_samples > 0 {
+            self.generate_samples(self.pending_output_samples);
+            self.apply_output_filters();
+            self.pending_output_samples = 0;
+        }
+    }
+
+    pub fn add_transitions(&mut self, transitions: &Vec<Transition>) {
         for t in transitions {
-            let offset_samples = (t.offset_ms as f64 / 1000.0 * SAMPLE_RATE) as f32;
+            if t.toggled {
+                self.timer2_output_state = !self.timer2_output_state;
+            } else {
+                self.timer2_output_state = t.state;
+            }
+
+            let offset_samples =
+                t.offset_ms as f64 / 1000.0 * SAMPLE_RATE + self.pit_tick_samples_accumulated;
             if t.toggled {
                 let amp = if self.prev_amplitude > 0.0 {
                     AMPLITUDE_NEGATIVE
@@ -192,20 +164,23 @@ impl PcSpeaker {
         }
     }
 
+    pub fn accumulate_pit_tick_samples(&mut self, samples: f64) {
+        self.pit_tick_samples_accumulated += samples;
+    }
+
     fn compute_target_amplitude(&self) -> f32 {
+        let direct_active = self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0;
+        let timer2_gate_active = self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0;
         if self.gate_select == PC_SPEAKER_USE_TIMER2 {
-            if self.pit_counter.output_state() {
+            if (self.timer2_output_state && timer2_gate_active) || direct_active {
                 AMPLITUDE_POSITIVE
             } else {
                 AMPLITUDE_NEGATIVE
             }
+        } else if direct_active {
+            AMPLITUDE_POSITIVE
         } else {
-            let direct_active = self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0;
-            if direct_active {
-                AMPLITUDE_POSITIVE
-            } else {
-                AMPLITUDE_NEGATIVE
-            }
+            AMPLITUDE_NEGATIVE
         }
     }
 
@@ -295,7 +270,7 @@ impl PcSpeaker {
         }
     }
 
-    fn add_impulse(&mut self, offset: f32, amplitude: f32) {
+    fn add_impulse(&mut self, offset: f64, amplitude: f32) {
         if (amplitude - self.prev_amplitude).abs() < 1e-9 {
             return;
         }
@@ -306,7 +281,7 @@ impl PcSpeaker {
 
         let index_f = base.floor();
         let leads = base - index_f;
-        let lead = (leads * oversample as f32).floor() as i32;
+        let lead = (leads * oversample as f64).floor() as i32;
         let offset_i = index_f as i32;
         let phase = lead;
         let k_start = if phase == 0 { 1 } else { 0 };
@@ -330,7 +305,6 @@ impl PcSpeaker {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,9 +314,9 @@ mod tests {
     fn impulse_add_and_integrate() {
         let mut spk = PcSpeaker::new();
         spk.add_impulse(0.0, 0.4);
-        spk.generate_samples(WAVEFORM_SIZE / 2);
+        spk.generate_samples(200);
         let s = spk.drain_samples();
-        assert_eq!(s.len(), WAVEFORM_SIZE); // stereo: 2 * (WAVEFORM_SIZE/2)
+        assert_eq!(s.len(), 400); // stereo: 2 * 200
 
         let mid = s.len() / 2;
         let max_val = s[mid..].iter().cloned().fold(0.0f32, f32::max);
@@ -388,49 +362,7 @@ mod tests {
         spk.last_cpu_cycles = 0;
         let cpu_freq = PIT_BASE_FREQUENCY as u64;
         spk.tick((PIT_BASE_FREQUENCY / SAMPLE_RATE) as u64 + 1, cpu_freq);
+        spk.flush_samples();
         assert!(!spk.drain_samples().is_empty());
-    }
-
-    #[test]
-    fn mode3_flips_average_near_zero() {
-        let mut spk = PcSpeaker::new();
-        spk.pit_write_control(PitMode::SquareWave);
-        spk.pit_write_count(10);
-        spk.pit_set_gate(true);
-
-        let cpu_freq = PIT_BASE_FREQUENCY as u64;
-        let cycles_per_tick = (PIT_BASE_FREQUENCY / SAMPLE_RATE * 50.0) as u64; // 50 samples
-
-        for _ in 0..10 {
-            spk.tick(cycles_per_tick, cpu_freq);
-        }
-
-        let s = spk.drain_samples();
-        assert!(!s.is_empty());
-        let avg = s.iter().sum::<f32>() / s.len() as f32;
-        assert!(
-            avg.abs() < 0.1,
-            "average should be near zero under rapid toggling, got {}",
-            avg
-        );
-    }
-
-    #[test]
-    fn test_pit_counter_immediate_sync_generates_impulses() {
-        let mut spk = PcSpeaker::new();
-        spk.pit_write_control(PitMode::SquareWave);
-        spk.pit_write_count(1000);
-        spk.pit_set_gate(true);
-
-        let cpu_freq = PIT_BASE_FREQUENCY as u64;
-        // 10 ms worth of CPU cycles
-        let cycles_per_tick = (PIT_BASE_FREQUENCY / 100.0) as u64;
-
-        spk.tick(cycles_per_tick, cpu_freq);
-        let s = spk.drain_samples();
-        assert!(
-            !s.is_empty(),
-            "samples should be generated after PitCounter advance"
-        );
     }
 }

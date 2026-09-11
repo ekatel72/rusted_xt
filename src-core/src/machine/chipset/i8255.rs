@@ -77,9 +77,11 @@ impl I8255 {
             1 => {
                 let mut res = vec![];
                 let port_b = self.port_b;
+                let use_timer2 = value & 0x01 != 0;
+                let direct_gate = (value >> 1) & 1;
                 res.push(I8255Response::PcSpeakerGate(PcSpeakerGateRequest {
-                    use_timer2: value & 0x01 != 0,
-                    direct_gate: (value >> 1) & 1,
+                    use_timer2,
+                    direct_gate,
                 }));
                 if (value & 0x40 != 0) && (port_b & 0x40) == 0 {
                     res.push(I8255Response::SetScancode(0xAA));

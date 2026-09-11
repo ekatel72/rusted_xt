@@ -8,7 +8,7 @@ use crate::{
         },
         rtc_init, PortsPair,
     },
-    types::{ConsoleEvent, Timer, TimerCalleeId, TimerRequest, POST_PORT},
+    types::{ConsoleEvent, Timer, TimerCalleeId, TimerRequest, POST_PORT, SAMPLE_RATE},
 };
 use anyhow::Result;
 
@@ -57,6 +57,7 @@ pub struct DataBus {
     mix_blaster: bool,
     baudrate: u32,
     post_code: u8,
+    last_pit_cpu_cycles: u64,
 }
 
 impl DataBus {
@@ -83,6 +84,7 @@ impl DataBus {
             mix_blaster: false,
             baudrate: 0,
             post_code: 0,
+            last_pit_cpu_cycles: 0,
         }
     }
 
@@ -191,6 +193,7 @@ impl DataBus {
     }
 
     pub fn drain_pcspeaker_samples(&mut self) -> Vec<f32> {
+        self.pcspeaker.flush_samples();
         self.pcspeaker.drain_samples()
     }
 
@@ -240,7 +243,19 @@ impl DataBus {
 
     pub fn pit8253_tick(&mut self) -> Pit8253Response {
         let cpu_cycles = self.timing.cycles();
-        self.pit8253.tick(cpu_cycles)
+        let cpu_freq = self.timing.freq();
+        let res = self.pit8253.tick(cpu_cycles);
+        let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
+        self.last_pit_cpu_cycles = cpu_cycles;
+        let pit_elapsed_samples = if cpu_freq == 0 {
+            0.0
+        } else {
+            pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
+        };
+        self.pcspeaker
+            .accumulate_pit_tick_samples(pit_elapsed_samples);
+        self.pcspeaker.add_transitions(&res.transitions);
+        res
     }
 
     pub fn pic8259_irr(&self) -> u8 {
@@ -307,6 +322,7 @@ impl DataBus {
         self.timing.reset_cycles(cpu_cycles);
         self.pit8253.reset_cpu_cycles(cpu_cycles);
         self.pcspeaker.reset_cpu_cycles(cpu_cycles);
+        self.last_pit_cpu_cycles = cpu_cycles;
     }
 
     pub fn update_timing(&mut self, cpu_cycles: u64) {
@@ -510,18 +526,20 @@ impl DataBus {
                     return;
                 }
                 PortsCalleeId::Pit8253Write => {
-                    let events = self.pit8253.write(portnum, value);
-                    for evt in events {
-                        match evt {
-                            crate::machine::chipset::pit8253::PitEvent::WriteControl(mode) => {
-                                self.pcspeaker.pit_write_control(mode);
-                            }
-                            crate::machine::chipset::pit8253::PitEvent::WriteCount(count) => {
-                                self.pcspeaker.pit_write_count(count);
-                            }
-                            _ => {}
-                        }
-                    }
+                    let cpu_cycles = self.timing.cycles();
+                    let cpu_freq = self.timing.freq();
+                    let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
+                    let pit_elapsed_samples = if cpu_freq == 0 {
+                        0.0
+                    } else {
+                        pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
+                    };
+                    self.pcspeaker
+                        .accumulate_pit_tick_samples(pit_elapsed_samples);
+                    self.last_pit_cpu_cycles = cpu_cycles;
+
+                    let transitions = self.pit8253.write(portnum, value, cpu_cycles);
+                    self.pcspeaker.add_transitions(&transitions);
                     return;
                 }
                 PortsCalleeId::I8255WritePort => {
@@ -532,6 +550,19 @@ impl DataBus {
                                 let _ = self.set_scancode(code);
                             }
                             I8255Response::PcSpeakerGate(req) => {
+                                let cycles = self.timing.cycles();
+                                let cpu_freq = self.timing.freq();
+                                let pit_elapsed_cpu =
+                                    cycles.saturating_sub(self.last_pit_cpu_cycles);
+                                let pit_elapsed_samples = if cpu_freq == 0 {
+                                    0.0
+                                } else {
+                                    pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
+                                };
+                                self.pcspeaker
+                                    .accumulate_pit_tick_samples(pit_elapsed_samples);
+                                self.last_pit_cpu_cycles = cycles;
+
                                 if req.use_timer2 {
                                     self.pcspeaker.select_gate(PC_SPEAKER_USE_TIMER2);
                                     self.pcspeaker.set_speaker_enabled(true);
@@ -539,20 +570,14 @@ impl DataBus {
                                     self.pcspeaker.select_gate(PC_SPEAKER_USE_DIRECT);
                                     self.pcspeaker.set_speaker_enabled(false);
                                 }
-                                let cycles = self.timing.cycles();
                                 self.pcspeaker.record_direct_event(cycles, req.direct_gate);
 
                                 let timer2_gate = if req.use_timer2 { 1 } else { 0 };
                                 self.pcspeaker
                                     .set_gate_state(PC_SPEAKER_GATE_TIMER2, timer2_gate);
-                                let events = self.pit8253.set_gate(2, req.use_timer2);
-                                for evt in events {
-                                    if let crate::machine::chipset::pit8253::PitEvent::SetGate(g) =
-                                        evt
-                                    {
-                                        self.pcspeaker.pit_set_gate(g);
-                                    }
-                                }
+
+                                let transitions = self.pit8253.set_gate(2, req.use_timer2, cycles);
+                                self.pcspeaker.add_transitions(&transitions);
                             }
                         }
                     }

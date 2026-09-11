@@ -122,11 +122,15 @@ impl InputAdapter {
         self.quit_requested
     }
 
-    pub fn debug1_pressed(&self) -> bool {
-        self.debug1_pressed
+    pub fn debug1_pressed(&mut self) -> bool {
+        let pressed = self.debug1_pressed;
+        self.debug1_pressed = false;
+        pressed
     }
 
-    pub fn debug2_pressed(&self) -> bool {
-        self.debug2_pressed
+    pub fn debug2_pressed(&mut self) -> bool {
+        let pressed = self.debug2_pressed;
+        self.debug2_pressed = false;
+        pressed
     }
 }
