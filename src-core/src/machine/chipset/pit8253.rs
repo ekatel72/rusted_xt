@@ -11,7 +11,6 @@ const MS_PER_PIT_TICK: f32 = 1000.0 / 1_193_182.0;
 pub struct Transition {
     pub offset_ms: f32,
     pub state: bool,
-    pub toggled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,11 +104,7 @@ impl PitCounter {
             return;
         }
         self.output_state = state;
-        out.push(Transition {
-            offset_ms,
-            state,
-            toggled: false,
-        });
+        out.push(Transition { offset_ms, state });
     }
 
     fn advance_countdown(&mut self, duration_ms: f32, out: &mut Vec<Transition>) {
@@ -393,8 +388,6 @@ pub struct Pit8253 {
     gate_prev: [bool; 3usize],
     waiting_trigger: [bool; 3usize],
     pit_counter: PitCounter,
-    last_timer2_reload_value: i32,
-    timer2_reloaded: bool,
     last_pit2_event_cpu_cycles: u64,
 }
 
@@ -405,8 +398,6 @@ impl Pit8253 {
         pit.gate[1] = true;
         pit.gate_prev[0] = true;
         pit.gate_prev[1] = true;
-        pit.last_timer2_reload_value = 0;
-        pit.timer2_reloaded = false;
         pit.last_pit2_event_cpu_cycles = 0;
         pit
     }
@@ -416,16 +407,7 @@ impl Pit8253 {
         if channel < 3 {
             self.gate[channel] = high;
             if channel == 2 {
-                transitions.extend(self.advance_pit2_if_needed(cpu_cycles));
-                let mut gate_trans = self.pit_counter.enable_gate(high);
-                if self.cpu_freq != 0 {
-                    let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
-                    let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
-                    for t in &mut gate_trans {
-                        t.offset_ms += offset_ms;
-                    }
-                }
-                transitions.extend(gate_trans);
+                transitions.extend(self.sync_pit2(cpu_cycles, |pit| pit.enable_gate(high)));
             }
         }
         transitions
@@ -466,6 +448,23 @@ impl Pit8253 {
         } else {
             self.last_pit2_event_cpu_cycles = cpu_cycles;
         }
+        transitions
+    }
+
+    fn sync_pit2<F>(&mut self, cpu_cycles: u64, action: F) -> Vec<Transition>
+    where
+        F: FnOnce(&mut PitCounter) -> Vec<Transition>,
+    {
+        let mut transitions = self.advance_pit2_if_needed(cpu_cycles);
+        let mut action_trans = action(&mut self.pit_counter);
+        if self.cpu_freq != 0 {
+            let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
+            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+            for t in &mut action_trans {
+                t.offset_ms += offset_ms;
+            }
+        }
+        transitions.extend(action_trans);
         transitions
     }
 
@@ -658,18 +657,9 @@ impl Pit8253 {
                 }
                 if loaded {
                     if portnum == 2 {
-                        transitions.extend(self.advance_pit2_if_needed(cpu_cycles));
-                        let mut count_trans = self.pit_counter.write_count(self.reload[portnum]);
-                        if self.cpu_freq != 0 {
-                            let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
-                            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
-                            for t in &mut count_trans {
-                                t.offset_ms += offset_ms;
-                            }
-                        }
-                        transitions.extend(count_trans);
-                        self.last_timer2_reload_value = self.reload[portnum];
-                        self.timer2_reloaded = true;
+                        let reload = self.reload[portnum];
+                        transitions
+                            .extend(self.sync_pit2(cpu_cycles, |pit| pit.write_count(reload)));
                     }
                     match self.mode[portnum] {
                         0 => {
@@ -722,18 +712,9 @@ impl Pit8253 {
                         _ => {}
                     }
                     if sel == 2 {
-                        transitions.extend(self.advance_pit2_if_needed(cpu_cycles));
-                        let mut ctrl_trans = self
-                            .pit_counter
-                            .write_control(PitMode::from_u8(self.mode[sel]));
-                        if self.cpu_freq != 0 {
-                            let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
-                            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
-                            for t in &mut ctrl_trans {
-                                t.offset_ms += offset_ms;
-                            }
-                        }
-                        transitions.extend(ctrl_trans);
+                        let mode = PitMode::from_u8(self.mode[sel]);
+                        transitions
+                            .extend(self.sync_pit2(cpu_cycles, |pit| pit.write_control(mode)));
                     }
                 }
                 self.dataflipflop[sel] = 0;

@@ -563,14 +563,16 @@ impl DataBus {
                                     .accumulate_pit_tick_samples(pit_elapsed_samples);
                                 self.last_pit_cpu_cycles = cycles;
 
-                                if req.use_timer2 {
-                                    self.pcspeaker.select_gate(PC_SPEAKER_USE_TIMER2);
-                                    self.pcspeaker.set_speaker_enabled(true);
+                                self.pcspeaker.select_gate(if req.use_timer2 {
+                                    PC_SPEAKER_USE_TIMER2
                                 } else {
-                                    self.pcspeaker.select_gate(PC_SPEAKER_USE_DIRECT);
-                                    self.pcspeaker.set_speaker_enabled(false);
-                                }
-                                self.pcspeaker.record_direct_event(cycles, req.direct_gate);
+                                    PC_SPEAKER_USE_DIRECT
+                                });
+                                self.pcspeaker.record_direct_event(
+                                    cycles,
+                                    req.direct_gate,
+                                    req.direct_gate != 0,
+                                );
 
                                 let timer2_gate = if req.use_timer2 { 1 } else { 0 };
                                 self.pcspeaker

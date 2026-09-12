@@ -7,9 +7,9 @@ pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
 pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
-
-const AMPLITUDE_POSITIVE: f32 = 0.4f32;
-const AMPLITUDE_NEGATIVE: f32 = -0.4f32;
+const POSITIVE_AMPLITUDE: f32 = 0.4f32;
+const NEGATIVE_AMPLITUDE: f32 = -0.4f32;
+const NEUTRAL_AMPLITUDE: f32 = 0.0f32;
 const SINC_OVERSAMPLING_FACTOR: usize = 32;
 const SINC_FILTER_DURATION_US: usize = 3125; // 3.125 ms
 const SINC_FILTER_QUALITY: usize =
@@ -20,7 +20,137 @@ const SINC_AMPLITUDE_FADE: f32 = 0.999f32;
 const REFERENCE_SAMPLE_RATE: f64 = 32000.0;
 const REFERENCE_CUTOFF_MARGIN: f64 = 0.2;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy)]
+struct FirstOrderFilter {
+    b0: f32,
+    b1: f32,
+    a1: f32,
+    x1: f32,
+    y1: f32,
+}
+
+impl FirstOrderFilter {
+    fn new_lowpass(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
+        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
+        let b0 = (wc / (1.0 + wc)) as f32;
+        let b1 = b0;
+        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
+        Self {
+            b0,
+            b1,
+            a1,
+            x1: 0.0,
+            y1: 0.0,
+        }
+    }
+
+    fn new_highpass(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
+        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
+        let b0 = (1.0 / (1.0 + wc)) as f32;
+        let b1 = (-1.0 / (1.0 + wc)) as f32;
+        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
+        Self {
+            b0,
+            b1,
+            a1,
+            x1: 0.0,
+            y1: 0.0,
+        }
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
+        self.x1 = x;
+        self.y1 = y;
+        y
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
+}
+
+impl Biquad {
+    fn new(b0: f32, b1: f32, b2: f32, a1: f32, a2: f32) -> Self {
+        Self {
+            b0,
+            b1,
+            b2,
+            a1,
+            a2,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
+            - self.a1 * self.y1
+            - self.a2 * self.y2;
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y;
+        y
+    }
+}
+
+fn biquad_lowpass_coeffs(cutoff_hz: f64, sample_rate_hz: f64, q: f64) -> (f32, f32, f32, f32, f32) {
+    let omega = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate_hz;
+    let sin_o = omega.sin();
+    let cos_o = omega.cos();
+    let alpha = sin_o / (2.0 * q);
+    let b0 = (1.0 - cos_o) / 2.0;
+    let b1 = 1.0 - cos_o;
+    let b2 = (1.0 - cos_o) / 2.0;
+    let a0 = 1.0 + alpha;
+    let a1 = -2.0 * cos_o;
+    let a2 = 1.0 - alpha;
+    (
+        (b0 / a0) as f32,
+        (b1 / a0) as f32,
+        (b2 / a0) as f32,
+        (a1 / a0) as f32,
+        (a2 / a0) as f32,
+    )
+}
+
+fn biquad_highpass_coeffs(
+    cutoff_hz: f64,
+    sample_rate_hz: f64,
+    q: f64,
+) -> (f32, f32, f32, f32, f32) {
+    let omega = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate_hz;
+    let sin_o = omega.sin();
+    let cos_o = omega.cos();
+    let alpha = sin_o / (2.0 * q);
+    let b0 = (1.0 + cos_o) / 2.0;
+    let b1 = -(1.0 + cos_o);
+    let b2 = (1.0 + cos_o) / 2.0;
+    let a0 = 1.0 + alpha;
+    let a1 = -2.0 * cos_o;
+    let a2 = 1.0 - alpha;
+    (
+        (b0 / a0) as f32,
+        (b1 / a0) as f32,
+        (b2 / a0) as f32,
+        (a1 / a0) as f32,
+        (a2 / a0) as f32,
+    )
+}
+
+#[derive(Debug)]
 pub struct PcSpeaker {
     gate_select: u8,
     gate: [u8; 2],
@@ -29,7 +159,7 @@ pub struct PcSpeaker {
     sample_buffer: Vec<f32>,
     last_cpu_cycles: u64,
     pit_clocks_accumulated: f64,
-    direct_events: Vec<(u64, u8)>,
+    direct_events: Vec<(u64, u8, bool)>,
     waveform: VecDeque<f32>,
     sinc_lut: Vec<f32>,
     integrator_state: f32,
@@ -37,16 +167,27 @@ pub struct PcSpeaker {
     pending_output_samples: usize,
     timer2_output_state: bool,
     pit_tick_samples_accumulated: f64,
+    hpf1: FirstOrderFilter,
+    hpf2: Biquad,
+    lpf1: FirstOrderFilter,
+    lpf2: Biquad,
 }
 
 impl PcSpeaker {
     pub fn new() -> PcSpeaker {
         let sinc_lut = Self::build_sinc_lut();
+        let (lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2) =
+            biquad_lowpass_coeffs(4300.0, SAMPLE_RATE as f64, 1.0); // 2nd order section, Q=1.0
+        let lpf2 = Biquad::new(lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2);
+
+        let (hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2) =
+            biquad_highpass_coeffs(120.0, SAMPLE_RATE as f64, 1.0); // 2nd order section, Q=1.0
+        let hpf2 = Biquad::new(hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2);
         PcSpeaker {
             gate_select: PC_SPEAKER_GATE_DIRECT,
             gate: [0; 2],
             prev_gate_direct: 0,
-            prev_amplitude: AMPLITUDE_NEGATIVE,
+            prev_amplitude: NEUTRAL_AMPLITUDE,
             sample_buffer: Vec::with_capacity(4096),
             last_cpu_cycles: 0,
             pit_clocks_accumulated: 0.0,
@@ -58,6 +199,10 @@ impl PcSpeaker {
             pending_output_samples: 0,
             timer2_output_state: true,
             pit_tick_samples_accumulated: 0.0,
+            hpf1: FirstOrderFilter::new_highpass(120.0, SAMPLE_RATE as f64),
+            hpf2,
+            lpf1: FirstOrderFilter::new_lowpass(4300.0, SAMPLE_RATE as f64),
+            lpf2,
         }
     }
 
@@ -72,8 +217,8 @@ impl PcSpeaker {
         self.gate[gate as usize] = value;
     }
 
-    pub fn record_direct_event(&mut self, cycles: u64, value: u8) {
-        self.direct_events.push((cycles, value));
+    pub fn record_direct_event(&mut self, cycles: u64, value: u8, enabled: bool) {
+        self.direct_events.push((cycles, value, enabled));
     }
 
     pub fn select_gate(&mut self, value: u8) {
@@ -97,12 +242,12 @@ impl PcSpeaker {
         let output_samples = total_samples_f.floor() as usize;
         self.pit_clocks_accumulated = total_samples_f - output_samples as f64;
 
-        self.direct_events.sort_by_key(|(c, _)| *c);
+        self.direct_events.sort_by_key(|(c, _, _)| *c);
         let tick_start = cpu_cycles.saturating_sub(elapsed_cpu);
 
         let mut merged: Vec<(f64, f32)> = Vec::new();
         for i in 0..self.direct_events.len() {
-            let (event_cycles, value) = self.direct_events[i];
+            let (event_cycles, value, enabled) = self.direct_events[i];
             if event_cycles < tick_start || event_cycles > cpu_cycles {
                 continue;
             }
@@ -112,6 +257,7 @@ impl PcSpeaker {
                 (event_cycles - tick_start) as f64 / cpu_freq_hz as f64 * SAMPLE_RATE
             };
             self.gate[PC_SPEAKER_GATE_DIRECT as usize] = value;
+            self.speaker_enabled = enabled;
             if value != self.prev_gate_direct {
                 let amp = self.compute_target_amplitude();
                 merged.push((offset, amp));
@@ -138,29 +284,13 @@ impl PcSpeaker {
 
     pub fn add_transitions(&mut self, transitions: &Vec<Transition>) {
         for t in transitions {
-            if t.toggled {
-                self.timer2_output_state = !self.timer2_output_state;
-            } else {
-                self.timer2_output_state = t.state;
-            }
+            self.timer2_output_state = t.state;
 
             let offset_samples =
                 t.offset_ms as f64 / 1000.0 * SAMPLE_RATE + self.pit_tick_samples_accumulated;
-            if t.toggled {
-                let amp = if self.prev_amplitude > 0.0 {
-                    AMPLITUDE_NEGATIVE
-                } else {
-                    AMPLITUDE_POSITIVE
-                };
-                self.add_impulse(offset_samples, amp);
-            } else {
-                let amp = if t.state {
-                    AMPLITUDE_POSITIVE
-                } else {
-                    AMPLITUDE_NEGATIVE
-                };
-                self.add_impulse(offset_samples, amp);
-            }
+
+            let amp = self.output_amplitude(self.timer2_output_state);
+            self.add_impulse(offset_samples, amp);
         }
     }
 
@@ -168,19 +298,25 @@ impl PcSpeaker {
         self.pit_tick_samples_accumulated += samples;
     }
 
+    fn output_amplitude(&self, output_state: bool) -> f32 {
+        if !self.speaker_enabled {
+            return NEGATIVE_AMPLITUDE;
+        }
+        if output_state {
+            POSITIVE_AMPLITUDE
+        } else {
+            NEGATIVE_AMPLITUDE
+        }
+    }
+
     fn compute_target_amplitude(&self) -> f32 {
         let direct_active = self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0;
         let timer2_gate_active = self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0;
         if self.gate_select == PC_SPEAKER_USE_TIMER2 {
-            if (self.timer2_output_state && timer2_gate_active) || direct_active {
-                AMPLITUDE_POSITIVE
-            } else {
-                AMPLITUDE_NEGATIVE
-            }
-        } else if direct_active {
-            AMPLITUDE_POSITIVE
+            let state = (self.timer2_output_state && timer2_gate_active) || direct_active;
+            self.output_amplitude(state)
         } else {
-            AMPLITUDE_NEGATIVE
+            self.output_amplitude(direct_active)
         }
     }
 
@@ -201,6 +337,9 @@ impl PcSpeaker {
             self.sample_buffer.push(out);
             self.integrator_state *= SINC_AMPLITUDE_FADE;
         }
+        if count > available {
+            self.prev_amplitude = NEUTRAL_AMPLITUDE;
+        }
     }
 
     fn apply_output_filters(&mut self) {
@@ -209,15 +348,20 @@ impl PcSpeaker {
             return;
         }
         for i in (0..len).step_by(2) {
-            let mono = self.sample_buffer[i];
+            let mut mono = self.sample_buffer[i];
             if mono.is_nan() || mono.is_infinite() {
                 continue;
             }
-            if !mono.is_nan() && !mono.is_infinite() {
-                self.sample_buffer[i] = mono;
-                if i + 1 < len {
-                    self.sample_buffer[i + 1] = mono;
-                }
+            // 3rd-order HPF: 1st-order + 2nd-order (Biquad)
+            mono = self.hpf1.process(mono);
+            mono = self.hpf2.process(mono);
+            // 3rd-order LPF: 1st-order + 2nd-order (Biquad)
+            mono = self.lpf1.process(mono);
+            mono = self.lpf2.process(mono);
+
+            self.sample_buffer[i] = mono;
+            if i + 1 < len {
+                self.sample_buffer[i + 1] = mono;
             }
         }
     }
@@ -228,6 +372,10 @@ impl PcSpeaker {
 
     pub fn amplitude(&self) -> f32 {
         self.prev_amplitude
+    }
+
+    pub fn waveform_len(&self) -> usize {
+        self.waveform.len()
     }
 
     fn build_sinc_lut() -> Vec<f32> {
