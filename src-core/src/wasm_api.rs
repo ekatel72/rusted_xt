@@ -98,8 +98,8 @@ impl WasmMachine {
     /// Each element is a little-endian 0xAABBGGRR value; when viewed as
     /// bytes this becomes the R-G-B-A ordering required by `ImageData`.
     pub fn render_screen(&mut self) -> js_sys::Uint32Array {
-        self.inner.databus.render_vga();
-        if let Some((pixels, _stride, _width, _height)) = self.inner.databus.vga_texture_data() {
+        self.inner.data_bus.render_vga();
+        if let Some((pixels, _stride, _width, _height)) = self.inner.data_bus.vga_texture_data() {
             js_sys::Uint32Array::from(&pixels[..])
         } else {
             // No data ready yet (e.g. before first VGA draw callback).
@@ -111,8 +111,8 @@ impl WasmMachine {
     }
 
     pub fn render_screen_sdl(&mut self) -> FrameBuffer {
-        self.inner.databus.render_vga();
-        if let Some((pixels, stride, width, height)) = self.inner.databus.vga_texture_data() {
+        self.inner.data_bus.render_vga();
+        if let Some((pixels, stride, width, height)) = self.inner.data_bus.vga_texture_data() {
             FrameBuffer {
                 pixels: pixels.to_vec(),
                 stride,
@@ -200,7 +200,7 @@ impl WasmMachine {
     }
 
     /// Set the boot drive.
-    pub fn set_bootdrive(&mut self, drive: u8) {
+    pub fn set_boot_drive(&mut self, drive: u8) {
         use crate::machine::BootDrive;
         let bd = match drive {
             0x00 => BootDrive::Fd0,
@@ -209,7 +209,7 @@ impl WasmMachine {
             0x81 => BootDrive::Hd1,
             _ => BootDrive::Fd0,
         };
-        self.inner.set_bootdrive(bd);
+        self.inner.set_boot_drive(bd);
     }
 
     /// Toggle MIPS display.
@@ -220,12 +220,12 @@ impl WasmMachine {
     /// Drain the accumulated PC speaker audio samples for this frame.
     /// Returns an `Int16Array` view into WASM linear memory. Callers should copy promptly.
     pub fn drain_audio_samples(&mut self) -> js_sys::Float32Array {
-        let samples = self.inner.databus.drain_pcspeaker_samples();
+        let samples = self.inner.data_bus.drain_pcspeaker_samples();
         js_sys::Float32Array::from(&samples[..])
     }
 
     pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
-        let mut samples: Vec<f32> = self.inner.databus.drain_pcspeaker_samples();
+        let mut samples: Vec<f32> = self.inner.data_bus.drain_pcspeaker_samples();
         if self.inner.mix_opl() {
             let opl3 = self.inner.opl3_mut();
             let mut buf = vec![0.0f32; samples.len()];

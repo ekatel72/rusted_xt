@@ -1,6 +1,5 @@
 use sdl3::audio::{
-    AudioCallback, AudioDevice, AudioFormat, AudioSpec, AudioStream,
-    AudioStreamWithCallback,
+    AudioCallback, AudioDevice, AudioFormat, AudioSpec, AudioStream, AudioStreamWithCallback,
 };
 use sdl3::{AudioSubsystem, Sdl};
 

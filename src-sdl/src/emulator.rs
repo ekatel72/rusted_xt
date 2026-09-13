@@ -1,6 +1,6 @@
 use crate::config::ConfigLoader;
-use crate::sdlaudio::{AudioRingBuffer, SdlAudio};
-use crate::sdlconsole::SdlConsole;
+use crate::sdl_audio::{AudioRingBuffer, SdlAudio};
+use crate::sdl_console::SdlConsole;
 use anyhow::Result;
 use rusted_xt_core::input_adapter::InputAdapter;
 use rusted_xt_core::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer, FrameSync};
@@ -74,7 +74,7 @@ pub fn emulator_main() -> Result<()> {
             let _ = machine.insert_disk(disk_idx, &data, path);
         }
     }
-    machine.set_bootdrive(bios_disk.boot_drive() as u8);
+    machine.set_boot_drive(bios_disk.boot_drive() as u8);
     let mut input_adapter = InputAdapter::new();
     let max_cycles_per_sec = machine.max_cycles_per_sec();
     input_adapter.set_max_cycles_per_sec(max_cycles_per_sec);

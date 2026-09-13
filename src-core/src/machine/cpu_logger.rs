@@ -27,11 +27,11 @@ impl CpuLogger {
         self.count += 1;
     }
 
-    pub fn write_to_file(&self, fname: &str) {
+    pub fn write_to_file(&self, file_name: &str) {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .open(fname)
+            .open(file_name)
             .unwrap();
         let _ = file.write_all(self.log.as_bytes());
     }

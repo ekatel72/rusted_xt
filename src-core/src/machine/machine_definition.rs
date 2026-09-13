@@ -7,13 +7,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{cell::OnceCell, path::PathBuf, str::FromStr};
 
-#[allow(unused)]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ConfigurationError {
-    FileReadFailed,
-    TomlParsingFailed,
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum MachineAttribute {
@@ -57,7 +50,7 @@ pub struct MachineConfig {
 }
 
 pub struct Machine {
-    pub databus: DataBus,
+    pub data_bus: DataBus,
     pub spd_ctrl: SpeedControl,
     pub cpu: Cpu,
     pub speed: f64,
@@ -70,7 +63,7 @@ unsafe impl Send for Machine {}
 impl Machine {
     pub fn new() -> Machine {
         Machine {
-            databus: DataBus::new(),
+            data_bus: DataBus::new(),
             spd_ctrl: SpeedControl::new(),
             cpu: Cpu::new(),
             speed: 0.0,
@@ -83,16 +76,16 @@ impl Machine {
     pub fn init(&mut self, config: MachineConfig, bios_disk: BiosDisk) {
         self.speed = config.speed;
         self.spd_ctrl
-            .set_speed(self.speed, self.databus.timing_mut());
+            .set_speed(self.speed, self.data_bus.timing_mut());
         self.set_show_mips(config.show_mips);
         if (300..=115200).contains(&config.baudrate) {
             self.set_baudrate(config.baudrate);
         }
         if (1.0..=144.0).contains(&config.fps_lock) {
-            self.databus.vga_set_lock_fps(config.fps_lock);
+            self.data_bus.vga_set_lock_fps(config.fps_lock);
         }
         self.cpu.reset();
-        self.databus.init(&config, bios_disk);
+        self.data_bus.init(&config, bios_disk);
         let _ = self.config.set(config);
     }
 }

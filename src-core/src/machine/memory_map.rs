@@ -89,7 +89,7 @@ impl MemoryMap {
         }
     }
 
-    #[allow(unused)]
+    #[cfg(debug_assertions)]
     pub fn dump_memory(&self) -> &[u8] {
         self.memory
     }

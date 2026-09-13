@@ -14,12 +14,11 @@ use rusted_xt_core::machine::now_us_from_epoch;
 use rusted_xt_core::types::{ConsoleEvent, ConsoleEventType, WIN_HEIGHT, WIN_WIDTH};
 
 pub struct SdlConsole {
-    #[allow(unused)]
     context: Sdl,
     canvas: Canvas<Window>,
     texture: Texture<'static>,
-    frameTime: [u64; 30],
-    frameIdx: u8,
+    frame_time: [u64; 30],
+    frame_idx: u8,
     title: String,
     lasttime: u64,
 }
@@ -49,8 +48,8 @@ impl SdlConsole {
             context,
             canvas,
             texture,
-            frameTime: [0; 30],
-            frameIdx: 0,
+            frame_time: [0; 30],
+            frame_idx: 0,
             lasttime: 0,
         }
     }
@@ -77,16 +76,16 @@ impl SdlConsole {
 
         if lasttime != 0 {
             let s = {
-                let idx = min(self.frameIdx as usize, self.frameTime.len() - 1);
-                self.frameTime[idx] = curtime.saturating_sub(lasttime);
-                self.frameIdx += 1;
-                if self.frameIdx >= 30 {
-                    self.frameIdx = 0;
+                let idx = min(self.frame_idx as usize, self.frame_time.len() - 1);
+                self.frame_time[idx] = curtime.saturating_sub(lasttime);
+                self.frame_idx += 1;
+                if self.frame_idx >= 30 {
+                    self.frame_idx = 0;
                     let mut avgcount: u64 = 0;
                     let mut curavg = 0;
                     for i in 0..30 {
-                        if self.frameTime[i] != 0 {
-                            curavg += self.frameTime[i];
+                        if self.frame_time[i] != 0 {
+                            curavg += self.frame_time[i];
                             avgcount += 1;
                         }
                     }

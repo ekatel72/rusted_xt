@@ -1,7 +1,4 @@
 #![allow(unused)]
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
 
 /* these come from the Intel 80186 datasheet */
 pub(super) const CYCLES_80186: [u64; 189] = [
@@ -267,47 +264,47 @@ use crate::machine::{
     Machine,
 };
 
-pub const regax: usize = 0;
-pub const regcx: usize = 1;
-pub const regdx: usize = 2;
-pub const regbx: usize = 3;
-pub const regsp: usize = 4;
-pub const regbp: usize = 5;
-pub const regsi: usize = 6;
-pub const regdi: usize = 7;
-pub const reges: usize = 0;
-pub const regcs: usize = 1;
-pub const regss: usize = 2;
-pub const regds: usize = 3;
-pub const regal: usize = 0;
-pub const regah: usize = 1;
-pub const regcl: usize = 2;
-pub const regch: usize = 3;
-pub const regdl: usize = 4;
-pub const regdh: usize = 5;
-pub const regbl: usize = 6;
-pub const regbh: usize = 7;
+pub const REG_AX: usize = 0;
+pub const REG_CX: usize = 1;
+pub const REG_DX: usize = 2;
+pub const REG_BX: usize = 3;
+pub const REG_SP: usize = 4;
+pub const REG_BP: usize = 5;
+pub const REG_SI: usize = 6;
+pub const REG_DI: usize = 7;
+pub const REG_ES: usize = 0;
+pub const REG_CS: usize = 1;
+pub const REG_SS: usize = 2;
+pub const REG_DS: usize = 3;
+pub const REG_AL: usize = 0;
+pub const REG_AH: usize = 1;
+pub const REG_CL: usize = 2;
+pub const REG_CH: usize = 3;
+pub const REG_DL: usize = 4;
+pub const REG_DH: usize = 5;
+pub const REG_BL: usize = 6;
+pub const REG_BH: usize = 7;
 
 #[derive(Copy, Clone)]
-pub(super) union _bytewordregs_ {
-    pub(super) wordregs: [u16; 8usize],
-    pub(super) byteregs: [u8; 16usize],
+pub(super) union ByteWordRegs {
+    pub(super) word_regs: [u16; 8usize],
+    pub(super) byte_regs: [u8; 16usize],
 }
 
 pub struct Cpu {
-    pub(super) regs: _bytewordregs_,
+    pub(super) regs: ByteWordRegs,
     pub(super) opcode: u8,
-    pub(super) segoverride: bool,
-    pub(super) reptype: u8,
-    pub(super) hltstate: bool,
-    pub(super) segregs: [u16; 4usize],
-    pub(super) savecs: u16,
-    pub(super) saveip: u16,
+    pub(super) seg_override: bool,
+    pub(super) rep_type: u8,
+    pub(super) hlt_state: bool,
+    pub(super) seg_regs: [u16; 4usize],
+    pub(super) save_cs: u16,
+    pub(super) save_ip: u16,
     pub(super) ip: u16,
-    pub(super) useseg: u16,
-    pub(super) oldsp: u16,
-    pub(super) tempcf: u8,
-    pub(super) oldcf: u8,
+    pub(super) use_seg: u16,
+    pub(super) old_sp: u16,
+    pub(super) temp_cf: u8,
+    pub(super) old_cf: u8,
     pub(super) cf: u8,
     pub(super) pf: u8,
     pub(super) af: u8,
@@ -323,18 +320,18 @@ pub struct Cpu {
     pub(super) oper1: u16,
     pub(super) oper2: u16,
     pub(super) res16: u16,
-    pub(super) disp16: u16,
-    pub(super) temp16: u16,
+    pub(super) disp_16: u16,
+    pub(super) temp_16: u16,
     pub(super) dummy: u16,
-    pub(super) stacksize: u16,
-    pub(super) frametemp: u16,
+    pub(super) stack_size: u16,
+    pub(super) frame_temp: u16,
     pub(super) oper1b: u8,
     pub(super) oper2b: u8,
     pub(super) res8: u8,
-    pub(super) disp8: u8,
-    pub(super) temp8: u8,
-    pub(super) nestlev: u8,
-    pub(super) addrbyte: u8,
+    pub(super) disp_8: u8,
+    pub(super) temp_8: u8,
+    pub(super) nest_level: u8,
+    pub(super) addr_byte: u8,
     pub(super) temp1: u32,
     pub(super) temp2: u32,
     pub(super) temp3: u32,
@@ -345,8 +342,8 @@ pub struct Cpu {
     pub(super) ea: u32,
     pub(super) result: i32,
     pub(super) trap_toggle: bool,
-    pub(super) totalexec: u64,
-    pub(super) firstip: u16,
+    pub(super) total_exec: u64,
+    pub(super) first_ip: u16,
     pub(super) cycles: u64,
     pub(super) skip_intr: bool,
 }
@@ -354,21 +351,21 @@ pub struct Cpu {
 impl Cpu {
     pub fn new() -> Cpu {
         Cpu {
-            regs: _bytewordregs_ {
-                wordregs: [0; 8usize],
+            regs: ByteWordRegs {
+                word_regs: [0; 8usize],
             },
             opcode: 0,
-            segoverride: false,
-            reptype: 0,
-            hltstate: false,
-            segregs: [0; 4usize],
-            savecs: 0,
-            saveip: 0,
+            seg_override: false,
+            rep_type: 0,
+            hlt_state: false,
+            seg_regs: [0; 4usize],
+            save_cs: 0,
+            save_ip: 0,
             ip: 0,
-            useseg: 0,
-            oldsp: 0,
-            tempcf: 0,
-            oldcf: 0,
+            use_seg: 0,
+            old_sp: 0,
+            temp_cf: 0,
+            old_cf: 0,
             cf: 0,
             pf: 0,
             af: 0,
@@ -384,18 +381,18 @@ impl Cpu {
             oper1: 0,
             oper2: 0,
             res16: 0,
-            disp16: 0,
-            temp16: 0,
+            disp_16: 0,
+            temp_16: 0,
             dummy: 0,
-            stacksize: 0,
-            frametemp: 0,
+            stack_size: 0,
+            frame_temp: 0,
             oper1b: 0,
             oper2b: 0,
             res8: 0,
-            disp8: 0,
-            temp8: 0,
-            nestlev: 0,
-            addrbyte: 0,
+            disp_8: 0,
+            temp_8: 0,
+            nest_level: 0,
+            addr_byte: 0,
             temp1: 0,
             temp2: 0,
             temp3: 0,
@@ -406,8 +403,8 @@ impl Cpu {
             ea: 0,
             result: 0,
             trap_toggle: false,
-            totalexec: 0,
-            firstip: 0,
+            total_exec: 0,
+            first_ip: 0,
             cycles: 0,
             skip_intr: false,
         }
@@ -417,23 +414,23 @@ impl Cpu {
         (x as u32) << 4
     }
 
-    pub fn register8(&self, reg: usize) -> u8 {
-        unsafe { self.regs.byteregs[reg] }
+    pub fn register_8(&self, reg: usize) -> u8 {
+        unsafe { self.regs.byte_regs[reg] }
     }
 
-    pub fn set_register8(&mut self, reg: usize, value: u8) {
+    pub fn set_register_8(&mut self, reg: usize, value: u8) {
         unsafe {
-            self.regs.byteregs[reg] = value;
+            self.regs.byte_regs[reg] = value;
         }
     }
 
-    pub fn register16(&self, reg: usize) -> u16 {
-        unsafe { self.regs.wordregs[reg] }
+    pub fn register_16(&self, reg: usize) -> u16 {
+        unsafe { self.regs.word_regs[reg] }
     }
 
-    pub fn set_register16(&mut self, reg: usize, value: u16) {
+    pub fn set_register_16(&mut self, reg: usize, value: u16) {
         unsafe {
-            self.regs.wordregs[reg] = value;
+            self.regs.word_regs[reg] = value;
         }
     }
 
@@ -453,8 +450,8 @@ impl Cpu {
         self.trap_toggle
     }
 
-    pub fn segregs(&self, reg: usize) -> u16 {
-        self.segregs[reg]
+    pub fn seg_regs(&self, reg: usize) -> u16 {
+        self.seg_regs[reg]
     }
 
     pub fn skip_intr(&mut self) -> bool {
@@ -465,16 +462,16 @@ impl Cpu {
         false
     }
 
-    pub fn set_segregs(&mut self, reg: usize, value: u16) {
-        self.segregs[reg] = value;
+    pub fn set_seg_regs(&mut self, reg: usize, value: u16) {
+        self.seg_regs[reg] = value;
     }
 
     pub fn set_cf(&mut self, value: u8) {
         self.cf = value;
     }
 
-    pub fn set_hltstate(&mut self, value: bool) {
-        self.hltstate = value;
+    pub fn set_hlt_state(&mut self, value: bool) {
+        self.hlt_state = value;
     }
 
     pub fn set_ip(&mut self, value: u16) {
@@ -498,47 +495,47 @@ impl Cpu {
     }
 
     pub fn hltstate(&self) -> bool {
-        self.hltstate
+        self.hlt_state
     }
 
-    pub fn firstip(&self) -> u16 {
-        self.firstip
+    pub fn first_ip(&self) -> u16 {
+        self.first_ip
     }
 
-    pub fn totalexec(&self) -> u64 {
-        self.totalexec
+    pub fn total_exec(&self) -> u64 {
+        self.total_exec
     }
 
-    pub fn increase_totalexec(&mut self) {
-        self.totalexec += 1;
+    pub fn increase_total_exec(&mut self) {
+        self.total_exec += 1;
     }
 
-    pub fn reptype(&mut self) -> u8 {
-        self.reptype
+    pub fn rep_type(&mut self) -> u8 {
+        self.rep_type
     }
 
-    pub fn set_reptype(&mut self, value: u8) {
-        self.reptype = value
+    pub fn set_rep_type(&mut self, value: u8) {
+        self.rep_type = value
     }
 
-    pub fn set_segoverride(&mut self, value: bool) {
-        self.segoverride = value;
+    pub fn set_seg_override(&mut self, value: bool) {
+        self.seg_override = value;
     }
 
-    pub fn set_useseg(&mut self, value: u16) {
-        self.useseg = value;
+    pub fn set_use_seg(&mut self, value: u16) {
+        self.use_seg = value;
     }
 
-    pub fn set_firstip(&mut self, value: u16) {
-        self.firstip = value;
+    pub fn set_first_ip(&mut self, value: u16) {
+        self.first_ip = value;
     }
 
-    pub fn set_savecs(&mut self, value: u16) {
-        self.savecs = value;
+    pub fn set_save_cs(&mut self, value: u16) {
+        self.save_cs = value;
     }
 
-    pub fn set_saveip(&mut self, value: u16) {
-        self.saveip = value;
+    pub fn set_save_ip(&mut self, value: u16) {
+        self.save_ip = value;
     }
 
     pub fn set_opcode(&mut self, value: u8) {
@@ -550,9 +547,9 @@ impl Cpu {
     }
 
     pub fn reset(&mut self) {
-        self.segregs[regcs] = 0xFFFF;
+        self.seg_regs[REG_CS] = 0xFFFF;
         self.ip = 0x0000;
-        self.hltstate = false;
+        self.hlt_state = false;
         self.trap_toggle = false;
     }
 

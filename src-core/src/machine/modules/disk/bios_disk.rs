@@ -34,8 +34,8 @@ pub enum BootDrive {
 
 #[derive(Debug, Clone)]
 pub struct Disk {
-    diskfile: Cursor<Vec<u8>>,
-    pub filesize: usize,
+    disk_file: Cursor<Vec<u8>>,
+    pub file_size: usize,
     pub cyls: u16,
     pub sects: u16,
     pub heads: u16,
@@ -46,10 +46,10 @@ pub struct Disk {
 
 #[derive(Clone)]
 pub struct BiosDisk {
-    bootdrive: BootDrive,
+    boot_drive: BootDrive,
     disks: Vec<Disk>,
-    lastah: u8,
-    lastcf: u8,
+    last_ah: u8,
+    last_cf: u8,
 }
 
 impl BiosDisk {
@@ -57,8 +57,8 @@ impl BiosDisk {
         let mut ds: Vec<Disk> = Vec::new();
         for _ in 0..NUM_DISKS {
             ds.push(Disk {
-                diskfile: Cursor::new(Vec::new()),
-                filesize: 0,
+                disk_file: Cursor::new(Vec::new()),
+                file_size: 0,
                 cyls: 0,
                 sects: 0,
                 heads: 0,
@@ -68,35 +68,35 @@ impl BiosDisk {
             });
         }
         BiosDisk {
-            bootdrive: BootDrive::Hd0,
+            boot_drive: BootDrive::Hd0,
             disks: ds,
-            lastah: 0,
-            lastcf: 0,
+            last_ah: 0,
+            last_cf: 0,
         }
     }
 
     pub fn insert(
         &mut self,
-        drivenum: usize,
+        drive_num: usize,
         data: Vec<u8>,
         path: Option<PathBuf>,
     ) -> Result<Option<(u32, u8)>> {
-        let disk = self.disks.get_mut(drivenum).unwrap();
+        let disk = self.disks.get_mut(drive_num).unwrap();
         let mut hd_count_params: Option<(u32, u8)> = None;
         let bs = data;
         disk.inserted = true;
         disk.is_hdd = false;
-        disk.filesize = bs.len();
-        disk.diskfile = Cursor::new(bs);
+        disk.file_size = bs.len();
+        disk.disk_file = Cursor::new(bs);
         disk.original_path = path;
 
-        if drivenum >= 2 {
+        if drive_num >= 2 {
             //it's a hard disk image
             disk.is_hdd = true;
             disk.sects = HDD_SECTORS;
             disk.heads = HDD_HEADS;
 
-            disk.cyls = (disk.filesize as u32
+            disk.cyls = (disk.file_size as u32
                 / (HDD_SECTORS as u32 * HDD_HEADS as u32 * SECTOR_SIZE as u32))
                 as u16;
             let cnt = self.num_hdds();
@@ -106,7 +106,7 @@ impl BiosDisk {
             disk.cyls = 80;
             disk.sects = 18;
             disk.heads = 2;
-            match disk.filesize {
+            match disk.file_size {
                 ..=163840 => {
                     disk.cyls = 40;
                     disk.sects = 8;
@@ -130,7 +130,7 @@ impl BiosDisk {
                 if !disk.inserted {
                     continue;
                 }
-                let data = disk.diskfile.clone().into_inner();
+                let data = disk.disk_file.clone().into_inner();
                 let temp_path = generate_temp_path("tmp");
                 fs::write(&temp_path, &data)
                     .with_context(|| format!("Failed to write disk image: {}", path.display()))?;
@@ -141,12 +141,12 @@ impl BiosDisk {
     }
 
     pub fn set_boot(&mut self, drive: BootDrive) {
-        self.bootdrive = drive;
+        self.boot_drive = drive;
     }
 
     pub fn read(
         &mut self,
-        drivenum: u8,
+        drive_num: u8,
         dstseg: u16,
         dstoff: u16,
         cyl: u16,
@@ -154,7 +154,7 @@ impl BiosDisk {
         head: u16,
         sectcount: u16,
     ) -> Result<(Vec<u8>, u32, u32), DiskAccessError> {
-        let disk = self.disks.get_mut(drivenum as usize).unwrap();
+        let disk = self.disks.get_mut(drive_num as usize).unwrap();
         if sect == 0 {
             return Err(DiskAccessError::Sector0);
         }
@@ -165,10 +165,10 @@ impl BiosDisk {
             + (sect as u64)
             - 1;
         let fileoffset = lba * 512;
-        if fileoffset > disk.filesize as u64 {
+        if fileoffset > disk.file_size as u64 {
             return Err(DiskAccessError::InvalidOffset);
         }
-        if let Err(_) = disk.diskfile.seek(SeekFrom::Start(fileoffset)) {
+        if let Err(_) = disk.disk_file.seek(SeekFrom::Start(fileoffset)) {
             panic!("Cursor::seek() failed");
         }
 
@@ -178,13 +178,13 @@ impl BiosDisk {
         let mut data: Vec<u8> = Vec::new();
         while cursect < sectcount as u32 {
             let mut buf = vec![0u8; SECTOR_SIZE as usize];
-            match disk.diskfile.read(buf.as_mut_slice()) {
+            match disk.disk_file.read(buf.as_mut_slice()) {
                 Ok(bsize) => {
                     if bsize < SECTOR_SIZE as usize {
                         break;
                     }
                 }
-                Err(_) => panic!("Cannot read the diskfile."),
+                Err(_) => panic!("Cannot read the disk_file."),
             }
             data.append(&mut buf);
             cursect += 1;
@@ -195,13 +195,13 @@ impl BiosDisk {
     pub fn write(
         &mut self,
         data: Vec<u8>,
-        drivenum: u8,
+        drive_num: u8,
         cyl: u16,
         sect: u16,
         head: u16,
     ) -> Result<(), DiskAccessError> {
         let fileoffset = {
-            let disk = self.disk_ref(drivenum as usize);
+            let disk = self.disk_ref(drive_num as usize);
             if sect == 0 {
                 return Err(DiskAccessError::Sector0);
             }
@@ -212,42 +212,42 @@ impl BiosDisk {
                 + (sect as u64)
                 - 1;
             let fileoffset = lba * SECTOR_SIZE as u64;
-            if fileoffset > disk.filesize as u64 {
+            if fileoffset > disk.file_size as u64 {
                 return Err(DiskAccessError::InvalidOffset);
             }
             fileoffset
         };
-        if let Err(_) = self.disks[drivenum as usize]
-            .diskfile
+        if let Err(_) = self.disks[drive_num as usize]
+            .disk_file
             .seek(SeekFrom::Start(fileoffset))
         {
             panic!("Cursor::seek() failed");
         }
-        if let Err(_) = self.disks[drivenum as usize]
-            .diskfile
+        if let Err(_) = self.disks[drive_num as usize]
+            .disk_file
             .write(data.as_slice())
         {
             panic!("Cursor::write() failed");
         }
-        let new_size = self.disks[drivenum as usize].diskfile.get_ref().len();
-        self.disks[drivenum as usize].filesize = new_size;
+        let new_size = self.disks[drive_num as usize].disk_file.get_ref().len();
+        self.disks[drive_num as usize].file_size = new_size;
         Ok(())
     }
 
-    pub fn lastah(&self) -> u8 {
-        self.lastah
+    pub fn last_ah(&self) -> u8 {
+        self.last_ah
     }
 
-    pub fn set_lastah(&mut self, value: u8) {
-        self.lastah = value
+    pub fn set_last_ah(&mut self, value: u8) {
+        self.last_ah = value
     }
 
-    pub fn lastcf(&self) -> u8 {
-        self.lastcf
+    pub fn last_cf(&self) -> u8 {
+        self.last_cf
     }
 
-    pub fn set_lastcf(&mut self, value: u8) {
-        self.lastcf = value
+    pub fn set_last_cf(&mut self, value: u8) {
+        self.last_cf = value
     }
 
     pub fn inserted(&self, disk_idx: usize) -> bool {
@@ -259,13 +259,13 @@ impl BiosDisk {
     }
 
     pub fn boot_drive(&self) -> BootDrive {
-        self.bootdrive.clone()
+        self.boot_drive.clone()
     }
 
     pub fn get_disk_data(&self, drive: usize) -> Option<Vec<u8>> {
         self.disks.get(drive).map(|disk| {
             if disk.inserted {
-                disk.diskfile.clone().into_inner()
+                disk.disk_file.clone().into_inner()
             } else {
                 Vec::new()
             }

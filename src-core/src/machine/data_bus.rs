@@ -27,7 +27,7 @@ use super::{
             nukedopl::Opl3,
             pcspeaker::{PcSpeaker, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2},
         },
-        disk::biosdisk::{BiosDisk, BootDrive, Disk, DiskAccessError},
+        disk::bios_disk::{BiosDisk, BootDrive, Disk, DiskAccessError},
         input::mouse::Mouse,
         video::vga::Vga,
     },
@@ -38,7 +38,7 @@ use super::{
 
 pub struct DataBus {
     vga: Vga,
-    memmap: MemoryMap,
+    mem_map: MemoryMap,
     ports: Ports,
     bios_disk: BiosDisk,
     i8237: I8237A,
@@ -62,10 +62,10 @@ pub struct DataBus {
 
 impl DataBus {
     pub fn new() -> DataBus {
-        let memmap = MemoryMap::new();
+        let mem_map = MemoryMap::new();
         DataBus {
             vga: Vga::new(),
-            memmap,
+            mem_map,
             ports: Ports::new(),
             bios_disk: BiosDisk::new(),
             i8237: I8237A::new(),
@@ -94,11 +94,11 @@ impl DataBus {
             match mem_config.memtype {
                 MemoryType::Ram => {
                     let temp: Vec<u8> = vec![0; mem_config.size as usize];
-                    self.memmap.register_memory(temp, mem_config.start, false);
+                    self.mem_map.register_memory(temp, mem_config.start, false);
                 }
                 MemoryType::Rom => match mem_config.data {
                     Some(ref buf) => {
-                        self.memmap
+                        self.mem_map
                             .register_memory(buf.clone(), mem_config.start, true);
                     }
                     None => {
@@ -159,23 +159,23 @@ impl DataBus {
     }
 
     pub fn vga_set_lock_fps(&mut self, fps: f64) {
-        self.vga.set_lockFPS(fps);
+        self.vga.set_lock_fps(fps);
     }
 
     pub fn vga_blink_callback(&mut self) {
-        self.vga.blinkCallback();
+        self.vga.blink_callback();
     }
 
     pub fn vga_draw_callback(&mut self) {
-        self.vga.drawCallback();
+        self.vga.draw_callback();
     }
 
     pub fn vga_hblank_callback(&mut self) -> Option<TimerRequest> {
-        self.vga.hblankCallback()
+        self.vga.hblank_callback()
     }
 
     pub fn vga_hblank_end_callback(&mut self) -> Option<TimerRequest> {
-        self.vga.hblankEndCallback()
+        self.vga.hblank_end_callback()
     }
 
     pub fn mouse_tick(&mut self) -> MouseResponse {
@@ -282,20 +282,20 @@ impl DataBus {
         self.i8237.next_address_r(ch)
     }
 
-    pub fn bios_disk_lastah(&self) -> u8 {
-        self.bios_disk.lastah()
+    pub fn bios_disk_last_ah(&self) -> u8 {
+        self.bios_disk.last_ah()
     }
 
-    pub fn bios_disk_lastcf(&self) -> u8 {
-        self.bios_disk.lastcf()
+    pub fn bios_disk_last_cf(&self) -> u8 {
+        self.bios_disk.last_cf()
     }
 
-    pub fn set_bios_disk_lastah(&mut self, value: u8) {
-        self.bios_disk.set_lastah(value);
+    pub fn set_bios_disk_last_ah(&mut self, value: u8) {
+        self.bios_disk.set_last_ah(value);
     }
 
-    pub fn set_bios_disk_lastcf(&mut self, value: u8) {
-        self.bios_disk.set_lastcf(value);
+    pub fn set_bios_disk_last_cf(&mut self, value: u8) {
+        self.bios_disk.set_last_cf(value);
     }
 
     pub fn bios_disk_boot_drive(&self) -> BootDrive {
@@ -347,16 +347,16 @@ impl DataBus {
 
     pub fn bios_disk_insert(
         &mut self,
-        drivenum: usize,
+        drive_num: usize,
         data: Vec<u8>,
         path: Option<PathBuf>,
     ) -> Result<Option<(u32, u8)>> {
-        self.bios_disk.insert(drivenum, data, path)
+        self.bios_disk.insert(drive_num, data, path)
     }
 
     pub fn bios_disk_read(
         &mut self,
-        drivenum: u8,
+        drive_num: u8,
         dstseg: u16,
         dstoff: u16,
         cyl: u16,
@@ -365,18 +365,18 @@ impl DataBus {
         sectcount: u16,
     ) -> Result<(Vec<u8>, u32, u32), DiskAccessError> {
         self.bios_disk
-            .read(drivenum, dstseg, dstoff, cyl, sect, head, sectcount)
+            .read(drive_num, dstseg, dstoff, cyl, sect, head, sectcount)
     }
 
     pub fn bios_disk_write(
         &mut self,
         data: Vec<u8>,
-        drivenum: u8,
+        drive_num: u8,
         cyl: u16,
         sect: u16,
         head: u16,
     ) -> Result<(), DiskAccessError> {
-        self.bios_disk.write(data, drivenum, cyl, sect, head)
+        self.bios_disk.write(data, drive_num, cyl, sect, head)
     }
 
     pub fn flush_bios_disk_to_disk(&self) -> Result<()> {
@@ -384,14 +384,13 @@ impl DataBus {
     }
 
     pub fn read8(&mut self, addr32: u32) -> u8 {
-        match self.memmap.read(addr32) {
+        match self.mem_map.read(addr32) {
             Ok((value, is_vram)) => {
                 if is_vram {
-                    return self.vga.readmemory(addr32);
+                    return self.vga.read_memory(addr32);
                 }
                 return value;
             }
-            #[allow(unused)]
             Err(e) => {
                 #[cfg(debug_assertions)]
                 if LOGGING_ENABLED.load(Ordering::Relaxed) {
@@ -409,10 +408,10 @@ impl DataBus {
     }
 
     pub fn write8(&mut self, addr32: u32, value: u8) {
-        match self.memmap.write(addr32, value) {
+        match self.mem_map.write(addr32, value) {
             Ok(is_vram) => {
                 if is_vram {
-                    match self.vga.writememory(addr32 as u32, value) {
+                    match self.vga.write_memory(addr32 as u32, value) {
                         Ok(()) =>
                         {
                             #[cfg(debug_assertions)]
@@ -420,7 +419,6 @@ impl DataBus {
                                 log::debug!("VRam address 0x{:05X}", addr32);
                             }
                         }
-                        #[allow(unused)]
                         Err(e) =>
                         {
                             #[cfg(debug_assertions)]
@@ -431,7 +429,6 @@ impl DataBus {
                     }
                 }
             }
-            #[allow(unused)]
             Err(e) =>
             {
                 #[cfg(debug_assertions)]
@@ -493,7 +490,7 @@ impl DataBus {
                 PortsCalleeId::Opl3Read => return self.opl3.read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
                 PortsCalleeId::VgaReadPort => {
-                    return self.vga.readport(portnum);
+                    return self.vga.read_port(portnum);
                 }
                 _ => {}
             };
@@ -631,20 +628,20 @@ impl DataBus {
                 }
                 PortsCalleeId::VgaWritePort => {
                     let timing_freq = self.timing.freq() as f64;
-                    if let Some(req) = self.vga.writeport(timing_freq, portnum, value) {
+                    if let Some(req) = self.vga.write_port(timing_freq, portnum, value) {
                         self.timing.update_interval(
-                            req.interval_update_vals[0].0,
-                            req.interval_update_vals[0].1,
+                            req.interval_update_values[0].0,
+                            req.interval_update_values[0].1,
                         );
                         self.timing.update_interval(
-                            req.interval_update_vals[1].0,
-                            req.interval_update_vals[1].1,
+                            req.interval_update_values[1].0,
+                            req.interval_update_values[1].1,
                         );
                         assert!(req.timer_requests[0].enabled == true);
                         self.timing.enable_timer(req.timer_requests[0].id);
                         assert!(req.timer_requests[1].enabled == false);
                         self.timing.disable_timer(req.timer_requests[1].id);
-                        if let Some((tnum, freq)) = req.intervalfreq_update_val {
+                        if let Some((tnum, freq)) = req.interval_freq_update_value {
                             self.timing.update_interval_freq(tnum, freq);
                         }
                     }
@@ -696,9 +693,9 @@ impl DataBus {
 
         //check machine HW flags and init devices accordingly
         if config.attributes.contains(&MachineAttribute::HasBlaster) {
-            self.blaster.init(timing, 1, 5);
-            let (rp, wp) = Blaster::port_ranges(0x220);
-            self.ports.reqister_ranges(rp, Some(wp));
+            // self.blaster.init(timing, 1, 5);
+            // let (rp, wp) = Blaster::port_ranges(0x220);
+            // self.ports.reqister_ranges(rp, Some(wp));
 
             self.opl3.init();
             let (rp, wp) = Opl3::port_ranges();
@@ -766,13 +763,13 @@ impl DataBus {
         for mem_config in config.mem_configs.iter() {
             match mem_config.memtype {
                 MemoryType::VideoRam => {
-                    self.memmap
+                    self.mem_map
                         .register_vram_range(mem_config.start, mem_config.size);
                 }
                 MemoryType::VideoRom => {
                     if let Some(ref buf) = mem_config.data {
                         if buf.len() == mem_config.size as usize {
-                            self.memmap
+                            self.mem_map
                                 .register_memory(buf.clone(), mem_config.start, true);
                         }
                     }
@@ -795,7 +792,6 @@ impl DataBus {
     }
 }
 
-#[allow(unused)]
 #[cfg(debug_assertions)]
 impl DataBus {
     pub fn post_code(&self) -> u8 {
@@ -803,6 +799,6 @@ impl DataBus {
     }
 
     pub fn dump_memory(&self) -> &[u8] {
-        return self.memmap.dump_memory();
+        return self.mem_map.dump_memory();
     }
 }

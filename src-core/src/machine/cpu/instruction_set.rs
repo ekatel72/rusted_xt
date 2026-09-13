@@ -1,18 +1,18 @@
 use super::cpu_state::{
-    regah, regal, regax, regbh, regbl, regbp, regbx, regch, regcl, regcs, regdh, regdi, regdl,
-    regdx, regsi, regsp, regss, Cpu,
+    Cpu, REG_AH, REG_AL, REG_AX, REG_BH, REG_BL, REG_BP, REG_BX, REG_CH, REG_CL, REG_CS, REG_DH,
+    REG_DI, REG_DL, REG_DX, REG_SI, REG_SP, REG_SS,
 };
-use crate::machine::{cpu::reges, data_bus::DataBus, modules::disk::biosdisk::SECTOR_SIZE};
+use crate::machine::{cpu::REG_ES, data_bus::DataBus, modules::disk::bios_disk::SECTOR_SIZE};
 
-const BYTEREGTABLE: [u8; 8] = [
-    regal as u8,
-    regcl as u8,
-    regdl as u8,
-    regbl as u8,
-    regah as u8,
-    regch as u8,
-    regdh as u8,
-    regbh as u8,
+const BYTE_REG_TABLE: [u8; 8] = [
+    REG_AL as u8,
+    REG_CL as u8,
+    REG_DL as u8,
+    REG_BL as u8,
+    REG_AH as u8,
+    REG_CH as u8,
+    REG_DH as u8,
+    REG_BH as u8,
 ];
 
 const PARITY: [u8; 0x100] = [
@@ -29,71 +29,71 @@ const PARITY: [u8; 0x100] = [
 const INTCALL_CYCLES: u64 = 44;
 
 impl Cpu {
-    pub(crate) fn modregrm(&mut self, databus: &mut DataBus) {
-        self.addrbyte = databus.read_segment_u8(self.segregs[regcs], self.ip);
+    pub(crate) fn mod_reg_rm(&mut self, data_bus: &mut DataBus) {
+        self.addr_byte = data_bus.read_segment_u8(self.seg_regs[REG_CS], self.ip);
         self.step_ip(1);
-        self.mode = self.addrbyte >> 6;
-        self.reg = (self.addrbyte >> 3) & 7;
-        self.rm = self.addrbyte & 7;
+        self.mode = self.addr_byte >> 6;
+        self.reg = (self.addr_byte >> 3) & 7;
+        self.rm = self.addr_byte & 7;
         match self.mode {
             0 => {
                 if self.rm == 6 {
-                    self.disp16 = databus.read_segment_u16(self.segregs[regcs], self.ip);
+                    self.disp_16 = data_bus.read_segment_u16(self.seg_regs[REG_CS], self.ip);
                     self.step_ip(2);
                 }
-                if ((self.rm == 2) || (self.rm == 3)) && !self.segoverride {
-                    self.useseg = self.segregs[regss];
+                if ((self.rm == 2) || (self.rm == 3)) && !self.seg_override {
+                    self.use_seg = self.seg_regs[REG_SS];
                 }
             }
             1 => {
-                self.disp16 =
-                    Self::signext(databus.read_segment_u8(self.segregs[regcs], self.ip)) as u16;
+                self.disp_16 =
+                    Self::sign_ext(data_bus.read_segment_u8(self.seg_regs[REG_CS], self.ip)) as u16;
                 self.step_ip(1);
-                if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
-                    self.useseg = self.segregs[regss];
+                if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.seg_override {
+                    self.use_seg = self.seg_regs[REG_SS];
                 }
             }
             2 => {
-                self.disp16 = databus.read_segment_u16(self.segregs[regcs], self.ip);
+                self.disp_16 = data_bus.read_segment_u16(self.seg_regs[REG_CS], self.ip);
                 self.step_ip(2);
-                if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.segoverride {
-                    self.useseg = self.segregs[regss];
+                if ((self.rm == 2) || (self.rm == 3) || (self.rm == 6)) && !self.seg_override {
+                    self.use_seg = self.seg_regs[REG_SS];
                 }
             }
             _ => {
-                self.disp8 = 0;
-                self.disp16 = 0;
+                self.disp_8 = 0;
+                self.disp_16 = 0;
             }
         }
     }
 
-    pub(crate) fn intcall(&mut self, databus: &mut DataBus, intnum: u8) {
+    pub(crate) fn int_call(&mut self, data_bus: &mut DataBus, int_num: u8) {
         self.add_cycles(INTCALL_CYCLES);
-        match intnum {
+        match int_num {
             0x13 => {
-                self.int13h(databus, intnum);
+                self.int_13h(data_bus, int_num);
                 return;
             }
             0x19 => {
-                self.int19h(databus, intnum);
+                self.int_19h(data_bus, int_num);
                 return;
             }
             // 0x21 => {
             //                 // DOS function call
-            //                 if self.register8(regah) == 0x4B {
+            //                 if self.register_8(regah) == 0x4B {
             //                     // EXEC - Load and/or execute program
-            //                     let seg = self.segregs(regds);
-            //                     let off = self.register16(regdx);
+            //                     let seg = self.seg_regs(regds);
+            //                     let off = self.register_16(regdx);
             //                     let mut filename = String::new();
             //                     for i in 0..64 {
-            //                         let b = databus.read_segment_u8(seg, off.wrapping_add(i));
+            //                         let b = data_bus.read_segment_u8(seg, off.wrapping_add(i));
             //                         if b == 0 { break; }
             //                         filename.push(b as char);
             //                     }
             //                     if filename.to_ascii_uppercase().ends_with("MAIN.EXE") {
             //                         eprintln!(
             //                             "[EXE_DETECT] INT 21h AH=4Bh CS:IP={:04X}:{:04X} file={}",
-            //                             self.segregs(regcs),
+            //                             self.seg_regs(regcs),
             //                             self.ip(),
             //                             filename
             //                         );
@@ -103,156 +103,157 @@ impl Cpu {
             //             }
             _ => {}
         }
-        self.push(databus, self.build_flags_word());
-        self.push(databus, self.segregs(regcs));
-        self.push(databus, self.ip());
-        let y = (intnum as u16).wrapping_mul(4).wrapping_add(2);
-        let cs = databus.read_segment_u16(0, y);
-        self.set_segregs(regcs, cs);
-        let ip = databus.read_segment_u16(0, (intnum as u16).wrapping_mul(4));
+        self.push(data_bus, self.build_flags_word());
+        self.push(data_bus, self.seg_regs(REG_CS));
+        self.push(data_bus, self.ip());
+        let addr = (int_num as u16).wrapping_mul(4).wrapping_add(2);
+        let cs = data_bus.read_segment_u16(0, addr);
+        self.set_seg_regs(REG_CS, cs);
+        let ip = data_bus.read_segment_u16(0, (int_num as u16).wrapping_mul(4));
         self.set_ip(ip);
         self.set_ifl(0);
         self.set_tf(0);
     }
 
-    pub(crate) fn push(&mut self, databus: &mut DataBus, pushval: u16) {
+    pub(crate) fn push(&mut self, data_bus: &mut DataBus, push_val: u16) {
         unsafe {
-            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_sub(2);
-            let addr32 =
-                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32);
-            databus.write16(addr32, pushval);
+            self.regs.word_regs[REG_SP] = self.regs.word_regs[REG_SP].wrapping_sub(2);
+            let addr32 = ((self.seg_regs[REG_SS] as u32) << 4)
+                .wrapping_add(self.regs.word_regs[REG_SP] as u32);
+            data_bus.write16(addr32, push_val);
         }
     }
 
-    pub(crate) fn pop(&mut self, databus: &mut DataBus) -> u16 {
+    pub(crate) fn pop(&mut self, data_bus: &mut DataBus) -> u16 {
         unsafe {
-            let tempval: u16 = databus.read16(
-                ((self.segregs[regss] as u32) << 4).wrapping_add(self.regs.wordregs[regsp] as u32),
+            let temp_val: u16 = data_bus.read16(
+                ((self.seg_regs[REG_SS] as u32) << 4)
+                    .wrapping_add(self.regs.word_regs[REG_SP] as u32),
             );
-            self.regs.wordregs[regsp] = self.regs.wordregs[regsp].wrapping_add(2);
-            tempval
+            self.regs.word_regs[REG_SP] = self.regs.word_regs[REG_SP].wrapping_add(2);
+            temp_val
         }
     }
 
-    pub(super) fn int13h(&mut self, databus: &mut DataBus, intnum: u8) {
-        if intnum != 0x13 {
+    pub(super) fn int_13h(&mut self, data_bus: &mut DataBus, int_num: u8) {
+        if int_num != 0x13 {
             return;
         }
-        let mut curdisk: u8;
+        let mut cur_disk: u8;
 
-        curdisk = self.register8(regdl);
-        if (curdisk & 0x80) != 0 {
-            curdisk = curdisk - 126;
+        cur_disk = self.register_8(REG_DL);
+        if (cur_disk & 0x80) != 0 {
+            cur_disk = cur_disk - 126;
         }
-        if curdisk > 3 {
+        if cur_disk > 3 {
             self.set_cf(1);
-            self.set_register8(regah, 1);
+            self.set_register_8(REG_AH, 1);
             return;
         }
 
-        match self.register8(regah) {
+        match self.register_8(REG_AH) {
             0 => {
                 //reset disk system
-                self.set_register8(regah, 0);
+                self.set_register_8(REG_AH, 0);
                 self.set_cf(0); //useless function in an emulator. say success and return.
             }
             1 => {
                 //return last status
-                self.set_register8(regah, databus.bios_disk_lastah());
-                self.set_cf(databus.bios_disk_lastcf());
+                self.set_register_8(REG_AH, data_bus.bios_disk_last_ah());
+                self.set_cf(data_bus.bios_disk_last_cf());
                 return;
             }
             2 => {
                 //read sector(s) into memory
-                let inserted = databus.bios_disk_inserted(curdisk as usize);
+                let inserted = data_bus.bios_disk_inserted(cur_disk as usize);
                 if inserted {
-                    let cyl = (self.register8(regch) as u16)
-                        + ((self.register8(regcl) as u16) / 64) * 256;
-                    let sect = (self.register8(regcl) as u16) & 63;
-                    let head = self.register8(regdh) as u16;
-                    let sectcount = self.register8(regal) as u16;
+                    let cyl = (self.register_8(REG_CH) as u16)
+                        + ((self.register_8(REG_CL) as u16) / 64) * 256;
+                    let sect = (self.register_8(REG_CL) as u16) & 63;
+                    let head = self.register_8(REG_DH) as u16;
+                    let sectcount = self.register_8(REG_AL) as u16;
 
-                    if let Ok((data, start_addr, cur_sect)) = databus.bios_disk_read(
-                        curdisk,
-                        self.segregs(reges),
-                        self.register16(regbx),
+                    if let Ok((data, start_addr, cur_sect)) = data_bus.bios_disk_read(
+                        cur_disk,
+                        self.seg_regs(REG_ES),
+                        self.register_16(REG_BX),
                         cyl,
                         sect,
                         head,
                         sectcount,
                     ) {
                         for (addr, val) in (start_addr..).zip(data) {
-                            databus.write8(addr, val);
+                            data_bus.write8(addr, val);
                         }
-                        self.set_register8(regal, cur_sect as u8);
+                        self.set_register_8(REG_AL, cur_sect as u8);
                     }
                     self.set_cf(0);
-                    self.set_register8(regah, 0);
+                    self.set_register_8(REG_AH, 0);
                 } else {
                     self.set_cf(1);
-                    self.set_register8(regah, 1);
+                    self.set_register_8(REG_AH, 1);
                 }
             }
             3 => {
                 //write sector(s) from memory
-                let inserted = databus.bios_disk_inserted(curdisk as usize);
+                let inserted = data_bus.bios_disk_inserted(cur_disk as usize);
                 if inserted {
-                    let cyl = (self.register8(regch) as u16)
-                        + ((self.register8(regcl) as u16) / 64) * 256;
+                    let cyl = (self.register_8(REG_CH) as u16)
+                        + ((self.register_8(REG_CL) as u16) / 64) * 256;
 
-                    let sect = (self.register8(regcl) as u16) & 63;
-                    let head = self.register8(regdh) as u16;
-                    let sectcount = self.register8(regal) as u16;
-                    let dstseg = self.segregs(reges) as u32;
-                    let dstoff = self.register16(regbx) as u32;
+                    let sect = (self.register_8(REG_CL) as u16) & 63;
+                    let head = self.register_8(REG_DH) as u16;
+                    let sectcount = self.register_8(REG_AL) as u16;
+                    let dstseg = self.seg_regs(REG_ES) as u32;
+                    let dstoff = self.register_16(REG_BX) as u32;
                     let mut dst_addr = (dstseg << 4) + dstoff;
 
                     let mut data: Vec<u8> = Vec::new();
                     for _ in 0..sectcount {
                         let mut buf = vec![0u8; SECTOR_SIZE as usize];
                         for i in 0..SECTOR_SIZE as usize {
-                            buf[i] = databus.read8(dst_addr);
+                            buf[i] = data_bus.read8(dst_addr);
                             dst_addr += 1;
                         }
                         data.append(&mut buf);
                     }
-                    if let Ok(_) = databus.bios_disk_write(data, curdisk, cyl, sect, head) {
-                        self.set_register8(regal, sectcount as u8);
+                    if let Ok(_) = data_bus.bios_disk_write(data, cur_disk, cyl, sect, head) {
+                        self.set_register_8(REG_AL, sectcount as u8);
                     }
                     self.set_cf(0);
-                    self.set_register8(regah, 0);
+                    self.set_register_8(REG_AH, 0);
                 } else {
                     self.set_cf(1);
-                    self.set_register8(regah, 1);
+                    self.set_register_8(REG_AH, 1);
                 }
             }
             4 | 5 => {
                 //format track
                 self.set_cf(0);
-                self.set_register8(regah, 0);
+                self.set_register_8(REG_AH, 0);
             }
             8 => {
                 //get drive parameters
-                let disk = databus.bios_disk_disk_ref(curdisk as usize);
+                let disk = data_bus.bios_disk_disk_ref(cur_disk as usize);
                 if disk.inserted {
                     self.set_cf(0);
-                    self.set_register8(regah, 0);
-                    self.set_register8(regch, (disk.cyls - 1) as u8);
-                    self.set_register8(regcl, (disk.sects & 63) as u8);
+                    self.set_register_8(REG_AH, 0);
+                    self.set_register_8(REG_CH, (disk.cyls - 1) as u8);
+                    self.set_register_8(REG_CL, (disk.sects & 63) as u8);
                     let v = self
-                        .register8(regcl)
+                        .register_8(REG_CL)
                         .wrapping_add(((disk.cyls / 256) * 64) as u8);
-                    self.set_register8(regcl, v);
-                    self.set_register8(regdh, (disk.heads - 1) as u8);
-                    if curdisk < 2 {
-                        self.set_register8(regbl, 4);
-                        self.set_register8(regdl, 2);
+                    self.set_register_8(REG_CL, v);
+                    self.set_register_8(REG_DH, (disk.heads - 1) as u8);
+                    if cur_disk < 2 {
+                        self.set_register_8(REG_BL, 4);
+                        self.set_register_8(REG_DL, 2);
                     } else {
-                        self.set_register8(regdl, databus.bios_disk_num_hdds());
+                        self.set_register_8(REG_DL, data_bus.bios_disk_num_hdds());
                     }
                 } else {
                     self.set_cf(1);
-                    self.set_register8(regah, 0xAA);
+                    self.set_register_8(REG_AH, 0xAA);
                 }
             }
             _ => {
@@ -260,123 +261,123 @@ impl Cpu {
             }
         }
 
-        databus.set_bios_disk_lastah(self.register8(regah));
-        databus.set_bios_disk_lastcf(self.cf());
+        data_bus.set_bios_disk_last_ah(self.register_8(REG_AH));
+        data_bus.set_bios_disk_last_cf(self.cf());
 
-        if (self.register8(regdl) & 0x80) != 0 {
-            let ah = self.register8(regah);
-            databus.write8(0x474, ah);
+        if (self.register_8(REG_DL) & 0x80) != 0 {
+            let ah = self.register_8(REG_AH);
+            data_bus.write8(0x474, ah);
         }
     }
 
-    pub(super) fn int19h(&mut self, databus: &mut DataBus, intnum: u8) {
-        if intnum != 0x19 {
+    pub(super) fn int_19h(&mut self, data_bus: &mut DataBus, int_num: u8) {
+        if int_num != 0x19 {
             return;
         }
-        let cnt = databus.bios_disk_num_hdds();
-        databus.write8(0x475, cnt);
+        let count = data_bus.bios_disk_num_hdds();
+        data_bus.write8(0x475, count);
 
         //put "STI" and then "JMP -1" code at bootloader location in case nothing gets read from disk
-        databus.write8(0x07C00, 0xFB);
-        databus.write8(0x07C01, 0xEB);
-        databus.write8(0x07C02, 0xFE);
-        self.set_register8(regdl, databus.bios_disk_boot_drive() as u8);
-        let cond = self.register8(regdl) & 0x80;
+        data_bus.write8(0x07C00, 0xFB);
+        data_bus.write8(0x07C01, 0xEB);
+        data_bus.write8(0x07C02, 0xFE);
+        self.set_register_8(REG_DL, data_bus.bios_disk_boot_drive() as u8);
+        let cond = self.register_8(REG_DL) & 0x80;
         let drive_num = if cond != 0 {
-            self.register8(regdl) - 126
+            self.register_8(REG_DL) - 126
         } else {
-            self.register8(regdl)
+            self.register_8(REG_DL)
         };
 
         if let Ok((data, start_addr, cur_sect)) =
-            databus.bios_disk_read(drive_num, 0x0000, 0x7C00, 0, 1, 0, 1)
+            data_bus.bios_disk_read(drive_num, 0x0000, 0x7C00, 0, 1, 0, 1)
         {
             for (addr, val) in (start_addr..).zip(data) {
-                databus.write8(addr, val);
+                data_bus.write8(addr, val);
             }
-            self.set_register8(regal, cur_sect as u8);
-            self.set_register8(regah, 0);
+            self.set_register_8(REG_AL, cur_sect as u8);
+            self.set_register_8(REG_AH, 0);
             self.set_cf(0);
         }
-        self.set_segregs(regcs, 0x0000);
+        self.set_seg_regs(REG_CS, 0x0000);
         self.set_ip(0x7C00);
     }
 
-    pub(super) fn readrm8(&mut self, databus: &mut DataBus, rmval: u8) -> u8 {
+    pub(super) fn read_rm_8(&mut self, data_bus: &mut DataBus, rm_val: u8) -> u8 {
         unsafe {
             if self.mode < 3 {
-                self.calculate_effective_address(rmval);
-                return databus.read8(self.ea);
+                self.calculate_effective_address(rm_val);
+                return data_bus.read8(self.ea);
             }
-            self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize]
+            self.regs.byte_regs[BYTE_REG_TABLE[rm_val as usize] as usize]
         }
     }
 
-    pub(super) fn calculate_effective_address(&mut self, rmval: u8) {
+    pub(super) fn calculate_effective_address(&mut self, rm_val: u8) {
         unsafe {
-            let mut tempea: u32 = 0;
-            let disp16 = self.disp16 as u32;
+            let mut temp_ea: u32 = 0;
+            let disp16 = self.disp_16 as u32;
             let mode = self.mode;
             match mode {
-                0 => match rmval {
+                0 => match rm_val {
                     0 => {
-                        let bx = self.regs.wordregs[regbx] as u32;
-                        let si = self.regs.wordregs[regsi] as u32;
-                        tempea = bx + si;
+                        let bx = self.regs.word_regs[REG_BX] as u32;
+                        let si = self.regs.word_regs[REG_SI] as u32;
+                        temp_ea = bx + si;
                     }
                     1 => {
-                        let bx = self.regs.wordregs[regbx] as u32;
-                        let di = self.regs.wordregs[regdi] as u32;
-                        tempea = bx + di;
+                        let bx = self.regs.word_regs[REG_BX] as u32;
+                        let di = self.regs.word_regs[REG_DI] as u32;
+                        temp_ea = bx + di;
                     }
                     2 => {
-                        let bp = self.regs.wordregs[regbp] as u32;
-                        let si = self.regs.wordregs[regsi] as u32;
-                        tempea = bp + si;
+                        let bp = self.regs.word_regs[REG_BP] as u32;
+                        let si = self.regs.word_regs[REG_SI] as u32;
+                        temp_ea = bp + si;
                     }
                     3 => {
-                        let bp = self.regs.wordregs[regbp] as u32;
-                        let di = self.regs.wordregs[regdi] as u32;
-                        tempea = bp + di;
+                        let bp = self.regs.word_regs[REG_BP] as u32;
+                        let di = self.regs.word_regs[REG_DI] as u32;
+                        temp_ea = bp + di;
                     }
-                    4 => tempea = self.regs.wordregs[regsi] as u32,
-                    5 => tempea = self.regs.wordregs[regdi] as u32,
-                    6 => tempea = disp16,
-                    7 => tempea = self.regs.wordregs[regbx] as u32,
+                    4 => temp_ea = self.regs.word_regs[REG_SI] as u32,
+                    5 => temp_ea = self.regs.word_regs[REG_DI] as u32,
+                    6 => temp_ea = disp16,
+                    7 => temp_ea = self.regs.word_regs[REG_BX] as u32,
                     _ => {}
                 },
-                1 | 2 => match rmval {
+                1 | 2 => match rm_val {
                     0 => {
-                        let bx = self.regs.wordregs[regbx] as u32;
-                        let si = self.regs.wordregs[regsi] as u32;
-                        tempea = bx + si + disp16;
+                        let bx = self.regs.word_regs[REG_BX] as u32;
+                        let si = self.regs.word_regs[REG_SI] as u32;
+                        temp_ea = bx + si + disp16;
                     }
                     1 => {
-                        let bx = self.regs.wordregs[regbx] as u32;
-                        let di = self.regs.wordregs[regdi] as u32;
-                        tempea = bx + di + disp16;
+                        let bx = self.regs.word_regs[REG_BX] as u32;
+                        let di = self.regs.word_regs[REG_DI] as u32;
+                        temp_ea = bx + di + disp16;
                     }
                     2 => {
-                        let bp = self.regs.wordregs[regbp] as u32;
-                        let si = self.regs.wordregs[regsi] as u32;
-                        tempea = bp + si + disp16;
+                        let bp = self.regs.word_regs[REG_BP] as u32;
+                        let si = self.regs.word_regs[REG_SI] as u32;
+                        temp_ea = bp + si + disp16;
                     }
                     3 => {
-                        let bp = self.regs.wordregs[regbp] as u32;
-                        let di = self.regs.wordregs[regdi] as u32;
-                        tempea = bp + di + disp16;
+                        let bp = self.regs.word_regs[REG_BP] as u32;
+                        let di = self.regs.word_regs[REG_DI] as u32;
+                        temp_ea = bp + di + disp16;
                     }
-                    4 => tempea = self.regs.wordregs[regsi] as u32 + disp16,
-                    5 => tempea = self.regs.wordregs[regdi] as u32 + disp16,
-                    6 => tempea = self.regs.wordregs[regbp] as u32 + disp16,
-                    7 => tempea = self.regs.wordregs[regbx] as u32 + disp16,
+                    4 => temp_ea = self.regs.word_regs[REG_SI] as u32 + disp16,
+                    5 => temp_ea = self.regs.word_regs[REG_DI] as u32 + disp16,
+                    6 => temp_ea = self.regs.word_regs[REG_BP] as u32 + disp16,
+                    7 => temp_ea = self.regs.word_regs[REG_BX] as u32 + disp16,
                     _ => {}
                 },
                 _ => {}
             }
 
-            let useseg = self.useseg as u32;
-            self.ea = (tempea & 0xFFFF) + (useseg << 4);
+            let useseg = self.use_seg as u32;
+            self.ea = (temp_ea & 0xFFFF) + (useseg << 4);
         }
     }
 
@@ -403,14 +404,14 @@ impl Cpu {
         self.pf = PARITY[value as usize]; /* retrieve parity state from lookup table */
     }
 
-    pub(super) fn writerm8(&mut self, databus: &mut DataBus, rmval: u8, value: u8) {
+    pub(super) fn write_rm_8(&mut self, data_bus: &mut DataBus, rm_val: u8, value: u8) {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
-                self.calculate_effective_address(rmval);
-                databus.write8(self.ea, value);
+                self.calculate_effective_address(rm_val);
+                data_bus.write8(self.ea, value);
             } else {
-                self.regs.byteregs[BYTEREGTABLE[rmval as usize] as usize] = value;
+                self.regs.byte_regs[BYTE_REG_TABLE[rm_val as usize] as usize] = value;
             }
         }
     }
@@ -437,53 +438,53 @@ impl Cpu {
         self.pf = PARITY[(value & 255) as usize]; /* retrieve parity state from lookup table */
     }
 
-    pub(super) fn writerm16(&mut self, databus: &mut DataBus, rmval: u8, value: u16) {
+    pub(super) fn write_rm_16(&mut self, data_bus: &mut DataBus, rm_val: u8, value: u16) {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
-                self.calculate_effective_address(rmval);
-                databus.write16(self.ea, value);
+                self.calculate_effective_address(rm_val);
+                data_bus.write16(self.ea, value);
             } else {
-                self.regs.wordregs[rmval as usize] = value;
+                self.regs.word_regs[rm_val as usize] = value;
             }
         }
     }
 
-    pub(super) fn readrm16(&mut self, databus: &mut DataBus, rmval: u8) -> u16 {
+    pub(super) fn read_rm_16(&mut self, data_bus: &mut DataBus, rm_val: u8) -> u16 {
         unsafe {
             let mode = self.mode;
             if mode < 3 {
-                self.calculate_effective_address(rmval);
-                return databus.read16(self.ea);
+                self.calculate_effective_address(rm_val);
+                return data_bus.read16(self.ea);
             }
-            self.regs.wordregs[rmval as usize]
+            self.regs.word_regs[rm_val as usize]
         }
     }
 
     #[inline]
-    pub(super) fn reg16(&self, regid: u8) -> u16 {
-        unsafe { self.regs.wordregs[regid as usize] }
+    pub(super) fn modrm_reg_16(&self, reg_id: u8) -> u16 {
+        unsafe { self.regs.word_regs[reg_id as usize] }
     }
 
     #[inline]
-    pub(super) fn reg8(&mut self, regid: u8) -> u8 {
-        unsafe { self.regs.byteregs[BYTEREGTABLE[regid as usize] as usize] }
+    pub(super) fn modrm_reg_8(&mut self, reg_id: u8) -> u8 {
+        unsafe { self.regs.byte_regs[BYTE_REG_TABLE[reg_id as usize] as usize] }
     }
 
     #[inline]
-    pub(super) fn signext(value: u8) -> i16 {
+    pub(super) fn sign_ext(value: u8) -> i16 {
         value as i8 as i16
     }
 
     #[inline]
-    pub(super) fn set_reg8(&mut self, regid: u8, writeval: u16) {
+    pub(super) fn set_modrm_reg_8(&mut self, reg_id: u8, write_val: u16) {
         unsafe {
-            self.regs.byteregs[BYTEREGTABLE[regid as usize] as usize] = writeval as u8;
+            self.regs.byte_regs[BYTE_REG_TABLE[reg_id as usize] as usize] = write_val as u8;
         }
     }
     #[inline]
-    pub(super) fn set_reg16(&mut self, regid: u8, writeval: u16) {
-        unsafe { self.regs.wordregs[regid as usize] = writeval }
+    pub(super) fn set_modrm_reg_16(&mut self, reg_id: u8, write_val: u16) {
+        unsafe { self.regs.word_regs[reg_id as usize] = write_val }
     }
 
     #[inline]
@@ -622,64 +623,64 @@ impl Cpu {
         self.af = (((v1 as u32 ^ v2 as u32 ^ dst) & 0x10) == 0x10) as u8;
     }
 
-    pub(super) fn op_grp2_16(&mut self, cnt: u8) -> u16 {
+    pub(super) fn op_group2_16(&mut self, count: u8) -> u16 {
         let mut s: u32 = self.oper1 as u32;
-        let mut oldcf: u32;
+        let mut old_cf: u32;
         let mut msb: u32;
-        let cnt = cnt & 0x1F;
+        let count = count & 0x1F;
 
         match self.reg {
             0 => {
                 /* ROL r/m8 */
-                for _ in 1..=cnt as u32 {
+                for _ in 1..=count as u32 {
                     self.cf = ((s & 0x8000) != 0) as u8;
                     s = s << 1;
                     s = s | self.cf as u32;
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = (self.cf as u32 ^ ((s >> 15) & 1)) as u8;
                 }
             }
             1 => {
                 /* ROR r/m8 */
-                for _ in 1..=cnt as u32 {
+                for _ in 1..=count as u32 {
                     self.cf = (s & 1) as u8;
                     s = (s >> 1) | ((self.cf as u32) << 15);
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
                 }
             }
             2 => {
                 /* RCL r/m8 */
-                for _ in 1..=cnt as u32 {
-                    oldcf = self.cf as u32;
+                for _ in 1..=count as u32 {
+                    old_cf = self.cf as u32;
                     self.cf = ((s & 0x8000) != 0) as u8;
                     s = s << 1;
-                    s = s | oldcf;
+                    s = s | old_cf;
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = (self.cf as u32 ^ ((s >> 15) & 1)) as u8;
                 }
             }
             3 => {
                 /* RCR r/m8 */
-                for _ in 1..=cnt as u32 {
-                    oldcf = self.cf as u32;
+                for _ in 1..=count as u32 {
+                    old_cf = self.cf as u32;
                     self.cf = (s & 1) as u8;
-                    s = (s >> 1) | (oldcf << 15);
+                    s = (s >> 1) | (old_cf << 15);
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = (((s >> 15) ^ ((s >> 14) & 1)) & 1) as u8;
                 }
             }
             4 | 6 => {
                 /* SHL r/m8 */
-                for _ in 1..=cnt as u32 {
+                for _ in 1..=count as u32 {
                     self.cf = ((s & 0x8000) != 0) as u8;
                     s = (s << 1) & 0xFFFF;
                 }
-                self.of = if cnt == 1 && self.cf as u32 == (s >> 15) {
+                self.of = if count == 1 && self.cf as u32 == (s >> 15) {
                     0
                 } else {
                     1
@@ -688,8 +689,12 @@ impl Cpu {
             }
             5 => {
                 /* SHR r/m8 */
-                self.of = if cnt == 1 && (s & 0x8000) != 0 { 1 } else { 0 };
-                for _ in 1..=cnt as u32 {
+                self.of = if count == 1 && (s & 0x8000) != 0 {
+                    1
+                } else {
+                    0
+                };
+                for _ in 1..=count as u32 {
                     self.cf = (s & 1) as u8;
                     s = s >> 1;
                 }
@@ -697,7 +702,7 @@ impl Cpu {
             }
             7 => {
                 /* SAR r/m8 */
-                for _ in 1..=cnt as u32 {
+                for _ in 1..=count as u32 {
                     msb = s & 0x8000;
                     self.cf = (s & 1) as u8;
                     s = (s >> 1) | msb;
@@ -710,23 +715,23 @@ impl Cpu {
         (s & 0xFFFF) as u16
     }
 
-    pub fn op_grp2_8(&mut self, cnt: u8) -> u8 {
+    pub fn op_group2_8(&mut self, count: u8) -> u8 {
         let mut s: u16;
-        let mut oldcf: u16;
+        let mut old_cf: u16;
         let mut msb: u16;
 
         s = self.oper1b as u16;
-        let cnt = cnt & 0x1F;
+        let count = count & 0x1F;
 
         match self.reg {
             0 => {
                 /* ROL r/m8 */
-                for _ in 1..=cnt as u16 {
+                for _ in 1..=count as u16 {
                     self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
                     s = s << 1;
                     s = s | (self.cf as u16);
                 }
-                self.of = if cnt == 1 {
+                self.of = if count == 1 {
                     if ((s & 0x80) != 0) ^ (self.cf != 0) {
                         1
                     } else {
@@ -738,44 +743,44 @@ impl Cpu {
             }
             1 => {
                 /* ROR r/m8 */
-                for _ in 1..=cnt as u16 {
+                for _ in 1..=count as u16 {
                     self.cf = (s & 1) as u8;
                     s = (s >> 1) | ((self.cf as u16) << 7);
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = ((s >> 7) ^ ((s >> 6) & 1)) as u8;
                 }
             }
             2 => {
                 /* RCL r/m8 */
-                for _ in 1..=cnt as u16 {
-                    oldcf = self.cf as u16;
+                for _ in 1..=count as u16 {
+                    old_cf = self.cf as u16;
                     self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
                     s = s << 1;
-                    s = s | oldcf;
+                    s = s | old_cf;
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = (self.cf as u16 ^ ((s >> 7) & 1)) as u8;
                 }
             }
             3 => {
                 /* RCR r/m8 */
-                for _ in 1..=cnt as u16 {
-                    oldcf = self.cf as u16;
+                for _ in 1..=count as u16 {
+                    old_cf = self.cf as u16;
                     self.cf = (s & 1) as u8;
-                    s = (s >> 1) | (oldcf << 7);
+                    s = (s >> 1) | (old_cf << 7);
                 }
-                if cnt == 1 {
+                if count == 1 {
                     self.of = (((s >> 7) ^ ((s >> 6) & 1)) & 0xFF) as u8;
                 }
             }
             4 | 6 => {
                 /* SHL r/m8 */
-                for _ in 1..=cnt as u16 {
+                for _ in 1..=count as u16 {
                     self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
                     s = (s << 1) & 0xFF;
                 }
-                self.of = if (cnt == 1) && ((self.cf as u16) == (s >> 7)) {
+                self.of = if (count == 1) && ((self.cf as u16) == (s >> 7)) {
                     0
                 } else {
                     1
@@ -784,12 +789,12 @@ impl Cpu {
             }
             5 => {
                 /* SHR r/m8 */
-                self.of = if (cnt == 1) && ((s & 0x80) != 0) {
+                self.of = if (count == 1) && ((s & 0x80) != 0) {
                     1
                 } else {
                     0
                 };
-                for _ in 1..=cnt as u16 {
+                for _ in 1..=count as u16 {
                     self.cf = (s & 1) as u8;
                     s = s >> 1;
                 }
@@ -797,7 +802,7 @@ impl Cpu {
             }
             7 => {
                 /* SAR r/m8 */
-                for _ in 1..=cnt as u16 {
+                for _ in 1..=count as u16 {
                     msb = s & 0x80;
                     self.cf = (s & 1) as u8;
                     s = (s >> 1) | msb;
@@ -811,7 +816,7 @@ impl Cpu {
         (s & 0xFF) as u8
     }
 
-    pub(super) fn op_idiv8(&mut self, databus: &mut DataBus, valdiv: u16, divisor: u8) {
+    pub(super) fn op_idiv_8(&mut self, data_bus: &mut DataBus, val_div: u16, divisor: u8) {
         unsafe {
             let s1: u16;
             let s2: u16;
@@ -820,11 +825,11 @@ impl Cpu {
             let sign: bool;
 
             if divisor == 0 {
-                self.intcall(databus, 0);
+                self.int_call(data_bus, 0);
                 return;
             }
 
-            s1 = valdiv;
+            s1 = val_div;
             s2 = divisor as u16;
             sign = ((s1 ^ s2) & 0x8000) != 0;
             let s1 = if s1 < 0x8000 {
@@ -840,7 +845,7 @@ impl Cpu {
             d1 = s1 / s2;
             d2 = s1 % s2;
             if (d1 & 0xFF00) != 0 {
-                self.intcall(databus, 0);
+                self.int_call(data_bus, 0);
                 return;
             }
 
@@ -855,59 +860,59 @@ impl Cpu {
                 d2
             };
 
-            self.regs.byteregs[regah] = d2 as u8;
-            self.regs.byteregs[regal] = d1 as u8;
+            self.regs.byte_regs[REG_AH] = d2 as u8;
+            self.regs.byte_regs[REG_AL] = d1 as u8;
         }
     }
 
-    pub(super) fn op_div8(&mut self, databus: &mut DataBus, valdiv: u16, divisor: u8) {
+    pub(super) fn op_div_8(&mut self, data_bus: &mut DataBus, val_div: u16, divisor: u8) {
         unsafe {
             if divisor == 0 {
-                self.intcall(databus, 0);
+                self.int_call(data_bus, 0);
                 return;
             }
 
-            if (valdiv / divisor as u16) > 0xFF {
-                self.intcall(databus, 0);
+            if (val_div / divisor as u16) > 0xFF {
+                self.int_call(data_bus, 0);
                 return;
             }
 
-            self.regs.byteregs[regah] = (valdiv % divisor as u16) as u8;
-            self.regs.byteregs[regal] = (valdiv / divisor as u16) as u8;
+            self.regs.byte_regs[REG_AH] = (val_div % divisor as u16) as u8;
+            self.regs.byte_regs[REG_AL] = (val_div / divisor as u16) as u8;
         }
     }
 
-    pub(super) fn op_idiv16(&mut self, databus: &mut DataBus, valdiv: u32, divisor: u16) {
+    pub(super) fn op_idiv_16(&mut self, data_bus: &mut DataBus, val_div: u32, divisor: u16) {
         unsafe {
             if divisor == 0 {
-                self.intcall(databus, 0);
+                self.int_call(data_bus, 0);
                 return;
             }
             let dvsr32 = divisor as i32;
-            let quotient: i32 = valdiv as i32 / dvsr32;
+            let quotient: i32 = val_div as i32 / dvsr32;
             if quotient > 0x7FFF || quotient < -32768 {
-                self.intcall(databus, 0);
+                self.int_call(data_bus, 0);
                 return;
             }
-            self.regs.wordregs[regax] = quotient as u16;
-            self.regs.wordregs[regdx] = ((valdiv as i32) % dvsr32) as u16;
+            self.regs.word_regs[REG_AX] = quotient as u16;
+            self.regs.word_regs[REG_DX] = ((val_div as i32) % dvsr32) as u16;
         }
     }
 
-    pub(super) fn op_div16(&mut self, databus: &mut DataBus, valdiv: u32, divisor: u16) {
+    pub(super) fn op_div_16(&mut self, data_bus: &mut DataBus, val_div: u32, divisor: u16) {
         unsafe {
             if divisor == 0 {
-                self.intcall(databus, 0);
+                self.int_call(data_bus, 0);
                 return;
             }
 
-            if (valdiv / divisor as u32) > 0xFFFF {
-                self.intcall(databus, 0);
+            if (val_div / divisor as u32) > 0xFFFF {
+                self.int_call(data_bus, 0);
                 return;
             }
 
-            self.regs.wordregs[regdx] = (valdiv % divisor as u32) as u16;
-            self.regs.wordregs[regax] = (valdiv / divisor as u32) as u16;
+            self.regs.word_regs[REG_DX] = (val_div % divisor as u32) as u16;
+            self.regs.word_regs[REG_AX] = (val_div / divisor as u32) as u16;
         }
     }
 
@@ -923,7 +928,7 @@ impl Cpu {
         self.flag_log16(self.res16);
     }
 
-    pub(super) fn perse_flags_word(&mut self, y: u16) {
+    pub(super) fn parse_flags_word(&mut self, y: u16) {
         let tmp = y;
         self.cf = (tmp & 1) as u8;
         self.pf = ((tmp >> 2) & 1) as u8;
@@ -937,17 +942,17 @@ impl Cpu {
     }
 
     #[inline]
-    pub(super) fn segreg(&self, regid: u8) -> u16 {
-        self.segregs[regid as usize]
+    pub(super) fn seg_reg(&self, reg_id: u8) -> u16 {
+        self.seg_regs[reg_id as usize]
     }
 
     #[inline]
-    pub(super) fn set_segreg(&mut self, regid: u8, writeval: u16) {
-        self.segregs[regid as usize] = writeval
+    pub(super) fn set_seg_reg(&mut self, reg_id: u8, write_val: u16) {
+        self.seg_regs[reg_id as usize] = write_val
     }
 
     #[inline]
-    pub(super) fn signext32(value: i16) -> i32 {
+    pub(super) fn sign_ext_32(value: i16) -> i32 {
         value as i32
     }
 }

@@ -1,13 +1,9 @@
-#![allow(non_snake_case)]
-#![allow(non_camel_case_types)]
-#![allow(non_upper_case_globals)]
-
 use crate::emulator::emulator_main;
 
 mod config;
 mod emulator;
-mod sdlaudio;
-mod sdlconsole;
+mod sdl_audio;
+mod sdl_console;
 
 pub fn run() {
     // env_logger::init();

@@ -11,7 +11,7 @@ mod rtc;
 mod timing;
 
 pub use machine_definition::{Machine, MachineAttribute, MachineConfig, MemoryConfig, MemoryType};
-pub use modules::disk::biosdisk::BootDrive;
+pub use modules::disk::bios_disk::BootDrive;
 pub use ports::{PortsCalleeId, PortsPair};
 pub use rtc::*;
 pub use timing::Timing;
