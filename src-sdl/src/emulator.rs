@@ -2,10 +2,10 @@ use crate::config::ConfigLoader;
 use crate::sdl_audio::{AudioRingBuffer, SdlAudio};
 use crate::sdl_console::SdlConsole;
 use anyhow::Result;
+use rusted_xt_core::emu_api::EmuCore;
 use rusted_xt_core::input_adapter::InputAdapter;
 use rusted_xt_core::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer, FrameSync};
-use rusted_xt_core::types::{FPS, SAMPLE_RATE, STR_TITLE, STR_VERSION};
-use rusted_xt_core::wasm_api::WasmMachine;
+use rusted_xt_core::types::{FPS, SAMPLE_RATE};
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 fn emulator_thread(
-    mut machine: WasmMachine,
+    mut machine: EmuCore,
     frame_tx: mpsc::Sender<FrameBuffer>,
     scancodes: Arc<Mutex<VecDeque<EmuKeyEvent>>>,
     mouse_events: Arc<Mutex<VecDeque<EmuMouseEvent>>>,
@@ -53,19 +53,19 @@ fn emulator_thread(
 }
 
 pub fn emulator_main() -> Result<()> {
-    let mut machine = WasmMachine::new();
-    let title = format!("{} v{} pre alpha", STR_TITLE, STR_VERSION);
-    println!("{} (c)2020 Mike Chambers\n", &title);
-    println!("[A portable, open source 80186 PC emulator]\n\n");
+    let mut machine = EmuCore::new();
+    const APP_NAME: &str = "Rusted XT";
+    let title = format!("{} v{}", APP_NAME, env!("CARGO_PKG_VERSION"));
+    println!("{}", &title);
+    println!("A portable, open source 80186 PC emulator\n");
 
     let config_loader = ConfigLoader::load()?;
     let machine_config = config_loader.machine_config();
-    let config_json = serde_json::to_string(machine_config).unwrap();
     let mut rom_data_list = Vec::new();
     for cfg in machine_config.mem_configs.iter() {
         rom_data_list.push(cfg.data.clone());
     }
-    let _ = machine.init_machine_sdl(config_json.as_str(), rom_data_list);
+    let _ = machine.init_machine_sdl(machine_config.clone(), rom_data_list);
     let bios_disk = config_loader.bios_disk();
     for disk_idx in 0..4 {
         if bios_disk.inserted(disk_idx) {

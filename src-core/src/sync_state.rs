@@ -17,21 +17,17 @@ pub struct FrameBuffer {
     pub height: u32,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Condvar, Mutex};
 
-#[cfg(not(target_arch = "wasm32"))]
 pub struct FrameSyncState {
     pub main_done: bool,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub struct FrameSync {
     pub cond: Condvar,
     pub state: Mutex<FrameSyncState>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl FrameSync {
     pub fn new() -> Self {
         Self {
