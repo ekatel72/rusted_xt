@@ -10,6 +10,8 @@ use crate::{
 use anyhow::Result;
 use std::{collections::VecDeque, path::PathBuf};
 
+const MIN_KEY_SPACING_MS: f64 = 2.0;
+
 #[cfg(debug_assertions)]
 use crate::types::LOGGING_ENABLED;
 #[cfg(debug_assertions)]
@@ -99,6 +101,7 @@ impl Machine {
         mouse_events: &mut VecDeque<EmuMouseEvent>,
     ) {
         let mut loop_count: u32 = 0;
+        let mut key_injected_this_frame = false;
         while self.data_bus.can_continue_exec() {
             if !self.cpu.hltstate() && self.cpu.trap_toggle() {
                 self.cpu.int_call(&mut self.data_bus, 1);
@@ -110,19 +113,28 @@ impl Machine {
                 }
             }
             if loop_count % 2 == 0 {
-                if self.data_bus.scancode_read() {
+                if !key_injected_this_frame
+                    && self.data_bus.pending_key_was_read()
+                    && !self.data_bus.is_irq1_pending()
+                    && !self.data_bus.is_irq1_in_service()
+                    && self
+                        .cpu
+                        .cycles()
+                        .saturating_sub(self.data_bus.last_key_read_cycle())
+                        >= Self::min_cycles_between_keys(self.data_bus.timing_freq())
+                {
                     if let Some(key_evt) = scancodes.front() {
                         if self.cpu.cycles() >= key_evt.fire_cycle {
                             let key_evt = scancodes.pop_front().unwrap();
                             if self.data_bus.set_scancode(key_evt.code) {
                                 self.do_irq_i8259(1);
+                                key_injected_this_frame = true;
                             }
                         }
                     }
                 }
                 if mouse_events.front().is_some() {
                     let _mouse_evt = mouse_events.pop_front().unwrap();
-                    // machine.data_bus.handle_mouse_event(evt);
                 }
             }
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
@@ -528,5 +540,9 @@ impl Machine {
             return true;
         }
         false
+    }
+
+    fn min_cycles_between_keys(freq: u64) -> u64 {
+        (MIN_KEY_SPACING_MS / 1000.0 * freq as f64) as u64
     }
 }

@@ -97,7 +97,6 @@ impl InputAdapter {
             }
         }
         self.current_frame += 1;
-        // Update start_ticks to the end of this frame so that subsequent calculations use the correct base time
         self.start_ticks = end_ticks;
     }
 

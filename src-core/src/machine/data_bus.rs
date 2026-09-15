@@ -53,11 +53,14 @@ pub struct DataBus {
     timing: Timing,
     scancode: u8,
     scancode_read: bool,
+    port_60_has_new_data: bool,
+    pending_key_was_read: bool,
     mix_opl: bool,
     mix_blaster: bool,
     baudrate: u32,
     post_code: u8,
     last_pit_cpu_cycles: u64,
+    last_key_read_cycle: u64,
 }
 
 impl DataBus {
@@ -80,11 +83,14 @@ impl DataBus {
             timing: Timing::new(),
             scancode: 0,
             scancode_read: true,
+            port_60_has_new_data: false,
+            pending_key_was_read: true,
             mix_opl: false,
             mix_blaster: false,
             baudrate: 0,
             post_code: 0,
             last_pit_cpu_cycles: 0,
+            last_key_read_cycle: 0,
         }
     }
 
@@ -129,12 +135,22 @@ impl DataBus {
         self.scancode_read
     }
 
+    pub fn pending_key_was_read(&self) -> bool {
+        self.pending_key_was_read
+    }
+
+    pub fn is_irq1_pending(&self) -> bool {
+        self.pic8259.is_pending(1)
+    }
+
     pub fn set_scancode(&mut self, code: u8) -> bool {
         if self.i8255.keyboard_disabled() {
             return false;
         }
         self.scancode = code;
         self.scancode_read = false;
+        self.port_60_has_new_data = true;
+        self.pending_key_was_read = false;
         true
     }
 
@@ -144,6 +160,10 @@ impl DataBus {
 
     pub fn timing_mut(&mut self) -> &mut Timing {
         &mut self.timing
+    }
+
+    pub fn timing_freq(&self) -> u64 {
+        self.timing.freq()
     }
 
     pub fn next_fire_cycle(&self) -> u64 {
@@ -272,6 +292,14 @@ impl DataBus {
 
     pub fn pic8259_doirq(&mut self, irq: u8) {
         self.pic8259.doirq(irq);
+    }
+
+    pub fn is_irq1_in_service(&self) -> bool {
+        self.pic8259.is_in_service(1)
+    }
+
+    pub fn last_key_read_cycle(&self) -> u64 {
+        self.last_key_read_cycle
     }
 
     pub fn i8237_next_write_address(&mut self, ch: u8) -> u32 {
@@ -471,8 +499,7 @@ impl DataBus {
                     if let Some(v) = self.i8255.readport(portnum) {
                         return v;
                     }
-                    // Port 0x60 read clears keyboard interrupt request (IRQ1)
-                    self.pic8259.clear_irq(1);
+                    // Port 0x60 read: IRQ1 clear is handled inside scancode()
                     return self.scancode();
                 }
                 PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
@@ -664,8 +691,15 @@ impl DataBus {
     }
 
     fn scancode(&mut self) -> u8 {
-        self.scancode_read = true;
-        self.scancode
+        let code = self.scancode;
+        if self.port_60_has_new_data {
+            self.port_60_has_new_data = false;
+            self.pending_key_was_read = true;
+            self.scancode_read = true;
+            self.pic8259.clear_irq(1);
+            self.last_key_read_cycle = self.timing.cycles();
+        }
+        code
     }
 
     fn init_generic_xt(&mut self, config: &MachineConfig) {

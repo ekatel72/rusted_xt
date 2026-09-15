@@ -200,7 +200,12 @@ impl SdlConsole {
                         });
                     }
                     _ => {
-                        let emu_scan_code = Self::translate_scancode(scancode.unwrap()) | 0x80;
+                        let sdl_sc = scancode;
+                        let emu_scan_code = if let Some(sc) = sdl_sc {
+                            Self::translate_scancode(sc) | 0x80
+                        } else {
+                            0x80
+                        };
                         if emu_scan_code != 0x80 {
                             events.push(ConsoleEvent {
                                 type_: ConsoleEventType::EventKey,

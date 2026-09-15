@@ -48,7 +48,7 @@ fn emulator_thread(
         framesync.wait_main_done();
     }
     if let Err(e) = machine.flush_to_disk() {
-        eprintln!("Failed to flush disk images: {}", e);
+        log::error!("Failed to flush disk images: {}", e);
     }
 }
 
@@ -122,6 +122,7 @@ pub fn emulator_main() -> Result<()> {
 
                 let b = LOGGING_ENABLED.load(Ordering::Relaxed);
                 LOGGING_ENABLED.store(!b, Ordering::Relaxed);
+                log::debug!("[EMU] Debug toggled: LOGGING_ENABLED={}", !b);
             }
         }
         if input_adapter.debug2_pressed() {

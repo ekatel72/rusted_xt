@@ -60,6 +60,14 @@ impl Pic8259A {
         self.imr
     }
 
+    pub fn is_pending(&self, irqnum: u8) -> bool {
+        (self.irr >> irqnum) & 1 != 0
+    }
+
+    pub fn is_in_service(&self, irqnum: u8) -> bool {
+        (self.isr >> irqnum) & 1 != 0
+    }
+
     pub fn write(&mut self, portnum: u16, value: u8) {
         if (portnum & 1) == 0 {
             if (value & 0x10) != 0 {
