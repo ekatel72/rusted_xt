@@ -7,11 +7,11 @@ pub struct Pic8259A {
     imr: u8,
     irr: u8,
     isr: u8,
-    icwstep: u8,
+    icw_step: u8,
     icw: [u8; 5usize],
     ocw: [u8; 5usize],
-    intoffset: u8,
-    readmode: u8,
+    int_offset: u8,
+    read_mode: u8,
 }
 
 impl Pic8259A {
@@ -28,14 +28,14 @@ impl Pic8259A {
     }
 
     pub fn init(&mut self) {
-        self.intoffset = 8;
+        self.int_offset = 8;
     }
 
     pub fn nextintr(&mut self) -> u8 {
         //AND request register with inverted mask register
-        let tmpirr: u8 = self.irr & (!self.imr);
+        let tmp_irr: u8 = self.irr & (!self.imr);
         for i in 0usize..8 {
-            if ((tmpirr >> i) & 1) != 0 {
+            if ((tmp_irr >> i) & 1) != 0 {
                 self.irr &= !(1 << i);
                 self.isr |= 1 << i;
                 return self.icw[2] + i as u8;
@@ -74,8 +74,8 @@ impl Pic8259A {
                 //ICW1
                 self.imr = 0x00;
                 self.icw[1] = value;
-                self.icwstep = 2;
-                self.readmode = 0;
+                self.icw_step = 2;
+                self.read_mode = 0;
             } else if (value & 0x08) == 0 {
                 //OCW2
                 self.ocw[2] = value;
@@ -96,35 +96,35 @@ impl Pic8259A {
                 //OCW3
                 self.ocw[3] = value;
                 if value & 0x02 != 0 {
-                    self.readmode = value & 1;
+                    self.read_mode = value & 1;
                 }
             }
             return;
         }
-        match self.icwstep {
+        match self.icw_step {
             2 => {
                 //ICW2
                 self.icw[2] = value;
-                self.intoffset = value & 0xF8;
+                self.int_offset = value & 0xF8;
                 if self.icw[1] & 0x02 != 0 {
-                    self.icwstep = 4;
+                    self.icw_step = 4;
                 } else {
-                    self.icwstep = 3;
+                    self.icw_step = 3;
                 }
             }
             3 => {
                 //ICW3
                 self.icw[3] = value;
                 if self.icw[1] & 0x01 != 0 {
-                    self.icwstep = 4;
+                    self.icw_step = 4;
                 } else {
-                    self.icwstep = 5; //done with ICWs
+                    self.icw_step = 5; //done with ICWs
                 }
             }
             4 => {
                 //ICW4
                 self.icw[4] = value;
-                self.icwstep = 5; //done with ICWs
+                self.icw_step = 5; //done with ICWs
             }
             5 => {
                 //just set IMR value now
@@ -136,7 +136,7 @@ impl Pic8259A {
 
     pub fn read(&self, portnum: u16) -> u8 {
         if (portnum & 1) == 0 {
-            if self.readmode == 0 {
+            if self.read_mode == 0 {
                 return self.irr;
             } else {
                 return self.isr;

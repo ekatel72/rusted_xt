@@ -1,4 +1,4 @@
-use crate::sync_state::EmuMouseEvent;
+use crate::sync_state::{EmuInputEvent, EmuInputKind};
 
 pub const MOUSE_BUFFER_LEN: usize = 60;
 
@@ -41,7 +41,6 @@ impl Mouse {
     }
 
     pub fn toggle_reset(&mut self, value: u8) {
-        // Detect RTS 0->1 (bit1) as reset trigger, matching 86Box behavior.
         let rts_rising = (self.lasttoggle & 0x02) == 0 && (value & 0x02) != 0;
         if rts_rising {
             self.bufpos = 0;
@@ -52,18 +51,18 @@ impl Mouse {
         self.lasttoggle = value & 0x03;
     }
 
-    pub fn action(&mut self, mouse_evt: &EmuMouseEvent) {
+    pub fn action(&mut self, mouse_evt: &EmuInputEvent) {
         if self.uart_index.is_none() {
             return;
         }
-        match mouse_evt.button {
-            1 => {
+        match mouse_evt.kind {
+            EmuInputKind::MouseLeft => {
                 self.left_pressed = mouse_evt.pressed;
             }
-            2 => {
+            EmuInputKind::MouseRight => {
                 self.right_pressed = mouse_evt.pressed;
             }
-            0 => {
+            EmuInputKind::MouseMove => {
                 self.delta_x += mouse_evt.x_rel as f32;
                 self.delta_y += mouse_evt.y_rel as f32;
             }

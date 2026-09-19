@@ -8,7 +8,7 @@ use crate::{
         },
         rtc_init, PortsPair,
     },
-    sync_state::EmuMouseEvent,
+    sync_state::EmuInputEvent,
     types::{Timer, TimerCalleeId, TimerRequest, MOUSE_BAUDRATE, POST_PORT, SAMPLE_RATE},
 };
 use anyhow::Result;
@@ -131,8 +131,8 @@ impl DataBus {
         self.vga.texture_data()
     }
 
-    pub fn handle_mouse_event(&mut self, mouse_evt: &EmuMouseEvent) {
-        self.mouse.action(mouse_evt);
+    pub fn handle_mouse_event(&mut self, evt: &EmuInputEvent) {
+        self.mouse.action(evt);
     }
 
     pub fn scancode_read(&self) -> bool {
@@ -519,11 +519,11 @@ impl DataBus {
         if let Some(id) = self.ports.callee_id_r8(portnum) {
             match id {
                 PortsCalleeId::PostRead => return self.post_code,
-                PortsCalleeId::I8237ReadPort => return self.i8237.readport(portnum),
-                PortsCalleeId::I8237ReadPage => return self.i8237.readpage(portnum),
+                PortsCalleeId::I8237ReadPort => return self.i8237.read_port(portnum),
+                PortsCalleeId::I8237ReadPage => return self.i8237.read_page(portnum),
                 PortsCalleeId::Pit8253Read => return self.pit8253.read(portnum),
                 PortsCalleeId::I8255ReadPort => {
-                    if let Some(v) = self.i8255.readport(portnum) {
+                    if let Some(v) = self.i8255.read_port(portnum) {
                         return v;
                     }
                     // Port 0x60 read: IRQ1 clear is handled inside scancode()
@@ -536,7 +536,7 @@ impl DataBus {
                     } else {
                         1
                     };
-                    let (val, irq) = self.uart[idx].readport(portnum);
+                    let (val, irq) = self.uart[idx].read_port(portnum);
                     if let Some(irq) = irq {
                         self.pic8259.doirq(irq);
                     }
@@ -573,11 +573,11 @@ impl DataBus {
                     return;
                 }
                 PortsCalleeId::I8237WritePort => {
-                    self.i8237.writeport(portnum, value);
+                    self.i8237.write_port(portnum, value);
                     return;
                 }
                 PortsCalleeId::I8237WritePage => {
-                    self.i8237.writepage(portnum, value);
+                    self.i8237.write_page(portnum, value);
                     return;
                 }
                 PortsCalleeId::Pit8253Write => {
@@ -598,7 +598,7 @@ impl DataBus {
                     return;
                 }
                 PortsCalleeId::I8255WritePort => {
-                    let responses = self.i8255.writeport(portnum, value);
+                    let responses = self.i8255.write_port(portnum, value);
                     for res in responses {
                         match res {
                             I8255Response::SetScancode(code) => {
@@ -650,7 +650,7 @@ impl DataBus {
                     } else {
                         1
                     };
-                    let (i8259_irq, uart_mcr) = self.uart[idx].writeport(portnum, value);
+                    let (i8259_irq, uart_mcr) = self.uart[idx].write_port(portnum, value);
 
                     if self.mouse_timer_id.is_some() && idx == self.mouse.uart_index().unwrap_or(99)
                     {

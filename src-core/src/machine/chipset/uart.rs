@@ -22,11 +22,11 @@ pub struct Ins8250 {
     lcr: u8,
     mcr: u8,
     msr: u8,
-    lastmsr: u8,
+    last_msr: u8,
     scratch: u8,
     divisor: u16,
     irq: u8,
-    pendirq: u8,
+    pend_irq: u8,
     is_for_mouse: bool,
     rcvr_fifo: VecDeque<u8>,
     next_receive_cycle: u64,
@@ -45,11 +45,11 @@ impl Ins8250 {
             lcr: 0,
             mcr: 0,
             msr: 0,
-            lastmsr: 0,
+            last_msr: 0,
             scratch: 0,
             divisor: 96,
             irq: 0,
-            pendirq: 0,
+            pend_irq: 0,
             is_for_mouse: false,
             rcvr_fifo: VecDeque::new(),
             next_receive_cycle: 0,
@@ -73,7 +73,7 @@ impl Ins8250 {
         } else {
             self.msr = 0x30;
         }
-        self.lastmsr = self.msr; // prevent delta bits on first read
+        self.last_msr = self.msr; // prevent delta bits on first read
         self.is_for_mouse = is_for_mouse;
         self.receive_period = 0;
     }
@@ -95,7 +95,7 @@ impl Ins8250 {
         self.lsr |= 0x01; // Data Ready
         let mut result = None;
         if self.mcr & 0x08 != 0 && self.ien & UART_IRQ_RX_ENABLE != 0 {
-            self.pendirq |= UART_PENDING_RX;
+            self.pend_irq |= UART_PENDING_RX;
             result = Some(self.irq);
         }
         self.next_receive_cycle += self.receive_period;
@@ -119,12 +119,12 @@ impl Ins8250 {
             self.msr = value;
             // OUT2 (MCR bit3) gates IRQ output on PC/AT compatible UARTs
             if self.mcr & 0x08 != 0 && (self.ien & UART_IRQ_MSR_ENABLE) != 0 {
-                self.pendirq |= UART_PENDING_MSR;
+                self.pend_irq |= UART_PENDING_MSR;
             }
         }
     }
 
-    pub fn writeport(&mut self, portnum: u16, value: u8) -> (Option<u8>, Option<u8>) {
+    pub fn write_port(&mut self, portnum: u16, value: u8) -> (Option<u8>, Option<u8>) {
         let mut reqests: (Option<u8>, Option<u8>) = (None, None);
         match portnum & 0x07 {
             0x00 => {
@@ -180,13 +180,13 @@ impl Ins8250 {
         reqests
     }
 
-    pub fn readport(&mut self, portnum: u16) -> (u8, Option<u8>) {
+    pub fn read_port(&mut self, portnum: u16) -> (u8, Option<u8>) {
         let mut ret: (u8, Option<u8>) = (0, None);
         match portnum & 0x07 {
             0x00 => {
                 ret.0 = if self.dlab == 0 {
                     self.lsr &= !0x01; // Clear Data Ready
-                    self.pendirq &= !UART_PENDING_RX;
+                    self.pend_irq &= !UART_PENDING_RX;
                     self.rx
                 } else {
                     self.divisor as u8
@@ -202,26 +202,26 @@ impl Ins8250 {
             }
             0x02 => {
                 //IIR
-                ret.0 = if self.pendirq != 0 { 0x00 } else { 0x01 };
-                match self.pendirq {
+                ret.0 = if self.pend_irq != 0 { 0x00 } else { 0x01 };
+                match self.pend_irq {
                     v if v & UART_PENDING_LSR != 0 => {
                         ret.0 |= 0x06;
-                        self.pendirq &= !UART_PENDING_LSR;
+                        self.pend_irq &= !UART_PENDING_LSR;
                     }
                     v if v & UART_PENDING_RX != 0 => {
                         ret.0 |= 0x04;
-                        self.pendirq &= !UART_PENDING_RX;
+                        self.pend_irq &= !UART_PENDING_RX;
                     }
                     v if v & UART_PENDING_TX != 0 => {
                         ret.0 |= 0x02;
-                        self.pendirq &= !UART_PENDING_TX;
+                        self.pend_irq &= !UART_PENDING_TX;
                     }
                     v if v & UART_PENDING_MSR != 0 => {
-                        self.pendirq &= !UART_PENDING_MSR;
+                        self.pend_irq &= !UART_PENDING_MSR;
                     }
                     _ => {}
                 }
-                if self.mcr & 0x08 != 0 && self.pendirq != 0 {
+                if self.mcr & 0x08 != 0 && self.pend_irq != 0 {
                     let irq = self.irq;
                     ret.1 = Some(irq);
                 }
@@ -243,7 +243,7 @@ impl Ins8250 {
                     } else {
                         0x00
                     });
-                self.pendirq &= !UART_PENDING_LSR;
+                self.pend_irq &= !UART_PENDING_LSR;
                 // Clear error bits on read (real UART behavior)
                 self.lsr &= 0x61; // Keep DR(0x01), THRE(0x20), TEMT(0x40)
             }
@@ -251,28 +251,28 @@ impl Ins8250 {
                 //MSR
                 ret.0 = self.msr & 0xF0;
                 //calculate deltas:
-                ret.0 |= if (self.msr & 0x80) != (self.lastmsr & 0x80) {
+                ret.0 |= if (self.msr & 0x80) != (self.last_msr & 0x80) {
                     0x08
                 } else {
                     0x00
                 };
-                ret.0 |= if (self.msr & 0x20) != (self.lastmsr & 0x20) {
+                ret.0 |= if (self.msr & 0x20) != (self.last_msr & 0x20) {
                     0x02
                 } else {
                     0x00
                 };
-                ret.0 |= if (self.msr & 0x10) != (self.lastmsr & 0x10) {
+                ret.0 |= if (self.msr & 0x10) != (self.last_msr & 0x10) {
                     0x01
                 } else {
                     0x00
                 };
-                ret.0 |= if (self.msr & 0x40) != (self.lastmsr & 0x40) {
+                ret.0 |= if (self.msr & 0x40) != (self.last_msr & 0x40) {
                     0x04
                 } else {
                     0x00
                 };
-                self.lastmsr = self.msr;
-                self.pendirq &= !UART_PENDING_MSR;
+                self.last_msr = self.msr;
+                self.pend_irq &= !UART_PENDING_MSR;
             }
             0x07 => {
                 ret.0 = 0xFF; // uart->scratch;

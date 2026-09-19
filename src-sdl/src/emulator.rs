@@ -1,10 +1,7 @@
-use crate::config::ConfigLoader;
-use crate::sdl_audio::{AudioRingBuffer, SdlAudio};
-use crate::sdl_console::SdlConsole;
 use anyhow::Result;
 use rusted_xt_core::emu_api::EmuCore;
-use rusted_xt_core::input_adapter::InputAdapter;
-use rusted_xt_core::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer, FrameSync};
+use rusted_xt_core::input_adapter::InputProcessor;
+use rusted_xt_core::sync_state::{EmuInputEvent, FrameBuffer, FrameSync};
 use rusted_xt_core::types::{FPS, SAMPLE_RATE};
 use std::collections::VecDeque;
 use std::sync::{
@@ -14,11 +11,14 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::config::ConfigLoader;
+use crate::sdl_audio::{AudioRingBuffer, SdlAudio};
+use crate::sdl_console::SdlConsole;
+
 fn emulator_thread(
     mut machine: EmuCore,
     frame_tx: mpsc::Sender<FrameBuffer>,
-    scancodes: Arc<Mutex<VecDeque<EmuKeyEvent>>>,
-    mouse_events: Arc<Mutex<VecDeque<EmuMouseEvent>>>,
+    input_events: Arc<Mutex<VecDeque<EmuInputEvent>>>,
     running: Arc<AtomicBool>,
     audio_ring: Arc<AudioRingBuffer>,
     framesync: Arc<FrameSync>,
@@ -31,11 +31,10 @@ fn emulator_thread(
     audio_ring.write(&silence);
 
     while running.load(Ordering::Relaxed) {
-        let mut sc = scancodes.lock().unwrap();
-        let mut me = mouse_events.lock().unwrap();
-        machine.execute_frame_with_events(&mut sc, &mut me);
-        drop(sc);
-        drop(me);
+        let mut evt = input_events.lock().unwrap();
+        machine.execute_frame_with_events(&mut evt);
+        drop(evt);
+
         let fb = machine.render_screen_sdl();
         let _ = frame_tx.send(fb);
         let samples = machine.drain_audio_samples_sdl();
@@ -75,9 +74,10 @@ pub fn emulator_main() -> Result<()> {
         }
     }
     machine.set_boot_drive(bios_disk.boot_drive() as u8);
-    let mut input_adapter = InputAdapter::new();
+
+    let mut input_processor = InputProcessor::new();
     let max_cycles_per_sec = machine.max_cycles_per_sec();
-    input_adapter.set_max_cycles_per_sec(max_cycles_per_sec);
+    input_processor.set_max_cycles_per_sec(max_cycles_per_sec);
 
     let mouse_sensitivity = config_loader.mouse_sensitivity();
     let context = sdl3::init().unwrap();
@@ -88,64 +88,58 @@ pub fn emulator_main() -> Result<()> {
 
     let running = Arc::new(AtomicBool::new(true));
     let (frame_tx, frame_rx) = mpsc::channel::<FrameBuffer>();
-    let scancodes = Arc::new(Mutex::new(VecDeque::<EmuKeyEvent>::new()));
-    let mouse_events = Arc::new(Mutex::new(VecDeque::<EmuMouseEvent>::new()));
+    let input_events = Arc::new(Mutex::new(VecDeque::<EmuInputEvent>::new()));
     let framesync = Arc::new(FrameSync::new());
 
     let running_emu = running.clone();
-    let scancodes_emu = scancodes.clone();
-    let mouse_events_emu = mouse_events.clone();
     let framesync_emu = framesync.clone();
+    let input_events_emu = input_events.clone();
     let emu_handle = thread::spawn(move || {
         emulator_thread(
             machine,
             frame_tx,
-            scancodes_emu,
-            mouse_events_emu,
+            input_events_emu.clone(),
             running_emu,
             audio_ring,
             framesync_emu,
         );
     });
+
     let target_frame_duration = Duration::from_secs_f64(1.0 / FPS as f64);
     let mut next_frame_time = Instant::now();
 
     while running.load(Ordering::Relaxed) {
         let end_ticks = console.sdl_ticks();
-        input_adapter.update_inputs(console.poll_events(), end_ticks);
-        if input_adapter.quit_requested() {
+        input_processor.update_inputs(console.poll_events(), end_ticks);
+        if input_processor.quit_requested() {
             running.store(false, Ordering::Relaxed);
         }
-        if input_adapter.debug1_pressed() {
+        if input_processor.debug1_pressed() {
             #[cfg(debug_assertions)]
             {
                 use rusted_xt_core::types::LOGGING_ENABLED;
-
                 let b = LOGGING_ENABLED.load(Ordering::Relaxed);
                 LOGGING_ENABLED.store(!b, Ordering::Relaxed);
                 log::debug!("[EMU] Debug toggled: LOGGING_ENABLED={}", !b);
             }
         }
-        if input_adapter.debug2_pressed() {
+        if input_processor.debug2_pressed() {
             #[cfg(debug_assertions)]
             {
                 use rusted_xt_core::types::DEBUG2_FIRED;
-
                 DEBUG2_FIRED.store(true, Ordering::Relaxed);
             }
         }
-        for key_evt in input_adapter.emu_key_events() {
-            scancodes.lock().unwrap().push_back(key_evt);
-        }
-        for mouse_evt in input_adapter.emu_mouse_events() {
-            mouse_events.lock().unwrap().push_back(mouse_evt);
+
+        for evt in input_processor.events() {
+            input_events.lock().unwrap().push_back(evt);
         }
 
         match frame_rx.recv() {
             Ok(fb) => {
                 console.blit(fb);
                 let ticks = console.sdl_ticks();
-                input_adapter.set_start_ticks(ticks);
+                input_processor.set_start_ticks(ticks);
                 framesync.notify_main_done();
             }
             Err(_) => break,

@@ -11,7 +11,8 @@ use sdl3::keyboard::{Keycode, Scancode};
 use sdl3::pixels::PixelFormat;
 
 use rusted_xt_core::machine::now_us_from_epoch;
-use rusted_xt_core::types::{ConsoleEvent, ConsoleEventType, WIN_HEIGHT, WIN_WIDTH};
+use rusted_xt_core::sync_state::{EmuInputEvent, EmuInputKind};
+use rusted_xt_core::types::{WIN_HEIGHT, WIN_WIDTH};
 
 #[cfg(debug_assertions)]
 const CURSOR_IMAGE_FILE: &str = "assets/mouse_cursor.png";
@@ -164,23 +165,22 @@ impl SdlConsole {
         self.lasttime = curtime;
     }
 
-    pub fn poll_events(&mut self) -> Vec<ConsoleEvent> {
-        let mut events: Vec<ConsoleEvent> = Vec::new();
+    pub fn poll_events(&mut self) -> Vec<EmuInputEvent> {
+        let mut events: Vec<EmuInputEvent> = Vec::new();
         let context = self.context.clone();
         let mut evt_pomp = context.event_pump().unwrap();
         for event in evt_pomp.poll_iter() {
-            // SDL3 event timestamps are in nanoseconds; convert to milliseconds
-            // to match sdl3::timer::ticks() used elsewhere.
             let ts_ms = |ts: u64| -> u64 { ts / 1_000_000 };
             match event {
                 Event::Quit { .. } => {
-                    events.push(ConsoleEvent {
-                        type_: ConsoleEventType::Quit,
-                        emu_scan_code: 0,
-                        timestamp: 0,
+                    events.push(EmuInputEvent {
+                        kind: EmuInputKind::Quit,
+                        timestamp_ms: 0,
+                        fire_cycle: 0,
+                        scan_code: 0,
                         pressed: false,
-                        x_rel: 0.0,
-                        y_rel: 0.0,
+                        x_rel: 0,
+                        y_rel: 0,
                     });
                 }
                 Event::KeyDown {
@@ -191,12 +191,8 @@ impl SdlConsole {
                     ..
                 } => {
                     match keycode {
-                        Keycode::LCtrl | Keycode::RCtrl => {
-                            self.ctrl_pressed = true;
-                        }
-                        Keycode::LAlt | Keycode::RAlt => {
-                            self.alt_pressed = true;
-                        }
+                        Keycode::LCtrl | Keycode::RCtrl => self.ctrl_pressed = true,
+                        Keycode::LAlt | Keycode::RAlt => self.alt_pressed = true,
                         _ => {}
                     }
                     match keycode {
@@ -204,26 +200,28 @@ impl SdlConsole {
                             if repeat {
                                 continue;
                             }
-                            events.push(ConsoleEvent {
-                                type_: ConsoleEventType::Debug1,
-                                emu_scan_code: 0,
-                                timestamp: ts_ms(timestamp),
+                            events.push(EmuInputEvent {
+                                kind: EmuInputKind::Debug1,
+                                timestamp_ms: ts_ms(timestamp),
+                                fire_cycle: 0,
+                                scan_code: 0,
                                 pressed: true,
-                                x_rel: 0.0,
-                                y_rel: 0.0,
+                                x_rel: 0,
+                                y_rel: 0,
                             });
                         }
                         Keycode::F12 => {
                             if repeat {
                                 continue;
                             }
-                            events.push(ConsoleEvent {
-                                type_: ConsoleEventType::Debug2,
-                                emu_scan_code: 0,
-                                timestamp: ts_ms(timestamp),
+                            events.push(EmuInputEvent {
+                                kind: EmuInputKind::Debug2,
+                                timestamp_ms: ts_ms(timestamp),
+                                fire_cycle: 0,
+                                scan_code: 0,
                                 pressed: true,
-                                x_rel: 0.0,
-                                y_rel: 0.0,
+                                x_rel: 0,
+                                y_rel: 0,
                             });
                         }
                         _ => {
@@ -232,13 +230,14 @@ impl SdlConsole {
                             }
                             let emu_scan_code = Self::translate_scancode(scancode);
                             if emu_scan_code != 0x00 {
-                                events.push(ConsoleEvent {
-                                    type_: ConsoleEventType::EventKey,
-                                    emu_scan_code,
-                                    timestamp: ts_ms(timestamp),
+                                events.push(EmuInputEvent {
+                                    kind: EmuInputKind::Key,
+                                    timestamp_ms: ts_ms(timestamp),
+                                    fire_cycle: 0,
+                                    scan_code: emu_scan_code,
                                     pressed: true,
-                                    x_rel: 0.0,
-                                    y_rel: 0.0,
+                                    x_rel: 0,
+                                    y_rel: 0,
                                 });
                             }
                         }
@@ -251,33 +250,31 @@ impl SdlConsole {
                     ..
                 } => {
                     match keycode {
-                        Keycode::LCtrl | Keycode::RCtrl => {
-                            self.ctrl_pressed = false;
-                        }
-                        Keycode::LAlt | Keycode::RAlt => {
-                            self.alt_pressed = false;
-                        }
+                        Keycode::LCtrl | Keycode::RCtrl => self.ctrl_pressed = false,
+                        Keycode::LAlt | Keycode::RAlt => self.alt_pressed = false,
                         _ => {}
                     }
                     match keycode {
                         Keycode::F11 => {
-                            events.push(ConsoleEvent {
-                                type_: ConsoleEventType::Debug1,
-                                emu_scan_code: 0,
-                                timestamp: ts_ms(timestamp),
+                            events.push(EmuInputEvent {
+                                kind: EmuInputKind::Debug1,
+                                timestamp_ms: ts_ms(timestamp),
+                                fire_cycle: 0,
+                                scan_code: 0,
                                 pressed: false,
-                                x_rel: 0.0,
-                                y_rel: 0.0,
+                                x_rel: 0,
+                                y_rel: 0,
                             });
                         }
                         Keycode::F12 => {
-                            events.push(ConsoleEvent {
-                                type_: ConsoleEventType::Debug2,
-                                emu_scan_code: 0,
-                                timestamp: ts_ms(timestamp),
+                            events.push(EmuInputEvent {
+                                kind: EmuInputKind::Debug2,
+                                timestamp_ms: ts_ms(timestamp),
+                                fire_cycle: 0,
+                                scan_code: 0,
                                 pressed: false,
-                                x_rel: 0.0,
-                                y_rel: 0.0,
+                                x_rel: 0,
+                                y_rel: 0,
                             });
                         }
                         _ => {
@@ -288,13 +285,14 @@ impl SdlConsole {
                                 0x80
                             };
                             if emu_scan_code != 0x80 {
-                                events.push(ConsoleEvent {
-                                    type_: ConsoleEventType::EventKey,
-                                    emu_scan_code,
-                                    timestamp: ts_ms(timestamp),
+                                events.push(EmuInputEvent {
+                                    kind: EmuInputKind::Key,
+                                    timestamp_ms: ts_ms(timestamp),
+                                    fire_cycle: 0,
+                                    scan_code: emu_scan_code,
                                     pressed: false,
-                                    x_rel: 0.0,
-                                    y_rel: 0.0,
+                                    x_rel: 0,
+                                    y_rel: 0,
                                 });
                             }
                         }
@@ -307,29 +305,22 @@ impl SdlConsole {
                     ..
                 } => {
                     if self.grabbed {
-                        self.cursor_x += xrel;
-                        self.cursor_y += yrel;
-                        let (ww, wh) = self.canvas.window().size();
-                        let max_x = (ww as f32).max(0.0) - self.cursor_w as f32;
-                        let max_y = (wh as f32).max(0.0) - self.cursor_h as f32;
-                        self.cursor_x = self.cursor_x.clamp(0.0, max_x);
-                        self.cursor_y = self.cursor_y.clamp(0.0, max_y);
-
-                        // Scale SDL window-relative delta to VGA logical resolution,
-                        // then apply a global sensitivity factor to match physical
-                        // mouse behavior expected by DOS drivers.
                         let scale_x = self.last_fb_width as f32 / WIN_WIDTH as f32;
                         let scale_y = self.last_fb_height as f32 / WIN_HEIGHT as f32;
                         let scaled_xrel = xrel * scale_x * self.mouse_sensitivity;
                         let scaled_yrel = yrel * scale_y * self.mouse_sensitivity;
 
-                        events.push(ConsoleEvent {
-                            type_: ConsoleEventType::MouseMove,
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
+                        self.cursor_x += scaled_xrel;
+                        self.cursor_y += scaled_yrel;
+
+                        events.push(EmuInputEvent {
+                            kind: EmuInputKind::MouseMove,
+                            timestamp_ms: ts_ms(timestamp),
+                            fire_cycle: 0,
+                            scan_code: 0,
                             pressed: false,
-                            x_rel: (-128.0 as f32).max(scaled_xrel.min(127.0)),
-                            y_rel: (-128.0 as f32).max(scaled_yrel.min(127.0)),
+                            x_rel: (-128.0f32).max(scaled_xrel.min(127.0f32)) as i32,
+                            y_rel: (-128.0f32).max(scaled_yrel.min(127.0f32)) as i32,
                         });
                     }
                 }
@@ -342,11 +333,9 @@ impl SdlConsole {
                     match mouse_btn {
                         MouseButton::Left => {
                             if !self.grabbed {
-                                // Capture on first left-click inside window.
                                 self.mousegrab(true);
                                 handled = true;
                             } else if self.ctrl_pressed && self.alt_pressed {
-                                // Fallback release for mice without a middle button.
                                 self.mousegrab(false);
                                 handled = true;
                             }
@@ -363,20 +352,21 @@ impl SdlConsole {
                         continue;
                     }
                     if self.grabbed {
-                        let con_evt = ConsoleEvent {
-                            type_: match mouse_btn {
-                                MouseButton::Left => ConsoleEventType::MouseLeft,
-                                MouseButton::Right => ConsoleEventType::MouseRight,
-                                _ => ConsoleEventType::None,
-                            },
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
-                            pressed: true,
-                            x_rel: 0.0,
-                            y_rel: 0.0,
+                        let kind = match mouse_btn {
+                            MouseButton::Left => EmuInputKind::MouseLeft,
+                            MouseButton::Right => EmuInputKind::MouseRight,
+                            _ => EmuInputKind::None,
                         };
-                        if con_evt.type_ != ConsoleEventType::None {
-                            events.push(con_evt);
+                        if kind != EmuInputKind::None {
+                            events.push(EmuInputEvent {
+                                kind,
+                                timestamp_ms: ts_ms(timestamp),
+                                fire_cycle: 0,
+                                scan_code: 0,
+                                pressed: true,
+                                x_rel: 0,
+                                y_rel: 0,
+                            });
                         }
                     }
                 }
@@ -386,19 +376,20 @@ impl SdlConsole {
                     ..
                 } => {
                     if self.grabbed {
-                        let con_evt = ConsoleEvent {
-                            type_: match mouse_btn {
-                                MouseButton::Left => ConsoleEventType::MouseLeft,
-                                MouseButton::Right => ConsoleEventType::MouseRight,
-                                _ => ConsoleEventType::None,
-                            },
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
-                            pressed: false,
-                            x_rel: 0.0,
-                            y_rel: 0.0,
+                        let kind = match mouse_btn {
+                            MouseButton::Left => EmuInputKind::MouseLeft,
+                            MouseButton::Right => EmuInputKind::MouseRight,
+                            _ => EmuInputKind::None,
                         };
-                        events.push(con_evt);
+                        events.push(EmuInputEvent {
+                            kind,
+                            timestamp_ms: ts_ms(timestamp),
+                            fire_cycle: 0,
+                            scan_code: 0,
+                            pressed: false,
+                            x_rel: 0,
+                            y_rel: 0,
+                        });
                     }
                 }
                 _ => {}

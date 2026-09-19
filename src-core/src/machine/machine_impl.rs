@@ -6,7 +6,7 @@ use super::{
 #[cfg(debug_assertions)]
 use crate::types::DEBUG2_FIRED;
 use crate::{
-    sync_state::{EmuKeyEvent, EmuMouseEvent},
+    sync_state::{EmuInputEvent, EmuInputKind},
     types::TimerCalleeId,
 };
 use anyhow::Result;
@@ -33,14 +33,10 @@ impl Machine {
         Ok(())
     }
 
-    pub fn execute_frame(
-        &mut self,
-        scancodes: &mut VecDeque<EmuKeyEvent>,
-        mouse_events: &mut VecDeque<EmuMouseEvent>,
-    ) {
+    pub fn execute_frame(&mut self, input_events: &mut VecDeque<EmuInputEvent>) {
         self.data_bus.reset_cycles(self.cpu.cycles());
         while self.data_bus.remaining_cycles() > 0 {
-            self.execute_cpu(scancodes, mouse_events);
+            self.execute_cpu(input_events);
             let callees = self.data_bus.take_callees();
             self.tick_machine(callees);
         }
@@ -100,11 +96,7 @@ impl Machine {
         self.spd_ctrl.set_show_mips(b);
     }
 
-    fn execute_cpu(
-        &mut self,
-        scancodes: &mut VecDeque<EmuKeyEvent>,
-        mouse_events: &mut VecDeque<EmuMouseEvent>,
-    ) {
+    fn execute_cpu(&mut self, input_events: &mut VecDeque<EmuInputEvent>) {
         let mut loop_count: u32 = 0;
         let mut key_injected_this_frame = false;
         while self.data_bus.can_continue_exec() {
@@ -118,30 +110,42 @@ impl Machine {
                 }
             }
             if loop_count % 2 == 0 {
-                if !key_injected_this_frame
-                    && self.data_bus.pending_key_was_read()
-                    && !self.data_bus.is_irq1_pending()
-                    && !self.data_bus.is_irq1_in_service()
-                    && self
-                        .cpu
-                        .cycles()
-                        .saturating_sub(self.data_bus.last_key_read_cycle())
-                        >= Self::min_cycles_between_keys(self.data_bus.timing_freq())
-                {
-                    if let Some(key_evt) = scancodes.front() {
-                        if self.cpu.cycles() >= key_evt.fire_cycle {
-                            let key_evt = scancodes.pop_front().unwrap();
-                            if self.data_bus.set_scancode(key_evt.code) {
+                while let Some(evt) = input_events.front() {
+                    match evt.kind {
+                        EmuInputKind::MouseMove
+                        | EmuInputKind::MouseLeft
+                        | EmuInputKind::MouseRight => {
+                            let evt = input_events.pop_front().unwrap();
+                            self.data_bus.handle_mouse_event(&evt);
+                        }
+                        EmuInputKind::Key => {
+                            if key_injected_this_frame
+                                || !self.data_bus.pending_key_was_read()
+                                || self.data_bus.is_irq1_pending()
+                                || self.data_bus.is_irq1_in_service()
+                                || self
+                                    .cpu
+                                    .cycles()
+                                    .saturating_sub(self.data_bus.last_key_read_cycle())
+                                    < Self::min_cycles_between_keys(self.data_bus.timing_freq())
+                                || self.cpu.cycles() < evt.fire_cycle
+                            {
+                                // Cannot inject this key yet; stop draining.
+                                break;
+                            }
+                            let evt = input_events.pop_front().unwrap();
+                            if self.data_bus.set_scancode(evt.scan_code) {
                                 self.do_irq_i8259(1);
                                 key_injected_this_frame = true;
                             }
                         }
+                        _ => {
+                            input_events.pop_front();
+                        }
                     }
                 }
-                while let Some(mouse_evt) = mouse_events.pop_front() {
-                    self.data_bus.handle_mouse_event(&mouse_evt);
-                }
             }
+
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
             if self.cpu.hltstate() {
                 let remaining = self.data_bus.remaining_cycles();

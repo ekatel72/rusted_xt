@@ -1,14 +1,23 @@
-pub struct EmuKeyEvent {
-    pub code: u8,
-    pub fire_cycle: u64,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EmuInputKind {
+    None,
+    Key,
+    MouseMove,
+    MouseLeft,
+    MouseRight,
+    Quit,
+    Debug1,
+    Debug2,
 }
 
-pub struct EmuMouseEvent {
+pub struct EmuInputEvent {
+    pub kind: EmuInputKind,
+    pub timestamp_ms: u64,
+    pub fire_cycle: u64,
+    pub scan_code: u8,
+    pub pressed: bool,
     pub x_rel: i32,
     pub y_rel: i32,
-    /// 0 = none, 1 = left, 2 = right
-    pub button: u8,
-    pub pressed: bool,
 }
 
 pub struct FrameBuffer {

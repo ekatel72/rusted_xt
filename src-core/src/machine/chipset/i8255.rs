@@ -53,7 +53,7 @@ impl I8255 {
         self.port_b ^= 0x10;
     }
 
-    pub fn readport(&mut self, portnum: u16) -> Option<u8> {
+    pub fn read_port(&mut self, portnum: u16) -> Option<u8> {
         match portnum & 7 {
             0 => return None,
             1 => return Some(self.port_b),
@@ -71,7 +71,7 @@ impl I8255 {
         Some(0xFF)
     }
 
-    pub fn writeport(&mut self, portnum: u16, value: u8) -> Vec<I8255Response> {
+    pub fn write_port(&mut self, portnum: u16, value: u8) -> Vec<I8255Response> {
         match portnum & 7 {
             0 => vec![I8255Response::SetScancode(0xAA)],
             1 => {

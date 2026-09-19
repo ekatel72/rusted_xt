@@ -110,7 +110,7 @@ impl I8237A {
         self.chan[3].masked = 1;
     }
 
-    pub fn readpage(&mut self, addr: u16) -> u8 {
+    pub fn read_page(&mut self, addr: u16) -> u8 {
         let ch = match addr & 0x0F {
             0x07 => 0,
             0x03 => 1,
@@ -121,7 +121,7 @@ impl I8237A {
         (self.chan[ch].page >> 16) as u8
     }
 
-    pub fn writepage(&mut self, addr: u16, value: u8) {
+    pub fn write_page(&mut self, addr: u16, value: u8) {
         let ch: usize = match addr & 0x0F {
             0x07 => 0,
             0x03 => 1,
@@ -134,7 +134,7 @@ impl I8237A {
         self.chan[ch].page = (value as u32) << 16;
     }
 
-    pub fn writeport(&mut self, addr: u16, value: u8) {
+    pub fn write_port(&mut self, addr: u16, value: u8) {
         let addr = addr & 0x0F;
         match addr {
             0..=7 => {
@@ -200,7 +200,7 @@ impl I8237A {
         }
     }
 
-    pub fn readport(&mut self, addr: u16) -> u8 {
+    pub fn read_port(&mut self, addr: u16) -> u8 {
         let mut ret: u8 = 0xFF;
 
         let addr = addr & 0x0F;

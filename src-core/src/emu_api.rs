@@ -1,6 +1,6 @@
 use crate::machine::modules::disk::BiosDisk;
 use crate::machine::{Machine, MachineConfig, MemoryType};
-use crate::sync_state::{EmuKeyEvent, EmuMouseEvent, FrameBuffer};
+use crate::sync_state::{EmuInputEvent, EmuInputKind, FrameBuffer};
 use crate::types::{WIN_HEIGHT, WIN_WIDTH};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -8,21 +8,16 @@ use std::path::PathBuf;
 const DEFAULT_SCREEN_WIDTH: u32 = WIN_WIDTH;
 const DEFAULT_SCREEN_HEIGHT: u32 = WIN_HEIGHT;
 
-/// Emulator core API wrapper.
-/// Wraps a `Machine` instance and exposes a simple API for frame-by-frame execution.
 pub struct EmuCore {
     inner: Machine,
-    scancodes: VecDeque<EmuKeyEvent>,
-    mouse_events: VecDeque<EmuMouseEvent>,
+    input_events: VecDeque<EmuInputEvent>,
 }
 
 impl EmuCore {
-    /// Create a new uninitialized machine.
     pub fn new() -> Self {
         Self {
             inner: Machine::new(),
-            scancodes: VecDeque::new(),
-            mouse_events: VecDeque::new(),
+            input_events: VecDeque::new(),
         }
     }
 
@@ -45,16 +40,11 @@ impl EmuCore {
 
     /// Execute a single frame of emulation.
     pub fn execute_frame(&mut self) {
-        self.inner
-            .execute_frame(&mut self.scancodes, &mut self.mouse_events);
+        self.inner.execute_frame(&mut self.input_events);
     }
 
-    pub fn execute_frame_with_events(
-        &mut self,
-        scancodes: &mut VecDeque<EmuKeyEvent>,
-        mouse_events: &mut VecDeque<EmuMouseEvent>,
-    ) {
-        self.inner.execute_frame(scancodes, mouse_events);
+    pub fn execute_frame_with_events(&mut self, input_events: &mut VecDeque<EmuInputEvent>) {
+        self.inner.execute_frame(input_events);
     }
 
     /// Render the current screen and return a framebuffer.
@@ -99,12 +89,15 @@ impl EmuCore {
 
     /// Queue a keyboard scancode for the next frame.
     pub fn key_event(&mut self, scancode: u8, pressed: bool) {
-        // fire_cycle is used to delay the scancode injection.
-        // Fire immediately at the current CPU cycle.
         let fire_cycle = self.inner.cpu.cycles();
-        self.scancodes.push_back(EmuKeyEvent {
-            code: scancode | if pressed { 0x00 } else { 0x80 },
+        self.input_events.push_back(EmuInputEvent {
+            kind: EmuInputKind::Key,
+            timestamp_ms: 0,
             fire_cycle,
+            scan_code: scancode | if pressed { 0x00 } else { 0x80 },
+            pressed,
+            x_rel: 0,
+            y_rel: 0,
         });
     }
 
