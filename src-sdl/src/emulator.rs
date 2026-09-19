@@ -79,8 +79,9 @@ pub fn emulator_main() -> Result<()> {
     let max_cycles_per_sec = machine.max_cycles_per_sec();
     input_adapter.set_max_cycles_per_sec(max_cycles_per_sec);
 
+    let mouse_sensitivity = config_loader.mouse_sensitivity();
     let context = sdl3::init().unwrap();
-    let mut console = SdlConsole::new(title, context.clone());
+    let mut console = SdlConsole::new(title, context.clone(), mouse_sensitivity);
     let mut sdl_audio = SdlAudio::new();
     let audio_ring = sdl_audio.ring.clone();
     sdl_audio.init(context);

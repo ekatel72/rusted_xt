@@ -108,24 +108,6 @@ impl EmuCore {
         });
     }
 
-    /// Queue a mouse movement event.
-    pub fn mouse_move(&mut self, x_rel: i32, y_rel: i32) {
-        self.mouse_events.push_back(EmuMouseEvent {
-            x_rel,
-            y_rel,
-            btn_pressed: false,
-        });
-    }
-
-    /// Queue a mouse button event.
-    pub fn mouse_button(&mut self, pressed: bool) {
-        self.mouse_events.push_back(EmuMouseEvent {
-            x_rel: 0,
-            y_rel: 0,
-            btn_pressed: pressed,
-        });
-    }
-
     /// Insert a disk image into the given drive number (0=A:, 1=B:, ...).
     pub fn insert_disk(
         &mut self,
@@ -137,11 +119,6 @@ impl EmuCore {
             .insert_disk(drivenum, data.to_vec(), path)
             .map_err(|e| format!("insert_disk error: {}", e))?;
         Ok(())
-    }
-
-    /// Set the serial baud rate.
-    pub fn set_baudrate(&mut self, rate: u32) {
-        self.inner.set_baudrate(rate);
     }
 
     /// Set the boot drive.

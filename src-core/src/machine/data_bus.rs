@@ -8,7 +8,8 @@ use crate::{
         },
         rtc_init, PortsPair,
     },
-    types::{ConsoleEvent, Timer, TimerCalleeId, TimerRequest, POST_PORT, SAMPLE_RATE},
+    sync_state::EmuMouseEvent,
+    types::{Timer, TimerCalleeId, TimerRequest, MOUSE_BAUDRATE, POST_PORT, SAMPLE_RATE},
 };
 use anyhow::Result;
 
@@ -36,6 +37,8 @@ use super::{
     timing::Timing,
 };
 
+const INS8250_BASE_CLOCK: u32 = 1_843_200;
+
 pub struct DataBus {
     vga: Vga,
     mem_map: MemoryMap,
@@ -61,6 +64,7 @@ pub struct DataBus {
     post_code: u8,
     last_pit_cpu_cycles: u64,
     last_key_read_cycle: u64,
+    mouse_timer_id: Option<u32>,
 }
 
 impl DataBus {
@@ -87,10 +91,11 @@ impl DataBus {
             pending_key_was_read: true,
             mix_opl: false,
             mix_blaster: false,
-            baudrate: 0,
+            baudrate: MOUSE_BAUDRATE,
             post_code: 0,
             last_pit_cpu_cycles: 0,
             last_key_read_cycle: 0,
+            mouse_timer_id: None,
         }
     }
 
@@ -126,9 +131,8 @@ impl DataBus {
         self.vga.texture_data()
     }
 
-    #[allow(unused)]
-    pub fn handle_mouse_event(&mut self, con_evt: ConsoleEvent) {
-        self.mouse.action(con_evt);
+    pub fn handle_mouse_event(&mut self, mouse_evt: &EmuMouseEvent) {
+        self.mouse.action(mouse_evt);
     }
 
     pub fn scancode_read(&self) -> bool {
@@ -199,12 +203,32 @@ impl DataBus {
     }
 
     pub fn mouse_tick(&mut self) -> MouseResponse {
-        self.mouse.tick(&self.uart)
+        self.mouse.tick()
     }
 
-    pub fn uart_rxdata(&mut self, idx: usize, value: u8) -> Option<u8> {
-        self.uart[idx].rxdata(value)
+    pub fn mouse_uart_index(&self) -> Option<usize> {
+        self.mouse.uart_index()
     }
+
+    pub fn uart_rxfifo_push(&mut self, idx: usize, value: u8) {
+        self.uart[idx].rxfifo_push(value);
+    }
+
+    pub fn uart_receive_tick(&mut self, idx: usize, cycles: u64) -> Option<u8> {
+        self.uart[idx].receive_tick(cycles)
+    }
+
+    pub fn uart_rcvr_fifo_len(&self, idx: usize) -> usize {
+        self.uart[idx].rcvr_fifo_len()
+    }
+
+    pub fn timing_cycles(&self) -> u64 {
+        self.timing.cycles()
+    }
+
+    // pub fn uart_rxdata(&mut self, idx: usize, value: u8) -> Option<u8> {
+    //     self.uart[idx].rxdata(value)
+    // }
 
     pub fn pcspeaker_tick(&mut self) {
         let cpu_cycles = self.timing.cycles();
@@ -419,6 +443,7 @@ impl DataBus {
                 }
                 return value;
             }
+            #[allow(unused)]
             Err(e) => {
                 #[cfg(debug_assertions)]
                 if LOGGING_ENABLED.load(Ordering::Relaxed) {
@@ -447,6 +472,7 @@ impl DataBus {
                                 log::debug!("VRam address 0x{:05X}", addr32);
                             }
                         }
+                        #[allow(unused)]
                         Err(e) =>
                         {
                             #[cfg(debug_assertions)]
@@ -457,6 +483,7 @@ impl DataBus {
                     }
                 }
             }
+            #[allow(unused)]
             Err(e) =>
             {
                 #[cfg(debug_assertions)]
@@ -504,7 +531,11 @@ impl DataBus {
                 }
                 PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
-                    let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
+                    let idx: usize = if portnum >= 0x3F8 && portnum < 0x400 {
+                        0
+                    } else {
+                        1
+                    };
                     let (val, irq) = self.uart[idx].readport(portnum);
                     if let Some(irq) = irq {
                         self.pic8259.doirq(irq);
@@ -614,13 +645,39 @@ impl DataBus {
                     return;
                 }
                 PortsCalleeId::UartWritePort => {
-                    let idx: usize = if portnum == 0x3F8 { 0 } else { 1 };
+                    let idx: usize = if portnum >= 0x3F8 && portnum < 0x400 {
+                        0
+                    } else {
+                        1
+                    };
                     let (i8259_irq, uart_mcr) = self.uart[idx].writeport(portnum, value);
+
+                    if self.mouse_timer_id.is_some() && idx == self.mouse.uart_index().unwrap_or(99)
+                    {
+                        if portnum & 0x07 == 0x00
+                            || portnum & 0x07 == 0x01
+                            || portnum & 0x07 == 0x03
+                        {
+                            let bits_per_byte = 10.0;
+                            let divisor = self.uart[idx].divisor().max(1);
+                            let baudrate = INS8250_BASE_CLOCK / (16 * divisor as u32);
+                            let hz = baudrate as f64 / bits_per_byte;
+                            let period_cycles = (self.timing.freq() as f64 / hz) as u64;
+
+                            self.uart[idx].set_receive_period(period_cycles);
+
+                            self.timing
+                                .update_interval_freq(self.mouse_timer_id.unwrap(), hz);
+                        }
+                    }
+
                     if let Some(irq) = i8259_irq {
                         self.pic8259.doirq(irq);
                     }
                     if let Some(value) = uart_mcr {
                         self.mouse.toggle_reset(value);
+                        let new_msr = self.mouse.update_msr(value);
+                        self.uart[idx].set_msr(new_msr);
                     }
                     return;
                 }
@@ -703,94 +760,66 @@ impl DataBus {
     }
 
     fn init_generic_xt(&mut self, config: &MachineConfig) {
-        let timing = &mut self.timing;
+        {
+            let timing = &mut self.timing;
 
-        let (rp, wp) = Self::post_port_ranges();
-        self.ports.reqister_ranges(rp, Some(wp));
-
-        self.pic8259.init();
-        let (rp, wp) = Pic8259A::port_ranges();
-        self.ports.reqister_ranges(rp, Some(wp));
-
-        self.pit8253.init(timing);
-        let (rp, wp) = Pit8253::port_ranges();
-        self.ports.reqister_ranges(rp, Some(wp));
-
-        self.i8237.init();
-        let ((rp1, wp1), (rp2, wp2)) = I8237A::port_ranges();
-        self.ports.reqister_ranges(rp1, Some(wp1));
-        self.ports.reqister_ranges(rp2, Some(wp2));
-
-        self.i8255.init(timing);
-        let (rp, wp) = I8255::port_ranges();
-        self.ports.reqister_ranges(rp, Some(wp));
-
-        //check machine HW flags and init devices accordingly
-        if config.attributes.contains(&MachineAttribute::HasBlaster) {
-            // self.blaster.init(timing, 1, 5);
-            // let (rp, wp) = Blaster::port_ranges(0x220);
-            // self.ports.reqister_ranges(rp, Some(wp));
-
-            self.opl3.init();
-            let (rp, wp) = Opl3::port_ranges();
+            let (rp, wp) = Self::post_port_ranges();
             self.ports.reqister_ranges(rp, Some(wp));
-            self.mix_blaster = true;
-            self.mix_opl = true;
-        } else if config.attributes.contains(&MachineAttribute::HasOpl) {
-            //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-            self.opl3.init();
-            let (rp, wp) = Opl3::port_ranges();
-            self.ports.reqister_ranges(rp, Some(wp));
-            self.mix_opl = true;
-        }
-        if config.attributes.contains(&MachineAttribute::HasRtc) {
-            let read8_pair = rtc_init();
-            self.ports.reqister_ranges(read8_pair, None);
-        }
 
+            self.pic8259.init();
+            let (rp, wp) = Pic8259A::port_ranges();
+            self.ports.reqister_ranges(rp, Some(wp));
+
+            self.pit8253.init(timing);
+            let (rp, wp) = Pit8253::port_ranges();
+            self.ports.reqister_ranges(rp, Some(wp));
+
+            self.i8237.init();
+            let ((rp1, wp1), (rp2, wp2)) = I8237A::port_ranges();
+            self.ports.reqister_ranges(rp1, Some(wp1));
+            self.ports.reqister_ranges(rp2, Some(wp2));
+
+            self.i8255.init(timing);
+            let (rp, wp) = I8255::port_ranges();
+            self.ports.reqister_ranges(rp, Some(wp));
+
+            //check machine HW flags and init devices accordingly
+            if config.attributes.contains(&MachineAttribute::HasBlaster) {
+                // self.blaster.init(timing, 1, 5);
+                // let (rp, wp) = Blaster::port_ranges(0x220);
+                // self.ports.reqister_ranges(rp, Some(wp));
+
+                self.opl3.init();
+                let (rp, wp) = Opl3::port_ranges();
+                self.ports.reqister_ranges(rp, Some(wp));
+                self.mix_blaster = true;
+                self.mix_opl = true;
+            } else if config.attributes.contains(&MachineAttribute::HasOpl) {
+                //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
+                self.opl3.init();
+                let (rp, wp) = Opl3::port_ranges();
+                self.ports.reqister_ranges(rp, Some(wp));
+                self.mix_opl = true;
+            }
+            if config.attributes.contains(&MachineAttribute::HasRtc) {
+                let read8_pair = rtc_init();
+                self.ports.reqister_ranges(read8_pair, None);
+            }
+        }
         let mut has_mouse = false;
         if config.attributes.contains(&MachineAttribute::HasMouseUart0) {
-            self.uart[0].init(4, true);
-            let (rp, wp) = Uart::port_ranges(0x3F8);
-            self.ports.reqister_ranges(rp, Some(wp));
-
-            self.mouse.init(0);
-            let baudrate = self.baudrate;
-            let timer = Timer {
-                interval: (baudrate as f64 / 9.0) as u64,
-                previous: 0,
-                callee_id: TimerCalleeId::Mouse,
-                enabled: true,
-                hz: 0,
-            };
-            timing.add_timer(timer);
+            self.init_mouse_uart(true, 0, 4, 0x3F8);
             has_mouse = true;
         } else {
-            self.uart[0].init(4, false);
-            let (rp, wp) = Uart::port_ranges(0x3F8);
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.init_mouse_uart(false, 0, 4, 0x3F8);
         }
         if !has_mouse && config.attributes.contains(&MachineAttribute::HasMouseUart1) {
-            self.uart[1].init(3, true);
-            let (rp, wp) = Uart::port_ranges(0x2F8);
-            self.ports.reqister_ranges(rp, Some(wp));
-
-            self.mouse.init(1);
-            let baudrate = self.baudrate;
-            let timer = Timer {
-                interval: (baudrate as f64 / 9.0) as u64,
-                previous: 0,
-                callee_id: TimerCalleeId::Mouse,
-                enabled: true,
-                hz: 0,
-            };
-            timing.add_timer(timer);
+            self.init_mouse_uart(true, 1, 3, 0x2F8);
         } else {
-            self.uart[1].init(3, false);
-            let (rp, wp) = Uart::port_ranges(0x2F8);
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.init_mouse_uart(false, 1, 3, 0x2F8);
         }
 
+        let timing = &mut self.timing;
         self.vga.init(timing);
         let (rp, wp) = Vga::port_ranges();
         self.ports.reqister_ranges(rp, Some(wp));
@@ -811,6 +840,41 @@ impl DataBus {
                 _ => {}
             }
         }
+    }
+
+    fn init_mouse_uart(&mut self, has_mouse: bool, mouse_uart_idx: usize, irq: u8, port_base: u16) {
+        if !has_mouse {
+            self.uart[mouse_uart_idx].init(irq, false);
+            let (rp, wp) = Uart::port_ranges(port_base);
+            self.ports.reqister_ranges(rp, Some(wp));
+            return;
+        }
+
+        let interval = {
+            let bits_per_byte = 10.0; // 1 start + 8 data + 1 stop (default LCR)
+            (MOUSE_BAUDRATE as f64 / bits_per_byte) as u64
+        };
+        self.uart[mouse_uart_idx].init(irq, true);
+        let (rp, wp) = Uart::port_ranges(port_base);
+        self.ports.reqister_ranges(rp, Some(wp));
+
+        let bits_per_byte = 10.0;
+        let divisor = self.uart[mouse_uart_idx].divisor().max(1);
+        let baudrate = INS8250_BASE_CLOCK / (16 * divisor as u32);
+        let hz = baudrate as f64 / bits_per_byte;
+        let period_cycles = (self.timing.freq() as f64 / hz) as u64;
+        self.uart[mouse_uart_idx].set_receive_period(period_cycles);
+
+        self.mouse.init(mouse_uart_idx);
+        let timer = Timer {
+            interval,
+            previous: 0,
+            callee_id: TimerCalleeId::Mouse,
+            enabled: true,
+            hz: 0,
+        };
+        let timer_id = Some(self.timing.add_timer(timer));
+        self.mouse_timer_id = timer_id;
     }
 
     fn segment_base(x: u16) -> u32 {

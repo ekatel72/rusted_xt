@@ -3,11 +3,12 @@ pub struct EmuKeyEvent {
     pub fire_cycle: u64,
 }
 
-#[allow(unused)]
 pub struct EmuMouseEvent {
     pub x_rel: i32,
     pub y_rel: i32,
-    pub btn_pressed: bool,
+    /// 0 = none, 1 = left, 2 = right
+    pub button: u8,
+    pub pressed: bool,
 }
 
 pub struct FrameBuffer {

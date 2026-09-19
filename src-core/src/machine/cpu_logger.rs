@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 
+#[cfg(debug_assertions)]
 use crate::types::LOGGING_ENABLED;
 
 pub struct CpuLogger {
@@ -17,6 +18,7 @@ impl CpuLogger {
     }
 
     pub fn write_state(&mut self, ip: u16, addr: u32, opcode: u8) {
+        #[cfg(debug_assertions)]
         if self.count > 3000000 {
             LOGGING_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
             self.write_to_file("cpu_log_rust.log");

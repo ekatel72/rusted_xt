@@ -26,12 +26,32 @@ struct DiskConfig {
 struct AppConfig {
     disk: DiskConfig,
     machine: MachineConfig,
+    sdl: SdlConfig,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct SdlConfig {
+    #[serde(default = "default_mouse_sensitivity")]
+    mouse_sensitivity: f32,
+}
+
+impl Default for SdlConfig {
+    fn default() -> Self {
+        SdlConfig {
+            mouse_sensitivity: 0.55,
+        }
+    }
+}
+
+fn default_mouse_sensitivity() -> f32 {
+    0.55
 }
 
 #[derive(Clone)]
 pub struct ConfigLoader {
     bios_disk: BiosDisk,
     machine_config: MachineConfig,
+    sdl_config: SdlConfig,
 }
 
 impl ConfigLoader {
@@ -51,6 +71,10 @@ impl ConfigLoader {
 
     pub fn bios_disk(&self) -> &BiosDisk {
         &self.bios_disk
+    }
+
+    pub fn mouse_sensitivity(&self) -> f32 {
+        self.sdl_config.mouse_sensitivity
     }
 
     #[allow(unused)]
@@ -164,6 +188,7 @@ impl ConfigLoader {
         Ok(ConfigLoader {
             bios_disk,
             machine_config: app_config.machine,
+            sdl_config: app_config.sdl,
         })
     }
 }

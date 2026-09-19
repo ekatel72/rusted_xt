@@ -2,7 +2,7 @@ use super::{cpu::Cpu, data_bus::DataBus};
 use crate::{
     machine::{cpu_logger::CpuLogger, modules::disk::BiosDisk},
     speed_control::SpeedControl,
-    types::{DEFAULT_SPEED, MACHINE_CONFIG_FILE},
+    types::{DEFAULT_SPEED, MACHINE_CONFIG_FILE, MOUSE_BAUDRATE},
 };
 use serde::{Deserialize, Serialize};
 use std::{cell::OnceCell, path::PathBuf, str::FromStr};
@@ -131,7 +131,7 @@ impl Default for MachineConfig {
         ];
         MachineConfig {
             speed: DEFAULT_SPEED,
-            baudrate: 115200,
+            baudrate: MOUSE_BAUDRATE,
             show_mips: false,
             fps_lock: 0.0,
             mem_configs,

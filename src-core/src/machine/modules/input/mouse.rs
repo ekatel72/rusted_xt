@@ -1,7 +1,4 @@
-use crate::machine::chipset::uart::Uart;
-use crate::types::{ConsoleEvent, ConsoleEventType};
-use core::ffi::c_void;
-use core::ptr;
+use crate::sync_state::EmuMouseEvent;
 
 pub const MOUSE_BUFFER_LEN: usize = 60;
 
@@ -13,10 +10,14 @@ pub struct MouseResponse {
 pub struct Mouse {
     left_pressed: bool,
     right_pressed: bool,
+    last_left_pressed: bool,
+    last_right_pressed: bool,
     uart_index: Option<usize>,
     buf: [u8; MOUSE_BUFFER_LEN],
     bufpos: u8,
     lasttoggle: u8,
+    delta_x: f32,
+    delta_y: f32,
 }
 
 impl Mouse {
@@ -24,10 +25,14 @@ impl Mouse {
         Mouse {
             left_pressed: false,
             right_pressed: false,
+            last_left_pressed: false,
+            last_right_pressed: false,
             uart_index: None,
-            buf: [0; MOUSE_BUFFER_LEN], //room for six events
+            buf: [0; MOUSE_BUFFER_LEN],
             bufpos: 0,
             lasttoggle: 0,
+            delta_x: 0.0,
+            delta_y: 0.0,
         }
     }
 
@@ -36,60 +41,115 @@ impl Mouse {
     }
 
     pub fn toggle_reset(&mut self, value: u8) {
-        if (self.lasttoggle != 0x03) && ((value & 0x03) == 0x03) {
+        // Detect RTS 0->1 (bit1) as reset trigger, matching 86Box behavior.
+        let rts_rising = (self.lasttoggle & 0x02) == 0 && (value & 0x02) != 0;
+        if rts_rising {
             self.bufpos = 0;
+            self.delta_x = 0.0;
+            self.delta_y = 0.0;
             self.addbuf('M' as u8);
         }
         self.lasttoggle = value & 0x03;
     }
 
-    pub fn action(&mut self, con_evt: ConsoleEvent) {
+    pub fn action(&mut self, mouse_evt: &EmuMouseEvent) {
         if self.uart_index.is_none() {
             return;
         }
-        match con_evt.type_ {
-            ConsoleEventType::MouseLeft => {
-                self.left_pressed = con_evt.pressed;
+        match mouse_evt.button {
+            1 => {
+                self.left_pressed = mouse_evt.pressed;
             }
-            ConsoleEventType::MouseRight => {
-                self.right_pressed = con_evt.pressed;
+            2 => {
+                self.right_pressed = mouse_evt.pressed;
+            }
+            0 => {
+                self.delta_x += mouse_evt.x_rel as f32;
+                self.delta_y += mouse_evt.y_rel as f32;
             }
             _ => {}
         }
-        let v1 = if self.left_pressed { 0x20 } else { 0x00 };
-        let v2 = if self.right_pressed { 0x10 } else { 0x00 };
-        self.addbuf(
-            0x40 | ((con_evt.y_rel as u8 & 0xC0) >> 4)
-                | ((con_evt.x_rel as u8 & 0xC0) >> 6)
-                | v1
-                | v2,
-        );
-        self.addbuf(con_evt.x_rel as u8 & 0x3F);
-        self.addbuf(con_evt.y_rel as u8 & 0x3F);
     }
 
-    pub fn tick(&mut self, uart: &[Uart; 2usize]) -> MouseResponse {
-        unsafe {
-            let mut response = MouseResponse {
+    pub fn update_msr(&self, mcr: u8) -> u8 {
+        // DTR (MCR bit0) -> DSR, CD, RI (MSR bits 5,7,6)
+        // RTS (MCR bit1) -> CTS (MSR bit4)
+        let mut msr = 0u8;
+        if mcr & 0x01 != 0 {
+            msr |= 0xA0; // DSR(0x20) | CD(0x80)
+                         // Some drivers also expect RI(0x40) tied to DTR:
+            msr |= 0x40; // RI
+        }
+        if mcr & 0x02 != 0 {
+            msr |= 0x10; // CTS
+        }
+        msr
+    }
+
+    pub fn uart_index(&self) -> Option<usize> {
+        self.uart_index
+    }
+
+    pub fn tick(&mut self) -> MouseResponse {
+        if self.bufpos == 0 {
+            self.build_packets();
+        }
+        if self.bufpos == 0 {
+            return MouseResponse {
                 rxdata_uart_index: None,
                 rxdata_value: 0,
             };
-            let uidx = self.uart_index.unwrap();
-            if uart[uidx].rxnew() != 0 {
-                return response;
-            };
-            if self.bufpos == 0 {
-                return response;
-            };
-
-            response.rxdata_uart_index = Some(uidx);
-            response.rxdata_value = self.buf[0];
-            let dst = self.buf.as_mut_ptr() as *mut c_void;
-            let src = (self.buf.as_ptr() as *mut c_void).add(1);
-            ptr::copy(src, dst, MOUSE_BUFFER_LEN - 1);
-            self.bufpos -= 1;
-            response
         }
+        let value = self.buf[0];
+        self.buf.copy_within(1..self.bufpos as usize, 0);
+        self.bufpos -= 1;
+        MouseResponse {
+            rxdata_uart_index: self.uart_index,
+            rxdata_value: value,
+        }
+    }
+
+    fn build_packets(&mut self) {
+        if self.uart_index.is_none() {
+            return;
+        }
+        // Clamp delta to i8 range (-128..127) to match reference behavior.
+        let ix = self.delta_x.clamp(-127.0, 127.0) as i8;
+        let iy = self.delta_y.clamp(-127.0, 127.0) as i8;
+
+        let buttons_changed = self.left_pressed != self.last_left_pressed
+            || self.right_pressed != self.last_right_pressed;
+
+        if ix == 0 && iy == 0 && !buttons_changed {
+            const RESIDUAL_THRESHOLD: f32 = 0.5;
+            if self.delta_x.abs() < RESIDUAL_THRESHOLD {
+                self.delta_x = 0.0;
+            }
+            if self.delta_y.abs() < RESIDUAL_THRESHOLD {
+                self.delta_y = 0.0;
+            }
+            return;
+        }
+
+        self.delta_x = 0.0;
+        self.delta_y = 0.0;
+        self.last_left_pressed = self.left_pressed;
+        self.last_right_pressed = self.right_pressed;
+
+        // Microsoft Serial Mouse 3-byte packet format (7-bit mode)
+        let ix_u8 = ix as u8;
+        let iy_u8 = iy as u8;
+        let x_data = ix_u8 & 0x3F;
+        let y_data = iy_u8 & 0x3F;
+        let byte0 = 0x40
+            | ((iy_u8 & 0xC0) >> 4)
+            | ((ix_u8 & 0xC0) >> 6)
+            | if self.left_pressed { 0x20 } else { 0x00 }
+            | if self.right_pressed { 0x10 } else { 0x00 };
+
+        self.addbuf(byte0);
+        self.addbuf(x_data);
+        self.addbuf(y_data);
     }
 
     fn addbuf(&mut self, value: u8) {

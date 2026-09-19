@@ -13,6 +13,9 @@ use sdl3::pixels::PixelFormat;
 use rusted_xt_core::machine::now_us_from_epoch;
 use rusted_xt_core::types::{ConsoleEvent, ConsoleEventType, WIN_HEIGHT, WIN_WIDTH};
 
+#[cfg(debug_assertions)]
+const CURSOR_IMAGE_FILE: &str = "assets/mouse_cursor.png";
+
 pub struct SdlConsole {
     context: Sdl,
     canvas: Canvas<Window>,
@@ -21,10 +24,22 @@ pub struct SdlConsole {
     frame_idx: u8,
     title: String,
     lasttime: u64,
+    grabbed: bool,
+    ctrl_pressed: bool,
+    alt_pressed: bool,
+    #[cfg(debug_assertions)]
+    cursor_tex: Texture<'static>,
+    cursor_x: f32,
+    cursor_y: f32,
+    cursor_w: u32,
+    cursor_h: u32,
+    last_fb_width: u32,
+    last_fb_height: u32,
+    mouse_sensitivity: f32,
 }
 
 impl SdlConsole {
-    pub fn new(title: String, context: Sdl) -> SdlConsole {
+    pub fn new(title: String, context: Sdl, mouse_sensitivity: f32) -> SdlConsole {
         let video = context.video().unwrap();
         let window = video
             .window(title.as_str(), WIN_WIDTH, WIN_HEIGHT)
@@ -43,6 +58,26 @@ impl SdlConsole {
             .unwrap();
         let texture = unsafe { std::mem::transmute::<Texture<'_>, Texture<'static>>(tex) };
 
+        #[cfg(debug_assertions)]
+        let (cursor_tex, cw, ch) = {
+            let img = image::open(CURSOR_IMAGE_FILE).expect("failed to load the cursor image file");
+            let img = img.to_rgba8();
+            let (cw, ch) = img.dimensions();
+            let mut cursor_surface =
+                sdl3::surface::Surface::new(cw, ch, sdl3::pixels::PixelFormat::RGBA8888)
+                    .expect("failed to create cursor surface");
+            cursor_surface.with_lock_mut(|pixels: &mut [u8]| {
+                pixels.copy_from_slice(&img.into_raw());
+            });
+            let cursor_tex = tc
+                .create_texture_from_surface(&cursor_surface)
+                .expect("failed to create cursor texture");
+            let cursor_tex =
+                unsafe { std::mem::transmute::<Texture<'_>, Texture<'static>>(cursor_tex) };
+            (cursor_tex, cw, ch)
+        };
+        #[cfg(not(debug_assertions))]
+        let (cw, ch) = (16u32, 16u32);
         SdlConsole {
             title,
             context,
@@ -51,6 +86,18 @@ impl SdlConsole {
             frame_time: [0; 30],
             frame_idx: 0,
             lasttime: 0,
+            grabbed: false,
+            ctrl_pressed: false,
+            alt_pressed: false,
+            #[cfg(debug_assertions)]
+            cursor_tex,
+            cursor_x: 0.0,
+            cursor_y: 0.0,
+            cursor_w: cw,
+            cursor_h: ch,
+            last_fb_width: WIN_WIDTH,
+            last_fb_height: WIN_HEIGHT,
+            mouse_sensitivity,
         }
     }
 
@@ -61,6 +108,8 @@ impl SdlConsole {
         if let Err(_) = self.texture.update(Some(update_rect), v8, fb.stride) {
             panic!("texture.update() failed");
         }
+        self.last_fb_width = fb.width;
+        self.last_fb_height = fb.height;
         let _ = self
             .texture
             .set_scale_mode(sdl3::render::ScaleMode::Nearest);
@@ -69,6 +118,17 @@ impl SdlConsole {
         let dst_rect = self.canvas.viewport();
         if let Err(_) = self.canvas.copy(&self.texture, src_rect, dst_rect) {
             panic!("canvas.copy() failed")
+        }
+        // --- software cursor (debug-only: guest OS/app renders its own cursor in release) ---
+        #[cfg(debug_assertions)]
+        if self.grabbed {
+            let cursor_dst = sdl3::rect::Rect::new(
+                self.cursor_x as i32,
+                self.cursor_y as i32,
+                self.cursor_w,
+                self.cursor_h,
+            );
+            let _ = self.canvas.copy(&self.cursor_tex, None, cursor_dst);
         }
         self.canvas.present();
 
@@ -129,147 +189,217 @@ impl SdlConsole {
                     repeat,
                     timestamp,
                     ..
-                } => match keycode {
-                    Keycode::F11 => {
-                        if repeat {
-                            continue;
+                } => {
+                    match keycode {
+                        Keycode::LCtrl | Keycode::RCtrl => {
+                            self.ctrl_pressed = true;
                         }
-                        events.push(ConsoleEvent {
-                            type_: ConsoleEventType::Debug1,
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
-                            pressed: true,
-                            x_rel: 0.0,
-                            y_rel: 0.0,
-                        });
+                        Keycode::LAlt | Keycode::RAlt => {
+                            self.alt_pressed = true;
+                        }
+                        _ => {}
                     }
-                    Keycode::F12 => {
-                        if repeat {
-                            continue;
-                        }
-                        events.push(ConsoleEvent {
-                            type_: ConsoleEventType::Debug2,
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
-                            pressed: true,
-                            x_rel: 0.0,
-                            y_rel: 0.0,
-                        });
-                    }
-                    _ => {
-                        if repeat {
-                            continue;
-                        }
-                        let emu_scan_code = Self::translate_scancode(scancode);
-                        if emu_scan_code != 0x00 {
+                    match keycode {
+                        Keycode::F11 => {
+                            if repeat {
+                                continue;
+                            }
                             events.push(ConsoleEvent {
-                                type_: ConsoleEventType::EventKey,
-                                emu_scan_code,
+                                type_: ConsoleEventType::Debug1,
+                                emu_scan_code: 0,
                                 timestamp: ts_ms(timestamp),
                                 pressed: true,
                                 x_rel: 0.0,
                                 y_rel: 0.0,
                             });
                         }
+                        Keycode::F12 => {
+                            if repeat {
+                                continue;
+                            }
+                            events.push(ConsoleEvent {
+                                type_: ConsoleEventType::Debug2,
+                                emu_scan_code: 0,
+                                timestamp: ts_ms(timestamp),
+                                pressed: true,
+                                x_rel: 0.0,
+                                y_rel: 0.0,
+                            });
+                        }
+                        _ => {
+                            if repeat {
+                                continue;
+                            }
+                            let emu_scan_code = Self::translate_scancode(scancode);
+                            if emu_scan_code != 0x00 {
+                                events.push(ConsoleEvent {
+                                    type_: ConsoleEventType::EventKey,
+                                    emu_scan_code,
+                                    timestamp: ts_ms(timestamp),
+                                    pressed: true,
+                                    x_rel: 0.0,
+                                    y_rel: 0.0,
+                                });
+                            }
+                        }
                     }
-                },
+                }
                 Event::KeyUp {
                     keycode: Some(keycode),
                     scancode,
                     timestamp,
                     ..
-                } => match keycode {
-                    Keycode::F11 => {
-                        events.push(ConsoleEvent {
-                            type_: ConsoleEventType::Debug1,
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
-                            pressed: false,
-                            x_rel: 0.0,
-                            y_rel: 0.0,
-                        });
+                } => {
+                    match keycode {
+                        Keycode::LCtrl | Keycode::RCtrl => {
+                            self.ctrl_pressed = false;
+                        }
+                        Keycode::LAlt | Keycode::RAlt => {
+                            self.alt_pressed = false;
+                        }
+                        _ => {}
                     }
-                    Keycode::F12 => {
-                        events.push(ConsoleEvent {
-                            type_: ConsoleEventType::Debug2,
-                            emu_scan_code: 0,
-                            timestamp: ts_ms(timestamp),
-                            pressed: false,
-                            x_rel: 0.0,
-                            y_rel: 0.0,
-                        });
-                    }
-                    _ => {
-                        let sdl_sc = scancode;
-                        let emu_scan_code = if let Some(sc) = sdl_sc {
-                            Self::translate_scancode(sc) | 0x80
-                        } else {
-                            0x80
-                        };
-                        if emu_scan_code != 0x80 {
+                    match keycode {
+                        Keycode::F11 => {
                             events.push(ConsoleEvent {
-                                type_: ConsoleEventType::EventKey,
-                                emu_scan_code,
+                                type_: ConsoleEventType::Debug1,
+                                emu_scan_code: 0,
                                 timestamp: ts_ms(timestamp),
                                 pressed: false,
                                 x_rel: 0.0,
                                 y_rel: 0.0,
                             });
                         }
+                        Keycode::F12 => {
+                            events.push(ConsoleEvent {
+                                type_: ConsoleEventType::Debug2,
+                                emu_scan_code: 0,
+                                timestamp: ts_ms(timestamp),
+                                pressed: false,
+                                x_rel: 0.0,
+                                y_rel: 0.0,
+                            });
+                        }
+                        _ => {
+                            let sdl_sc = scancode;
+                            let emu_scan_code = if let Some(sc) = sdl_sc {
+                                Self::translate_scancode(sc) | 0x80
+                            } else {
+                                0x80
+                            };
+                            if emu_scan_code != 0x80 {
+                                events.push(ConsoleEvent {
+                                    type_: ConsoleEventType::EventKey,
+                                    emu_scan_code,
+                                    timestamp: ts_ms(timestamp),
+                                    pressed: false,
+                                    x_rel: 0.0,
+                                    y_rel: 0.0,
+                                });
+                            }
+                        }
                     }
-                },
+                }
                 Event::MouseMotion {
                     xrel,
                     yrel,
                     timestamp,
                     ..
                 } => {
-                    events.push(ConsoleEvent {
-                        type_: ConsoleEventType::MouseMove,
-                        emu_scan_code: 0,
-                        timestamp: ts_ms(timestamp),
-                        pressed: false,
-                        x_rel: (-128.0 as f32).max(xrel.min(127.0)),
-                        y_rel: (-128.0 as f32).max(yrel.min(127.0)),
-                    });
+                    if self.grabbed {
+                        self.cursor_x += xrel;
+                        self.cursor_y += yrel;
+                        let (ww, wh) = self.canvas.window().size();
+                        let max_x = (ww as f32).max(0.0) - self.cursor_w as f32;
+                        let max_y = (wh as f32).max(0.0) - self.cursor_h as f32;
+                        self.cursor_x = self.cursor_x.clamp(0.0, max_x);
+                        self.cursor_y = self.cursor_y.clamp(0.0, max_y);
+
+                        // Scale SDL window-relative delta to VGA logical resolution,
+                        // then apply a global sensitivity factor to match physical
+                        // mouse behavior expected by DOS drivers.
+                        let scale_x = self.last_fb_width as f32 / WIN_WIDTH as f32;
+                        let scale_y = self.last_fb_height as f32 / WIN_HEIGHT as f32;
+                        let scaled_xrel = xrel * scale_x * self.mouse_sensitivity;
+                        let scaled_yrel = yrel * scale_y * self.mouse_sensitivity;
+
+                        events.push(ConsoleEvent {
+                            type_: ConsoleEventType::MouseMove,
+                            emu_scan_code: 0,
+                            timestamp: ts_ms(timestamp),
+                            pressed: false,
+                            x_rel: (-128.0 as f32).max(scaled_xrel.min(127.0)),
+                            y_rel: (-128.0 as f32).max(scaled_yrel.min(127.0)),
+                        });
+                    }
                 }
                 Event::MouseButtonDown {
                     mouse_btn,
                     timestamp,
                     ..
                 } => {
-                    let con_evt = ConsoleEvent {
-                        type_: match mouse_btn {
-                            MouseButton::Left => ConsoleEventType::MouseLeft,
-                            MouseButton::Right => ConsoleEventType::MouseRight,
-                            _ => ConsoleEventType::None,
-                        },
-                        emu_scan_code: 0,
-                        timestamp: ts_ms(timestamp),
-                        pressed: true,
-                        x_rel: 0.0,
-                        y_rel: 0.0,
-                    };
-                    events.push(con_evt);
+                    let mut handled = false;
+                    match mouse_btn {
+                        MouseButton::Left => {
+                            if !self.grabbed {
+                                // Capture on first left-click inside window.
+                                self.mousegrab(true);
+                                handled = true;
+                            } else if self.ctrl_pressed && self.alt_pressed {
+                                // Fallback release for mice without a middle button.
+                                self.mousegrab(false);
+                                handled = true;
+                            }
+                        }
+                        MouseButton::Middle => {
+                            if self.grabbed {
+                                self.mousegrab(false);
+                                handled = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if handled {
+                        continue;
+                    }
+                    if self.grabbed {
+                        let con_evt = ConsoleEvent {
+                            type_: match mouse_btn {
+                                MouseButton::Left => ConsoleEventType::MouseLeft,
+                                MouseButton::Right => ConsoleEventType::MouseRight,
+                                _ => ConsoleEventType::None,
+                            },
+                            emu_scan_code: 0,
+                            timestamp: ts_ms(timestamp),
+                            pressed: true,
+                            x_rel: 0.0,
+                            y_rel: 0.0,
+                        };
+                        if con_evt.type_ != ConsoleEventType::None {
+                            events.push(con_evt);
+                        }
+                    }
                 }
                 Event::MouseButtonUp {
                     mouse_btn,
                     timestamp,
                     ..
                 } => {
-                    let con_evt = ConsoleEvent {
-                        type_: match mouse_btn {
-                            MouseButton::Left => ConsoleEventType::MouseLeft,
-                            MouseButton::Right => ConsoleEventType::MouseRight,
-                            _ => ConsoleEventType::None,
-                        },
-                        emu_scan_code: 0,
-                        timestamp: ts_ms(timestamp),
-                        pressed: false,
-                        x_rel: 0.0,
-                        y_rel: 0.0,
-                    };
-                    events.push(con_evt);
+                    if self.grabbed {
+                        let con_evt = ConsoleEvent {
+                            type_: match mouse_btn {
+                                MouseButton::Left => ConsoleEventType::MouseLeft,
+                                MouseButton::Right => ConsoleEventType::MouseRight,
+                                _ => ConsoleEventType::None,
+                            },
+                            emu_scan_code: 0,
+                            timestamp: ts_ms(timestamp),
+                            pressed: false,
+                            x_rel: 0.0,
+                            y_rel: 0.0,
+                        };
+                        events.push(con_evt);
+                    }
                 }
                 _ => {}
             }
@@ -288,18 +418,19 @@ impl SdlConsole {
         }
     }
 
-    // fn mousegrab(&mut self) {
-    //     self.ctrl = 0;
-    //     self.alt = 0;
-    //     let context = self.context.clone();
-    //     if self.grabbed {
-    //         context.mouse().set_relative_mouse_mode(false);
-    //         self.grabbed = false;
-    //     } else {
-    //         context.mouse().set_relative_mouse_mode(false);
-    //         self.grabbed = true;
-    //     }
-    // }
+    fn mousegrab(&mut self, enable: bool) {
+        let context = self.context.clone();
+        let mouse = context.mouse();
+        let window = self.canvas.window();
+        mouse.set_relative_mouse_mode(window, enable);
+        mouse.show_cursor(!enable);
+        if enable {
+            let (ww, wh) = window.size();
+            self.cursor_x = ((ww as f32) - (self.cursor_w as f32)) / 2.0;
+            self.cursor_y = ((wh as f32) - (self.cursor_h as f32)) / 2.0;
+        }
+        self.grabbed = enable;
+    }
 
     fn translate_scancode(code: Scancode) -> u8 {
         match code {

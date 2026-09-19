@@ -6,6 +6,7 @@ pub const FPS: u64 = 60;
 pub const DEFAULT_FREQUENCY: u64 = 14_310_000;
 pub const WIN_WIDTH: u32 = 640;
 pub const WIN_HEIGHT: u32 = 480;
+pub const MOUSE_BAUDRATE: u32 = 1200;
 
 #[cfg(debug_assertions)]
 use std::sync::atomic::AtomicBool;

@@ -68,9 +68,30 @@ impl InputAdapter {
                         });
                     }
                 }
-                ConsoleEventType::MouseMove => {}
-                ConsoleEventType::MouseLeft => {}
-                ConsoleEventType::MouseRight => {}
+                ConsoleEventType::MouseMove => {
+                    self.pending_emu_mouse_events.push(EmuMouseEvent {
+                        x_rel: evt.x_rel.round() as i32,
+                        y_rel: evt.y_rel.round() as i32,
+                        button: 0,
+                        pressed: false,
+                    });
+                }
+                ConsoleEventType::MouseLeft => {
+                    self.pending_emu_mouse_events.push(EmuMouseEvent {
+                        x_rel: evt.x_rel.round() as i32,
+                        y_rel: evt.y_rel.round() as i32,
+                        button: 1,
+                        pressed: evt.pressed,
+                    });
+                }
+                ConsoleEventType::MouseRight => {
+                    self.pending_emu_mouse_events.push(EmuMouseEvent {
+                        x_rel: evt.x_rel.round() as i32,
+                        y_rel: evt.y_rel.round() as i32,
+                        button: 2,
+                        pressed: evt.pressed,
+                    });
+                }
                 _ => {}
             }
         }

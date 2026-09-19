@@ -1,19 +1,22 @@
 use crate::machine::{PortsCalleeId, PortsPair};
 use core::option::Option;
+use std::collections::VecDeque;
 
 const UART_PENDING_TX: u8 = 2;
-const UART_IRQ_LSR_ENABLE: u8 = 4;
 const UART_PENDING_LSR: u8 = 8;
 const UART_PENDING_RX: u8 = 1;
 const UART_PENDING_MSR: u8 = 4;
 const UART_IRQ_RX_ENABLE: u8 = 1;
+const UART_IRQ_MSR_ENABLE: u8 = 0x08;
+#[allow(unused)]
+const UART_IRQ_TX_ENABLE: u8 = 0x02;
 const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 const NUM_PORTS: usize = 8;
 
 pub struct Ins8250 {
     rx: u8,
     tx: u8,
-    rxnew: u8,
+    lsr: u8,
     dlab: u8,
     ien: u8,
     lcr: u8,
@@ -25,6 +28,9 @@ pub struct Ins8250 {
     irq: u8,
     pendirq: u8,
     is_for_mouse: bool,
+    rcvr_fifo: VecDeque<u8>,
+    next_receive_cycle: u64,
+    receive_period: u64,
 }
 
 pub type Uart = Ins8250;
@@ -33,7 +39,7 @@ impl Ins8250 {
         Uart {
             rx: 0,
             tx: 0,
-            rxnew: 0,
+            lsr: 0x60,
             dlab: 0,
             ien: 0,
             lcr: 0,
@@ -41,10 +47,13 @@ impl Ins8250 {
             msr: 0,
             lastmsr: 0,
             scratch: 0,
-            divisor: 0,
+            divisor: 96,
             irq: 0,
             pendirq: 0,
             is_for_mouse: false,
+            rcvr_fifo: VecDeque::new(),
+            next_receive_cycle: 0,
+            receive_period: 0,
         }
     }
 
@@ -58,25 +67,61 @@ impl Ins8250 {
 
     pub fn init(&mut self, irq: u8, is_for_mouse: bool) {
         self.irq = irq;
-        self.msr = 0x30;
+        self.lsr = 0x60; // THRE | TEMT
+        if is_for_mouse {
+            self.msr = 0xB0; // DSR|CD|RI High
+        } else {
+            self.msr = 0x30;
+        }
+        self.lastmsr = self.msr; // prevent delta bits on first read
         self.is_for_mouse = is_for_mouse;
+        self.receive_period = 0;
     }
 
-    //5, 6, 7, or 8 bit words based on bits 1-0 in LCR
-    pub fn rxdata(&mut self, value: u8) -> Option<u8> {
-        self.rx = value;
-        self.rxnew = 1;
-        let mut result: Option<u8> = None;
-        if self.ien & UART_IRQ_RX_ENABLE != 0 {
-            self.pendirq |= UART_PENDING_RX;
-            let irq = self.irq;
-            result = Some(irq);
+    pub fn rxfifo_push(&mut self, value: u8) {
+        self.rcvr_fifo.push_back(value);
+    }
+
+    pub fn receive_tick(&mut self, current_cycles: u64) -> Option<u8> {
+        if self.rcvr_fifo.is_empty() {
+            return None;
         }
+        // Allow small jitter by processing one byte if we're near the target cycle.
+        // This prevents drift between timer interval and receive_period.
+        if current_cycles + 10 < self.next_receive_cycle {
+            return None;
+        }
+        self.rx = self.rcvr_fifo.pop_front().unwrap();
+        self.lsr |= 0x01; // Data Ready
+        let mut result = None;
+        if self.mcr & 0x08 != 0 && self.ien & UART_IRQ_RX_ENABLE != 0 {
+            self.pendirq |= UART_PENDING_RX;
+            result = Some(self.irq);
+        }
+        self.next_receive_cycle += self.receive_period;
         result
     }
 
-    pub fn rxnew(&self) -> u8 {
-        self.rxnew
+    pub fn set_receive_period(&mut self, period_cycles: u64) {
+        self.receive_period = period_cycles;
+    }
+
+    pub fn rcvr_fifo_len(&self) -> usize {
+        self.rcvr_fifo.len()
+    }
+
+    pub fn divisor(&self) -> u16 {
+        self.divisor
+    }
+
+    pub fn set_msr(&mut self, value: u8) {
+        if self.msr != value {
+            self.msr = value;
+            // OUT2 (MCR bit3) gates IRQ output on PC/AT compatible UARTs
+            if self.mcr & 0x08 != 0 && (self.ien & UART_IRQ_MSR_ENABLE) != 0 {
+                self.pendirq |= UART_PENDING_MSR;
+            }
+        }
     }
 
     pub fn writeport(&mut self, portnum: u16, value: u8) -> (Option<u8>, Option<u8>) {
@@ -87,10 +132,7 @@ impl Ins8250 {
                     self.tx = value & UART_WORDMASK[(self.lcr & 0x03) as usize];
                     if self.mcr & 0x10 != 0 {
                         //loopback mode
-                        let tx = self.tx;
-                        if let Some(irq) = self.rxdata(tx) {
-                            reqests.0 = Some(irq);
-                        }
+                        self.rxfifo_push(self.tx);
                     } else {
                         // if let Some(func) = self.txCb {
                         //     func(self.udata, self.tx);
@@ -140,17 +182,11 @@ impl Ins8250 {
 
     pub fn readport(&mut self, portnum: u16) -> (u8, Option<u8>) {
         let mut ret: (u8, Option<u8>) = (0, None);
-
         match portnum & 0x07 {
             0x00 => {
                 ret.0 = if self.dlab == 0 {
-                    self.rxnew = 0;
+                    self.lsr &= !0x01; // Clear Data Ready
                     self.pendirq &= !UART_PENDING_RX;
-                    if self.ien & UART_IRQ_LSR_ENABLE != 0 {
-                        self.pendirq |= UART_PENDING_LSR;
-                        let irq = self.irq;
-                        ret.1 = Some(irq);
-                    }
                     self.rx
                 } else {
                     self.divisor as u8
@@ -168,16 +204,24 @@ impl Ins8250 {
                 //IIR
                 ret.0 = if self.pendirq != 0 { 0x00 } else { 0x01 };
                 match self.pendirq {
-                    v if v & UART_PENDING_LSR != 0 => ret.0 |= 0x06,
-                    v if v & UART_PENDING_RX != 0 => ret.0 |= 0x04,
+                    v if v & UART_PENDING_LSR != 0 => {
+                        ret.0 |= 0x06;
+                        self.pendirq &= !UART_PENDING_LSR;
+                    }
+                    v if v & UART_PENDING_RX != 0 => {
+                        ret.0 |= 0x04;
+                        self.pendirq &= !UART_PENDING_RX;
+                    }
                     v if v & UART_PENDING_TX != 0 => {
                         ret.0 |= 0x02;
                         self.pendirq &= !UART_PENDING_TX;
                     }
-                    v if v & UART_PENDING_MSR != 0 => {} //nothing to do
+                    v if v & UART_PENDING_MSR != 0 => {
+                        self.pendirq &= !UART_PENDING_MSR;
+                    }
                     _ => {}
                 }
-                if self.pendirq != 0 {
+                if self.mcr & 0x08 != 0 && self.pendirq != 0 {
                     let irq = self.irq;
                     ret.1 = Some(irq);
                 }
@@ -192,9 +236,16 @@ impl Ins8250 {
             }
             0x05 => {
                 //LSR
-                ret.0 = 0x60; //transmit register always report empty in emulator
-                ret.0 |= if self.rxnew != 0 { 0x01 } else { 0x00 };
+                ret.0 = self.lsr
+                    | 0x60
+                    | (if !self.rcvr_fifo.is_empty() || (self.lsr & 0x01) != 0 {
+                        0x01
+                    } else {
+                        0x00
+                    });
                 self.pendirq &= !UART_PENDING_LSR;
+                // Clear error bits on read (real UART behavior)
+                self.lsr &= 0x61; // Keep DR(0x01), THRE(0x20), TEMT(0x40)
             }
             0x06 => {
                 //MSR
@@ -212,6 +263,11 @@ impl Ins8250 {
                 };
                 ret.0 |= if (self.msr & 0x10) != (self.lastmsr & 0x10) {
                     0x01
+                } else {
+                    0x00
+                };
+                ret.0 |= if (self.msr & 0x40) != (self.lastmsr & 0x40) {
+                    0x04
                 } else {
                     0x00
                 };

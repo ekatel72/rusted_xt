@@ -3,9 +3,11 @@ use super::{
     modules::audio::nukedopl::Opl3,
     BootDrive, Machine,
 };
+#[cfg(debug_assertions)]
+use crate::types::DEBUG2_FIRED;
 use crate::{
     sync_state::{EmuKeyEvent, EmuMouseEvent},
-    types::{TimerCalleeId, DEBUG2_FIRED},
+    types::TimerCalleeId,
 };
 use anyhow::Result;
 use std::{collections::VecDeque, path::PathBuf};
@@ -43,11 +45,14 @@ impl Machine {
             self.tick_machine(callees);
         }
         self.data_bus.pcspeaker_tick();
-        if DEBUG2_FIRED.load(Ordering::Relaxed) {
-            DEBUG2_FIRED.store(false, Ordering::Relaxed);
-            self.cpu_logger.write_to_file("cpu_log_rust.log");
-            let mem = self.data_bus.dump_memory();
-            self.cpu_logger.dump_memory(mem);
+        #[cfg(debug_assertions)]
+        {
+            if DEBUG2_FIRED.load(Ordering::Relaxed) {
+                DEBUG2_FIRED.store(false, Ordering::Relaxed);
+                self.cpu_logger.write_to_file("cpu_log_rust.log");
+                let mem = self.data_bus.dump_memory();
+                self.cpu_logger.dump_memory(mem);
+            }
         }
     }
 
@@ -133,8 +138,8 @@ impl Machine {
                         }
                     }
                 }
-                if mouse_events.front().is_some() {
-                    let _mouse_evt = mouse_events.pop_front().unwrap();
+                while let Some(mouse_evt) = mouse_events.pop_front() {
+                    self.data_bus.handle_mouse_event(&mouse_evt);
                 }
             }
             self.cpu.set_trap_toggle(self.cpu.tf() != 0);
@@ -184,15 +189,18 @@ impl Machine {
                 }
             }
             {
-                let ip = self.cpu.ip();
-                if !DEBUG2_FIRED.load(Ordering::Relaxed) && ip == 0x0F && opcode == 0x06 {
-                    // let cs = self.cpu.seg_regs(REG_CS);
-                    let mem = self.data_bus.dump_memory();
-                    // self.cpu_logger
-                    //     .dump_memory_debug_style(mem, cs, ip - 1, "MEM_DUMP.txt");
-                    self.cpu_logger.dump_memory(mem);
-                    DEBUG2_FIRED.store(true, Ordering::Relaxed);
-                    LOGGING_ENABLED.store(true, Ordering::Relaxed);
+                #[cfg(debug_assertions)]
+                {
+                    let ip = self.cpu.ip();
+                    if !DEBUG2_FIRED.load(Ordering::Relaxed) && ip == 0x0F && opcode == 0x06 {
+                        // let cs = self.cpu.seg_regs(REG_CS);
+                        let mem = self.data_bus.dump_memory();
+                        // self.cpu_logger
+                        //     .dump_memory_debug_style(mem, cs, ip - 1, "MEM_DUMP.txt");
+                        self.cpu_logger.dump_memory(mem);
+                        DEBUG2_FIRED.store(true, Ordering::Relaxed);
+                        LOGGING_ENABLED.store(true, Ordering::Relaxed);
+                    }
                 }
                 // if LOGGING_ENABLED.load(Ordering::Relaxed) {
                 //     let cs32 = (self.cpu.seg_regs(REG_CS) as u32) << 4;
@@ -499,9 +507,13 @@ impl Machine {
                 TimerCalleeId::PCSpeaker => None,
                 TimerCalleeId::Mouse => {
                     let res = self.data_bus.mouse_tick();
-                    if let Some(idx) = res.rxdata_uart_index {
-                        if let Some(i8259_irq) = self.data_bus.uart_rxdata(idx, res.rxdata_value) {
-                            self.data_bus.pic8259_doirq(i8259_irq);
+                    let cycles = self.data_bus.timing_cycles();
+                    if let Some(uidx) = res.rxdata_uart_index {
+                        self.data_bus.uart_rxfifo_push(uidx, res.rxdata_value);
+                    }
+                    for i in 0..2 {
+                        if let Some(irq) = self.data_bus.uart_receive_tick(i, cycles) {
+                            self.data_bus.pic8259_doirq(irq);
                         }
                     }
                     None
