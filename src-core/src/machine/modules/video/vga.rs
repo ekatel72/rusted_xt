@@ -791,8 +791,12 @@ impl Vga {
         let (vblank_len, hblank_len, htotal) = {
             self.vblank_len = vblank_end.wrapping_sub(vblank_start);
             self.h_total = crtc_d00;
-            self.target_fps =
-                pixel_clock / ((crtc_d00 as f64 + 5.0) * dots as f64 * vblank_end as f64);
+            let denominator = (crtc_d00 as f64 + 5.0) * dots as f64 * vblank_end as f64;
+            if denominator == 0.0 {
+                self.target_fps = 60.0;
+            } else {
+                self.target_fps = pixel_clock / denominator;
+            }
             let hblank_len = self.hblank_len;
             (vblank_end.wrapping_sub(vblank_start), hblank_len, crtc_d00)
         };

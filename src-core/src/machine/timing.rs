@@ -65,14 +65,13 @@ impl Timing {
     fn prepare_callees(&mut self) {
         let cur = self.cpu_cycles;
         for timer in self.timers.iter_mut() {
-            if !timer.enabled {
+            if !timer.enabled || timer.interval == 0 {
                 continue;
             }
-            if cur >= timer.previous + timer.interval {
+            while cur >= timer.previous + timer.interval {
                 self.pending_callees.push(timer.callee_id.clone());
                 timer.previous += timer.interval;
             }
-            // Catch up if lagging significantly
             if cur > timer.previous && (cur - timer.previous) >= timer.interval * 100 {
                 timer.previous = cur;
             }
@@ -103,6 +102,9 @@ impl Timing {
     pub fn update_interval_freq(&mut self, tnum: u32, frequency: f64) {
         let freq = self.frequency_hz;
         if let Some(tmr) = self.timers.get_mut(tnum as usize) {
+            if frequency.is_infinite() || frequency.is_nan() || frequency <= 0.0 {
+                return;
+            }
             tmr.interval = (freq as f64 / frequency) as u64;
             tmr.hz = frequency as u64;
             self.calculate_next_fire_cycles();

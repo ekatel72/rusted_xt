@@ -20,6 +20,8 @@ pub enum PortsCalleeId {
     UartWritePort,
     BlasterRead,
     BlasterWrite,
+    Mpu401Read,
+    Mpu401Write,
     Opl3Read,
     Opl3Write,
     RtcRead,

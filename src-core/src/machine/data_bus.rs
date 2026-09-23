@@ -12,11 +12,13 @@ use crate::{
     types::{Timer, TimerCalleeId, TimerRequest, MOUSE_BAUDRATE, POST_PORT, SAMPLE_RATE},
 };
 use anyhow::Result;
+use std::path::PathBuf;
 
 #[cfg(debug_assertions)]
+#[allow(unused)]
 use crate::types::LOGGING_ENABLED;
-use std::path::PathBuf;
 #[cfg(debug_assertions)]
+#[allow(unused)]
 use std::sync::atomic::Ordering;
 
 use super::{
@@ -25,6 +27,7 @@ use super::{
     modules::{
         audio::{
             blaster::Blaster,
+            mpu401::Mpu401,
             nukedopl::Opl3,
             pcspeaker::{PcSpeaker, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2},
         },
@@ -51,6 +54,7 @@ pub struct DataBus {
     uart: [Uart; 2usize],
     pcspeaker: PcSpeaker,
     blaster: Blaster,
+    mpu401: Mpu401,
     opl3: Opl3,
     mouse: Mouse,
     timing: Timing,
@@ -82,6 +86,7 @@ impl DataBus {
             uart: [Uart::new(), Uart::new()],
             pcspeaker: PcSpeaker::new(),
             blaster: Blaster::new(),
+            mpu401: Mpu401::new(),
             opl3: Opl3::new(),
             mouse: Mouse::new(),
             timing: Timing::new(),
@@ -249,6 +254,10 @@ impl DataBus {
         self.pcspeaker.set_gate_state(gate, value);
     }
 
+    pub fn drain_blaster_samples(&mut self, count: usize) -> Vec<f32> {
+        self.blaster.drain_samples(count)
+    }
+
     pub fn set_blaster_sample(&mut self, value: i16) {
         self.blaster.set_sample(value);
     }
@@ -261,8 +270,23 @@ impl DataBus {
         self.blaster.dmachan()
     }
 
+    pub fn sync_blaster_dma_mask(&mut self) {
+        let dma8 = self.blaster.dmachan();
+        self.blaster
+            .set_dma_masked(dma8, self.i8237.is_channel_masked(dma8));
+        let dma16 = self.blaster.dma16chan();
+        if dma16 != 0 {
+            self.blaster
+                .set_dma_masked(dma16, self.i8237.is_channel_masked(dma16));
+        }
+    }
+
     pub fn blaster_tick(&mut self) -> BlasterResponse {
         self.blaster.tick()
+    }
+
+    pub fn is_blaster_dma16bit(&self) -> bool {
+        self.blaster.dma16bit()
     }
 
     pub fn opl3(&self) -> &Opl3 {
@@ -279,6 +303,10 @@ impl DataBus {
 
     pub fn mix_blaster(&self) -> bool {
         self.mix_blaster
+    }
+
+    pub fn is_blaster_signed(&self) -> bool {
+        self.blaster.signed()
     }
 
     pub fn i8255_tick(&mut self) {
@@ -332,6 +360,41 @@ impl DataBus {
 
     pub fn i8237_next_read_address(&mut self, ch: u8) -> u32 {
         self.i8237.next_address_r(ch)
+    }
+
+    pub fn i8237_set_dreq(&mut self, ch: u8, active: bool) {
+        self.i8237.set_dreq(ch, active);
+    }
+
+    pub fn i8237_can_transfer(&self, ch: u8) -> bool {
+        self.i8237.can_transfer(ch)
+    }
+
+    pub fn i8237_is_terminal_count(&self, ch: u8) -> bool {
+        self.i8237.is_terminal_count(ch)
+    }
+
+    pub fn i8237_clear_terminal_count(&mut self, ch: u8) {
+        self.i8237.clear_terminal_count(ch);
+    }
+
+    pub fn is_blaster_stereo(&self) -> bool {
+        self.blaster.stereo()
+    }
+
+    pub fn blaster_notify_dma_tc(
+        &mut self,
+        ch: u8,
+    ) -> crate::machine::modules::audio::blaster::BlasterResponse {
+        self.blaster.notify_dma_tc(ch)
+    }
+
+    pub fn blaster_dma16chan(&self) -> u8 {
+        self.blaster.dma16chan()
+    }
+
+    pub fn push_blaster_sample(&mut self, sample: i16) {
+        self.blaster.push_sample(sample);
     }
 
     pub fn bios_disk_last_ah(&self) -> u8 {
@@ -445,10 +508,6 @@ impl DataBus {
             }
             #[allow(unused)]
             Err(e) => {
-                #[cfg(debug_assertions)]
-                if LOGGING_ENABLED.load(Ordering::Relaxed) {
-                    log::warn!("Memory read error at address 0x{:05X}: {:?}", addr32, e);
-                }
                 return 0xFF;
             }
         }
@@ -465,32 +524,14 @@ impl DataBus {
             Ok(is_vram) => {
                 if is_vram {
                     match self.vga.write_memory(addr32 as u32, value) {
-                        Ok(()) =>
-                        {
-                            #[cfg(debug_assertions)]
-                            if LOGGING_ENABLED.load(Ordering::Relaxed) {
-                                log::debug!("VRam address 0x{:05X}", addr32);
-                            }
-                        }
+                        Ok(()) => {}
                         #[allow(unused)]
-                        Err(e) =>
-                        {
-                            #[cfg(debug_assertions)]
-                            if LOGGING_ENABLED.load(Ordering::Relaxed) {
-                                log::warn!("{:?}", e);
-                            }
-                        }
+                        Err(e) => {}
                     }
                 }
             }
             #[allow(unused)]
-            Err(e) =>
-            {
-                #[cfg(debug_assertions)]
-                if LOGGING_ENABLED.load(Ordering::Relaxed) {
-                    log::warn!("Memory write error at address 0x{:05X}: {:?}", addr32, e);
-                }
-            }
+            Err(e) => {}
         }
     }
 
@@ -516,7 +557,8 @@ impl DataBus {
     }
 
     pub fn read_port_u8(&mut self, portnum: u16) -> u8 {
-        if let Some(id) = self.ports.callee_id_r8(portnum) {
+        let id = self.ports.callee_id_r8(portnum);
+        if let Some(id) = id {
             match id {
                 PortsCalleeId::PostRead => return self.post_code,
                 PortsCalleeId::I8237ReadPort => return self.i8237.read_port(portnum),
@@ -543,7 +585,16 @@ impl DataBus {
                     return val;
                 }
                 PortsCalleeId::BlasterRead => {
-                    return self.blaster.read(portnum);
+                    let res = self.blaster.read(portnum);
+                    if res.clear_irq {
+                        let irq = self.blaster.irq();
+                        self.pic8259.clear_irq(irq);
+                    }
+                    return res.value;
+                }
+                PortsCalleeId::Mpu401Read => {
+                    let val = self.mpu401.read(portnum);
+                    return val;
                 }
                 PortsCalleeId::Opl3Read => return self.opl3.read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
@@ -566,7 +617,8 @@ impl DataBus {
     }
 
     pub fn write_port_u8(&mut self, portnum: u16, value: u8) {
-        if let Some(id) = self.ports.callee_id_w8(portnum) {
+        let id = self.ports.callee_id_w8(portnum);
+        if let Some(id) = id {
             match id {
                 PortsCalleeId::PostWrite => {
                     self.post_code = value;
@@ -574,6 +626,20 @@ impl DataBus {
                 }
                 PortsCalleeId::I8237WritePort => {
                     self.i8237.write_port(portnum, value);
+                    let port_lo = portnum & 0x0F;
+                    let is_secondary = portnum >= 0xC0;
+                    let is_mask_reg = (!is_secondary && (port_lo == 0x0A || port_lo == 0x0F))
+                        || (is_secondary && (port_lo == 0x04 || port_lo == 0x0E));
+                    if is_mask_reg {
+                        let dma8_chan = self.blaster_dmachan();
+                        let masked8 = self.i8237.is_channel_masked(dma8_chan);
+                        self.blaster.set_dma_masked(dma8_chan, masked8);
+                        let dma16_chan = self.blaster.dma16chan();
+                        if dma16_chan != 0 {
+                            let masked16 = self.i8237.is_channel_masked(dma16_chan);
+                            self.blaster.set_dma_masked(dma16_chan, masked16);
+                        }
+                    }
                     return;
                 }
                 PortsCalleeId::I8237WritePage => {
@@ -693,7 +759,11 @@ impl DataBus {
                         self.pic8259.doirq(irq);
                     }
                     if res.needs_memory_fill {
-                        let dmachan = self.blaster.dmachan();
+                        let dmachan = if self.blaster.dma16bit() {
+                            self.blaster.dma16chan()
+                        } else {
+                            self.blaster.dmachan()
+                        };
                         let addr = self.i8237.next_address_w(dmachan);
                         self.write8(addr, res.write_value);
                     }
@@ -704,6 +774,10 @@ impl DataBus {
                             self.timing.disable_timer(t_req.id);
                         }
                     }
+                    return;
+                }
+                PortsCalleeId::Mpu401Write => {
+                    self.mpu401.write(portnum, value);
                     return;
                 }
                 PortsCalleeId::Opl3Write => {
@@ -775,9 +849,10 @@ impl DataBus {
             self.ports.reqister_ranges(rp, Some(wp));
 
             self.i8237.init();
-            let ((rp1, wp1), (rp2, wp2)) = I8237A::port_ranges();
+            let (((rp1, wp1), (rp2, wp2)), (rp3, wp3)) = I8237A::port_ranges();
             self.ports.reqister_ranges(rp1, Some(wp1));
             self.ports.reqister_ranges(rp2, Some(wp2));
+            self.ports.reqister_ranges(rp3, Some(wp3));
 
             self.i8255.init(timing);
             let (rp, wp) = I8255::port_ranges();
@@ -785,13 +860,17 @@ impl DataBus {
 
             //check machine HW flags and init devices accordingly
             if config.attributes.contains(&MachineAttribute::HasBlaster) {
-                // self.blaster.init(timing, 1, 5);
-                // let (rp, wp) = Blaster::port_ranges(0x220);
-                // self.ports.reqister_ranges(rp, Some(wp));
+                self.blaster.init(timing, 1, 5, 5); // dma=1 (8-bit), irq=5
+                let (rp, wp) = Blaster::port_ranges(0x220);
+                self.ports.reqister_ranges(rp, Some(wp));
 
                 self.opl3.init();
                 let (rp, wp) = Opl3::port_ranges();
                 self.ports.reqister_ranges(rp, Some(wp));
+
+                let (rp, wp) = Mpu401::port_ranges(0x330);
+                self.ports.reqister_ranges(rp, Some(wp));
+
                 self.mix_blaster = true;
                 self.mix_opl = true;
             } else if config.attributes.contains(&MachineAttribute::HasOpl) {

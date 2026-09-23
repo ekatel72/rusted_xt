@@ -134,6 +134,12 @@ impl EmuCore {
 
     pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
         let mut samples: Vec<f32> = self.inner.data_bus.drain_pcspeaker_samples();
+        if self.inner.mix_blaster() {
+            let blaster_samples = self.inner.data_bus.drain_blaster_samples(samples.len());
+            for i in 0..samples.len() {
+                samples[i] += blaster_samples[i];
+            }
+        }
         if self.inner.mix_opl() {
             let opl3 = self.inner.opl3_mut();
             let mut buf = vec![0.0f32; samples.len()];

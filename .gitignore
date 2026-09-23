@@ -12,6 +12,8 @@ config.toml
 *.key
 target/
 *.raw
+*.log
+AGENTS.md
 
 # macOS
 .DS_Store

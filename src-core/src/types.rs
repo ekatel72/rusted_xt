@@ -15,7 +15,7 @@ pub static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
 #[cfg(debug_assertions)]
 pub static DEBUG2_FIRED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum TimerCalleeId {
     I8253,
     I8255,
