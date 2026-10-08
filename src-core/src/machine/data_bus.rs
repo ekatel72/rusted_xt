@@ -3,7 +3,7 @@ use crate::{
         chipset::{i8255::I8255Response, pit8253::Pit8253Response},
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{
-            audio::{blaster::BlasterResponse, pcspeaker::PC_SPEAKER_GATE_TIMER2},
+            audio::{pcspeaker::PC_SPEAKER_GATE_TIMER2, sb16::BlasterResponse},
             input::mouse::MouseResponse,
         },
         rtc_init, PortsPair,
@@ -26,10 +26,9 @@ use super::{
     memory_map::MemoryMap,
     modules::{
         audio::{
-            blaster::Blaster,
-            mpu401::Mpu401,
             nukedopl::Opl3,
             pcspeaker::{PcSpeaker, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2},
+            sb16::SbDevice,
         },
         disk::bios_disk::{BiosDisk, BootDrive, Disk, DiskAccessError},
         input::mouse::Mouse,
@@ -53,8 +52,7 @@ pub struct DataBus {
     pit8253: Pit8253,
     uart: [Uart; 2usize],
     pcspeaker: PcSpeaker,
-    blaster: Blaster,
-    mpu401: Mpu401,
+    blaster: SbDevice,
     opl3: Opl3,
     mouse: Mouse,
     timing: Timing,
@@ -85,8 +83,7 @@ impl DataBus {
             pit8253: Pit8253::new(),
             uart: [Uart::new(), Uart::new()],
             pcspeaker: PcSpeaker::new(),
-            blaster: Blaster::new(),
-            mpu401: Mpu401::new(),
+            blaster: SbDevice::new(),
             opl3: Opl3::new(),
             mouse: Mouse::new(),
             timing: Timing::new(),
@@ -262,12 +259,12 @@ impl DataBus {
         self.blaster.set_sample(value);
     }
 
-    pub fn blaster_irq(&self) -> u8 {
-        self.blaster.irq()
-    }
-
     pub fn blaster_dmachan(&self) -> u8 {
         self.blaster.dmachan()
+    }
+
+    pub fn blaster_samplerate(&self) -> f64 {
+        self.blaster.samplerate()
     }
 
     pub fn sync_blaster_dma_mask(&mut self) {
@@ -382,19 +379,20 @@ impl DataBus {
         self.blaster.stereo()
     }
 
-    pub fn blaster_notify_dma_tc(
-        &mut self,
-        ch: u8,
-    ) -> crate::machine::modules::audio::blaster::BlasterResponse {
-        self.blaster.notify_dma_tc(ch)
-    }
-
     pub fn blaster_dma16chan(&self) -> u8 {
         self.blaster.dma16chan()
     }
 
-    pub fn push_blaster_sample(&mut self, sample: i16) {
-        self.blaster.push_sample(sample);
+    pub fn blaster_dack_w(&mut self, data: u8) -> BlasterResponse {
+        self.blaster.dack_w(data)
+    }
+
+    pub fn blaster_dack16_w(&mut self, data: u16) -> BlasterResponse {
+        self.blaster.dack16_w(data)
+    }
+
+    pub fn blaster_notify_dma_tc(&mut self) -> BlasterResponse {
+        self.blaster.notify_dma_tc()
     }
 
     pub fn bios_disk_last_ah(&self) -> u8 {
@@ -584,19 +582,20 @@ impl DataBus {
                     }
                     return val;
                 }
-                PortsCalleeId::BlasterRead => {
+                PortsCalleeId::BlasterRead1 | PortsCalleeId::BlasterRead2 => {
                     let res = self.blaster.read(portnum);
                     if res.clear_irq {
-                        let irq = self.blaster.irq();
-                        self.pic8259.clear_irq(irq);
+                        self.pic8259.clear_irq(res.irq);
                     }
                     return res.value;
                 }
                 PortsCalleeId::Mpu401Read => {
-                    let val = self.mpu401.read(portnum);
-                    return val;
+                    let res = self.blaster.read_mpu401(portnum);
+                    return res.value;
                 }
-                PortsCalleeId::Opl3Read => return self.opl3.read(portnum),
+                PortsCalleeId::AdlibRead
+                | PortsCalleeId::SbOpl3Read
+                | PortsCalleeId::SbOpl2Read => return self.opl3.read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
                 PortsCalleeId::VgaReadPort => {
                     return self.vga.read_port(portnum);
@@ -747,25 +746,22 @@ impl DataBus {
                     }
                     return;
                 }
-                PortsCalleeId::BlasterWrite => {
+                PortsCalleeId::BlasterWrite1 | PortsCalleeId::BlasterWrite2 => {
                     let res = self.blaster.write(portnum, value);
+                    if res.is_none() {
+                        return;
+                    }
+                    let res = res.unwrap();
+                    if res.clear_irq {
+                        self.pic8259.clear_irq(res.irq);
+                    }
                     if res.needs_interval_update {
                         let samplerate = self.blaster.samplerate();
                         self.timing
                             .update_interval_freq(res.interval_timer_id, samplerate);
                     }
                     if res.do_irq {
-                        let irq = self.blaster.irq();
-                        self.pic8259.doirq(irq);
-                    }
-                    if res.needs_memory_fill {
-                        let dmachan = if self.blaster.dma16bit() {
-                            self.blaster.dma16chan()
-                        } else {
-                            self.blaster.dmachan()
-                        };
-                        let addr = self.i8237.next_address_w(dmachan);
-                        self.write8(addr, res.write_value);
+                        self.pic8259.doirq(res.irq);
                     }
                     if let Some(t_req) = res.timer_request {
                         if t_req.enabled {
@@ -774,13 +770,21 @@ impl DataBus {
                             self.timing.disable_timer(t_req.id);
                         }
                     }
+                    let dma8_chan = self.blaster_dmachan();
+                    self.i8237_set_dreq(dma8_chan, self.blaster.dreq_8bit());
+                    let dma16_chan = self.blaster_dma16chan();
+                    if dma16_chan != 0 {
+                        self.i8237_set_dreq(dma16_chan, self.blaster.dreq_16bit());
+                    }
                     return;
                 }
                 PortsCalleeId::Mpu401Write => {
-                    self.mpu401.write(portnum, value);
+                    self.blaster.write_mpu401(portnum, value);
                     return;
                 }
-                PortsCalleeId::Opl3Write => {
+                PortsCalleeId::AdlibWrite
+                | PortsCalleeId::SbOpl3Write
+                | PortsCalleeId::SbOpl2Write => {
                     self.opl3.write(portnum, value);
                     return;
                 }
@@ -860,23 +864,29 @@ impl DataBus {
 
             //check machine HW flags and init devices accordingly
             if config.attributes.contains(&MachineAttribute::HasBlaster) {
+                let sb_base = 0x220;
                 self.blaster.init(timing, 1, 5, 5); // dma=1 (8-bit), irq=5
-                let (rp, wp) = Blaster::port_ranges(0x220);
-                self.ports.reqister_ranges(rp, Some(wp));
+                let ((rp1, wp1), (rp2, wp2)) = SbDevice::dsp_port_ranges(sb_base);
+                self.ports.reqister_ranges(rp1, Some(wp1));
+                self.ports.reqister_ranges(rp2, Some(wp2));
 
-                self.opl3.init();
-                let (rp, wp) = Opl3::port_ranges();
-                self.ports.reqister_ranges(rp, Some(wp));
+                self.opl3.init(Some(sb_base));
+                let (rp1, wp1) = Opl3::adlib_port_ranges();
+                self.ports.reqister_ranges(rp1, Some(wp1));
+                let ((rp2, wp2), (rp3, wp3)) = Opl3::sb_port_ranges(sb_base);
+                self.ports.reqister_ranges(rp2, Some(wp2));
+                self.ports.reqister_ranges(rp3, Some(wp3));
 
-                let (rp, wp) = Mpu401::port_ranges(0x330);
+                let mpu_base = 0x330;
+                let (rp, wp) = SbDevice::mpu_port_ranges(mpu_base);
                 self.ports.reqister_ranges(rp, Some(wp));
 
                 self.mix_blaster = true;
                 self.mix_opl = true;
             } else if config.attributes.contains(&MachineAttribute::HasOpl) {
                 //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-                self.opl3.init();
-                let (rp, wp) = Opl3::port_ranges();
+                self.opl3.init(None);
+                let (rp, wp) = Opl3::adlib_port_ranges();
                 self.ports.reqister_ranges(rp, Some(wp));
                 self.mix_opl = true;
             }

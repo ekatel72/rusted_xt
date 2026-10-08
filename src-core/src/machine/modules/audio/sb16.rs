@@ -1,0 +1,1827 @@
+use std::collections::VecDeque;
+
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use crate::types::LOGGING_ENABLED;
+use crate::{
+    machine::{
+        modules::audio::nukedopl::{OPL2_NUM_PORTS, OPL3_NUM_PORTS, SB_OPL2_BASE_OFFSET},
+        PortsCalleeId, PortsPair, Timing,
+    },
+    types::{Timer, TimerCalleeId, TimerRequest},
+};
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
+
+const DSP_NUM_PORTS: usize = 12;
+const MPU_NUM_PORTS: usize = 2;
+const MIDI_RING_SIZE: usize = 2048;
+const FIFO_SIZE: usize = 16;
+const FIFO_R_SIZE: usize = 52;
+const SIXTEENBIT: u8 = 0x01;
+const STEREO: u8 = 0x02;
+const SIGNED: u8 = 0x04;
+const SIXTEENBIT_SIGNED: u8 = SIXTEENBIT | SIGNED;
+const SIGNED_STEREO: u8 = SIGNED | STEREO;
+const SIXTEENBIT_STEREO: u8 = SIXTEENBIT | STEREO;
+const SIXTEENBIT_SIGNED_STEREO: u8 = SIXTEENBIT | SIGNED | STEREO;
+const ADPCM2: u8 = 0x08;
+const ADPCM3: u8 = 0x10;
+const ADPCM4: u8 = 0x20;
+const SILENCE: u8 = 0xff;
+
+const IRQ_DMA8: u8 = 0x01;
+const IRQ_DMA16: u8 = 0x02;
+const IRQ_MPU: u8 = 0x04;
+const IRQ_ALL: u8 = 0xff;
+
+const CMD_FIFO_LENGTH: [i8; 256] = [
+    -1, -1, -1, -1, 1, 3, -1, -1, -1, -1, -1, -1, -1, -1, 2, 1, 2, -1, -1, -1, 3, -1, 3, 3, -1, -1,
+    -1, -1, 1, -1, -1, 1, -1, -1, -1, -1, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, -1,
+    -1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, 2, 3, 3, -1, -1, -1, -1, -1, 3, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3, 3, 3, 3, -1, -1, -1, -1, -1, 1,
+    -1, 1, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, 4, -1, 4, -1, 4, -1, 4, -1, 4, -1, -1, -1, -1, -1, 4, -1, 4, -1, 4, -1, 4, -1, 4, -1, 4,
+    -1, -1, -1, -1, -1, 4, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, 1, -1, -1, -1, -1, -1, 2, 1, 2, 1,
+    2, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, 1, -1, -1, -1, 1,
+    -1, -1, -1,
+];
+
+const PROTECTION_MAGIC: [u8; 4] = [0x96, 0xa5, 0x69, 0x5a];
+
+const ADPCM_2_TABLE: [u8; 12] = [0, 1, 1, 3, 2, 6, 4, 12, 8, 24, 16, 48];
+const STEP_2_TABLE: [u8; 12] = [0, 2, 0, 4, 2, 6, 4, 8, 6, 10, 8, 10];
+const ADPCM_3_TABLE: [u8; 20] = [
+    0, 1, 2, 3, 1, 3, 5, 7, 2, 6, 10, 14, 4, 12, 20, 28, 8, 24, 40, 56,
+];
+const STEP_3_TABLE: [u8; 20] = [
+    0, 0, 0, 4, 0, 4, 4, 8, 4, 8, 8, 12, 8, 12, 12, 16, 12, 16, 16, 16,
+];
+const ADPCM_4_TABLE: [u8; 32] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 1, 3, 5, 7, 9, 11, 13, 15, 2, 6, 10, 14, 18, 22, 26, 30, 4, 12, 20, 28,
+    36, 44, 52, 60,
+];
+const STEP_4_TABLE: [u8; 32] = [
+    0, 0, 0, 0, 0, 8, 8, 8, 0, 8, 8, 8, 8, 16, 16, 16, 8, 16, 16, 16, 16, 24, 24, 24, 16, 24, 24,
+    24, 24, 24, 24, 24,
+];
+
+const COPYRIGHT: &[u8] = b"COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992.";
+const ALL_OUTPUTS: i32 = 65535;
+
+#[derive(Default)]
+pub struct BlasterReadResponse {
+    pub value: u8,
+    pub do_irq: bool,
+    pub clear_irq: bool,
+    pub irq: u8,
+}
+
+#[derive(Default)]
+pub struct BlasterResponse {
+    pub timer_request: Option<TimerRequest>,
+    pub write_value: u8,
+    pub irq: u8,
+    pub do_irq: bool,
+    pub needs_interval_update: bool,
+    pub interval_timer_id: u32,
+    pub dma_dreq_active: bool,
+    pub clear_irq: bool,
+}
+
+struct Sb8DspState {
+    pub reset_state: u8, // 0=NORMAL, 1=RESET, 2=RESET_WAIT
+    pub rbuf_status: u8,
+    pub wbuf_status: u8,
+    pub fifo: [u8; FIFO_SIZE],
+    pub fifo_r: [u8; FIFO_R_SIZE],
+    pub fifo_ptr: u8,
+    pub fifo_r_ptr: u8,
+    pub version: u16,
+    pub test_reg: u8,
+    pub speaker_on: u8,
+    pub dma_no_irq: bool,
+    pub prot_count: u32,
+    pub prot_value: i32,
+    pub frequency: u32,
+    pub adc_freq: u32,
+    pub dma_length: u32,
+    pub dma_transferred: u32,
+    pub adc_length: u32,
+    pub adc_transferred: u32,
+    pub play_length: u32,
+    pub dma_autoinit: u8,
+    pub data: [u8; 128],
+    pub d_wptr: u8,
+    pub d_rptr: u8,
+    pub dma_timer_started: bool,
+    pub dma_throttled: bool,
+    pub flags: u8,
+    pub irq_active: u8,
+    pub adpcm_new_ref: bool,
+    pub adpcm_ref: u8,
+    pub adpcm_step: u8,
+    pub adpcm_count: u8,
+    pub write_status_busy: bool,
+    pub last_read_byte: u8,
+    pub write_status_busy_counter: u8,
+}
+
+impl Sb8DspState {
+    fn new() -> Sb8DspState {
+        Sb8DspState {
+            reset_state: 0,
+            rbuf_status: 0x7F,
+            wbuf_status: 0x7F,
+            fifo: [0; FIFO_SIZE],
+            fifo_r: [0; FIFO_R_SIZE],
+            fifo_ptr: 0,
+            fifo_r_ptr: 0,
+            version: 0,
+            test_reg: 0,
+            speaker_on: 0,
+            dma_no_irq: false,
+            prot_count: 0,
+            prot_value: 0,
+            frequency: 0,
+            adc_freq: 0,
+            dma_length: 0,
+            dma_transferred: 0,
+            adc_length: 0,
+            adc_transferred: 0,
+            play_length: 0,
+            dma_autoinit: 0,
+            data: [0x80; 128],
+            d_wptr: 0,
+            d_rptr: 0,
+            dma_timer_started: false,
+            dma_throttled: false,
+            flags: 0,
+            irq_active: 0,
+            adpcm_new_ref: false,
+            adpcm_ref: 0,
+            adpcm_step: 0,
+            adpcm_count: 0,
+            write_status_busy: false,
+            last_read_byte: 0xFF,
+            write_status_busy_counter: 0,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Sb16Mixer {
+    pub data: u8,
+    pub status: u8,
+    pub main_vol: [u8; 2],
+    pub dac_vol: [u8; 2],
+    pub fm_vol: [u8; 2],
+    pub cd_vol: [u8; 2],
+    pub line_vol: [u8; 2],
+    pub mic_vol: u8,
+    pub pc_speaker_vol: u8,
+    pub output_ctl: u8,
+    pub input_ctl: [u8; 2],
+    pub input_gain: [u8; 2],
+    pub output_gain: [u8; 2],
+    pub agc: u8,
+    pub treble: [u8; 2],
+    pub bass: [u8; 2],
+    pub irq_setup: u8,
+    pub dma_setup: u8,
+}
+
+impl Sb16Mixer {
+    fn new() -> Sb16Mixer {
+        Sb16Mixer::default()
+    }
+}
+
+struct DacDevice {
+    pub curval: f32,
+    pub gain: f32,
+    pub range_min: f32,
+    pub range_max: f32,
+    pub value_map: Vec<f32>,
+    pub sample_buffer: VecDeque<f32>,
+}
+
+impl DacDevice {
+    pub fn new() -> DacDevice {
+        DacDevice {
+            curval: 0.0,
+            gain: 0.0,
+            range_min: -1.0,
+            range_max: 1.0,
+            value_map: Vec::new(),
+            sample_buffer: VecDeque::new(),
+        }
+    }
+
+    pub fn write(&mut self, value: u32) {
+        let s = (value as i32 - 0x8000) as f32 / 32768.0;
+        self.sample_buffer.push_back(s);
+    }
+
+    pub fn drain_samples(&mut self, count: usize) -> Vec<f32> {
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            out.push(self.sample_buffer.pop_front().unwrap_or(0.0));
+        }
+        out
+    }
+
+    pub fn set_output_range(&mut self, range_min: f32, range_max: f32) {
+        self.range_min = range_min;
+        self.range_max = range_max;
+    }
+
+    fn set_output_gain(&mut self, outputnum: i32, gain: f32) {}
+
+    fn update(&mut self) {}
+}
+
+pub struct SbDevice {
+    dsp: Sb8DspState,
+    dack_out: u8,
+    is_onebyte_midi: bool, //TODO: is_*でなくhas_*?
+    is_uart_midi: bool,
+    is_uart_irq: bool,
+    is_mpu_midi: bool,
+    rx_waiting: i32,
+    tx_waiting: i32,
+    recvring: [u8; MIDI_RING_SIZE],
+    xmitring: [u8; MIDI_RING_SIZE],
+    xmit_read: usize,
+    xmit_write: usize,
+    recv_read: usize,
+    recv_write: usize,
+    tx_busy: bool,
+    mixer: Sb16Mixer,
+    ldac: DacDevice,
+    rdac: DacDevice,
+    irq: u8,
+    dmachan: u8,
+    dma16chan: u8,
+    dma16bit: bool,
+    dma_masked: [bool; 8],
+    timer_id: u32,
+    dreq_8bit: bool,
+    dreq_16bit: bool,
+    mpu_base: u16,
+}
+
+impl SbDevice {
+    pub fn new() -> SbDevice {
+        SbDevice {
+            dsp: Sb8DspState::new(),
+            dack_out: 0,
+            is_onebyte_midi: false,
+            is_uart_midi: false,
+            is_uart_irq: false,
+            is_mpu_midi: false,
+            rx_waiting: 0,
+            tx_waiting: 0,
+            recvring: [0; MIDI_RING_SIZE],
+            xmitring: [0; MIDI_RING_SIZE],
+            xmit_read: 0,
+            xmit_write: 0,
+            recv_read: 0,
+            recv_write: 0,
+            tx_busy: false,
+            mixer: Sb16Mixer::new(),
+            ldac: DacDevice::new(),
+            rdac: DacDevice::new(),
+            irq: 5,
+            dmachan: 0,
+            dma16chan: 0,
+            dma16bit: false,
+            dma_masked: [false; 8],
+            timer_id: 0,
+            dreq_8bit: false,
+            dreq_16bit: false,
+            mpu_base: 0x330,
+        }
+    }
+
+    pub fn init(&mut self, timing: &mut Timing, dma: u8, dma16: u8, irq: u8) {
+        self.dmachan = dma;
+        self.dma16chan = dma16;
+        self.irq = irq;
+        self.dma16bit = dma16 >= 5 && dma16 <= 7;
+        self.dsp.version = 0x0405; // SB16 DSP version
+        self.mixer.irq_setup = SbDevice::irq_to_magic(irq);
+        let mut dma81 = 0u8;
+        if dma < 4 {
+            dma81 |= 1 << dma;
+        }
+        if dma16 >= 5 && dma16 <= 7 {
+            dma81 |= 1 << dma16;
+        }
+        self.mixer.dma_setup = dma81;
+        self.reset_mixer();
+        let timer = Timer {
+            interval: 22050,
+            previous: 0,
+            callee_id: TimerCalleeId::Blaster,
+            enabled: false,
+            hz: 0,
+        };
+        let timer_id = timing.add_timer(timer);
+        self.timer_id = timer_id;
+    }
+
+    pub fn dsp_port_ranges(base: u16) -> ((PortsPair, PortsPair), (PortsPair, PortsPair)) {
+        let start: u16 = base + OPL3_NUM_PORTS as u16;
+        let range = start..(start + 4);
+        let read8_pair1: PortsPair = (range.clone(), PortsCalleeId::BlasterRead1);
+        let write8_pair1: PortsPair = (range, PortsCalleeId::BlasterWrite1);
+        let start: u16 = base + (SB_OPL2_BASE_OFFSET + OPL2_NUM_PORTS as u16);
+        let range = start..(start + 6);
+        let read8_pair2: PortsPair = (range.clone(), PortsCalleeId::BlasterRead2);
+        let write8_pair2: PortsPair = (range, PortsCalleeId::BlasterWrite2);
+        ((read8_pair1, write8_pair1), (read8_pair2, write8_pair2))
+    }
+
+    pub fn mpu_port_ranges(base: u16) -> (PortsPair, PortsPair) {
+        let start: u16 = base as u16;
+        let range = start..(start + MPU_NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Mpu401Read);
+        let write8_pair: PortsPair = (range, PortsCalleeId::Mpu401Write);
+        (read8_pair, write8_pair)
+    }
+
+    pub fn read(&mut self, portnum: u16) -> BlasterReadResponse {
+        let res = match portnum {
+            0x224 | 0x225 => {
+                let offset = portnum - 0x224;
+                self.read_mixer(offset)
+            }
+            0x226 | 0x227 => {
+                let offset = portnum - 0x226;
+                self.read_dsp_reset(offset)
+            }
+            0x22a | 0x22b => {
+                let offset = portnum - 0x22a;
+                self.read_dsp_data(offset)
+            }
+            0x22c | 0x22d => {
+                let offset = portnum - 0x22c;
+                self.read_dsp_wbuf_status(offset)
+            }
+            0x22e | 0x22f => {
+                let offset = portnum - 0x22e;
+                self.read_dsp_rbuf_status(offset)
+            }
+            _ => {
+                log::info!("Soundblaster read from unmapped port {:04X}", portnum);
+                BlasterReadResponse {
+                    value: 0xFF,
+                    ..Default::default()
+                }
+            }
+        };
+        res
+    }
+
+    pub fn write(&mut self, portnum: u16, value: u8) -> Option<BlasterResponse> {
+        let res = match portnum {
+            0x224 | 0x225 => {
+                let offset = portnum - 0x224;
+                self.write_mixer(offset, value)
+            }
+            0x226 | 0x227 => {
+                let offset = portnum - 0x226;
+                self.write_dsp_reset(offset, value)
+            }
+            0x22a | 0x22b => {
+                let offset = portnum - 0x22a;
+                self.write_dsp_data(offset, value)
+            }
+            0x22c | 0x22d => {
+                let offset = portnum - 0x22c;
+                self.write_dsp_cmd(offset, value)
+            }
+            0x22e | 0x22f => {
+                let offset = portnum - 0x22e;
+                self.write_dsp_rbuf_status(offset, value)
+            }
+            _ => {
+                log::info!("Soundblaster write to unmapped port {:04X}", portnum);
+                None
+            }
+        };
+        res
+    }
+
+    pub fn read_mpu401(&mut self, portnum: u16) -> BlasterReadResponse {
+        let mut res = self.irq_w(0, IRQ_MPU as i32);
+        let offset = portnum - self.mpu_base;
+        if offset == 0 {
+            res.value = self.recvring[self.recv_read];
+            self.recv_read += 1;
+            if self.recv_read >= MIDI_RING_SIZE {
+                self.recv_read = 0;
+            }
+            if self.rx_waiting != 0 {
+                self.rx_waiting -= 1;
+            }
+        } else {
+            res.value = 0;
+            if self.tx_waiting >= MIDI_RING_SIZE as i32 {
+                res.value |= 0x40;
+            }
+            if self.rx_waiting == 0 {
+                res.value |= 0x80;
+            }
+        }
+        res
+    }
+
+    pub fn write_mpu401(&mut self, portnum: u16, value: u8) {
+        let offset = portnum - self.mpu_base;
+        if offset == 1 {
+            match value {
+                0xFF => {
+                    self.push_mpu401_response(0xFE);
+                }
+                0x3F => {
+                    self.push_mpu401_response(0xFE);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn samplerate(&self) -> f64 {
+        self.dsp.frequency as f64
+    }
+
+    pub fn tick(&mut self) -> BlasterResponse {
+        let mut response = BlasterResponse::default();
+        match self.dsp.flags {
+            0 => {
+                let rptr = self.dsp.d_rptr as usize;
+                self.ldac.write((self.dsp.data[rptr] as u32) << 8);
+                self.rdac.write((self.dsp.data[rptr] as u32) << 8);
+                self.dsp.data[rptr] = 0x80;
+                self.dsp.d_rptr += 1;
+            }
+            SIGNED => {
+                let rptr = self.dsp.d_rptr as usize;
+                self.ldac.write((self.dsp.data[rptr] as u32 ^ 0x80) << 8);
+                self.rdac.write((self.dsp.data[rptr] as u32 ^ 0x80) << 8);
+                self.dsp.data[rptr] = 0x00;
+                self.dsp.d_rptr += 1;
+            }
+            STEREO => {
+                let rptr = self.dsp.d_rptr as usize;
+                self.ldac.write((self.dsp.data[rptr] as u32) << 8);
+                self.dsp.data[rptr] = 0x80;
+                let next_idx = (rptr + 1) & 0x7F;
+                self.rdac.write((self.dsp.data[next_idx] as u32) << 8);
+                self.dsp.data[next_idx] = 0x80;
+                self.dsp.d_rptr += 2;
+            }
+            SIGNED_STEREO => {
+                let rptr = self.dsp.d_rptr as usize;
+                self.ldac.write((self.dsp.data[rptr] as u32 ^ 0x80) << 8);
+                self.dsp.data[rptr] = 0x00;
+                let next_idx = (rptr + 1) & 0x7F;
+                self.rdac
+                    .write((self.dsp.data[next_idx] as u32 ^ 0x80) << 8);
+                self.dsp.data[next_idx] = 0x00;
+                self.dsp.d_rptr += 2;
+            }
+            SIXTEENBIT => {
+                let rptr = self.dsp.d_rptr as usize;
+                let next_idx = (rptr + 1) & 0x7F;
+                let lsample = self.dsp.data[rptr] as u32 | ((self.dsp.data[next_idx] as u32) << 8);
+                self.ldac.write(lsample);
+                self.rdac.write(lsample);
+                self.dsp.data[rptr] = 0x80;
+                self.dsp.data[next_idx] = 0x80;
+                self.dsp.d_rptr += 2;
+            }
+            SIXTEENBIT_SIGNED => {
+                let rptr = self.dsp.d_rptr as usize;
+                let next_idx = (rptr + 1) & 0x7F;
+                let sample_i16 =
+                    (self.dsp.data[rptr] as i16) | ((self.dsp.data[next_idx] as i16) << 8);
+                let lsample = (sample_i16 as i32 + 32768) as u32;
+                self.ldac.write(lsample);
+                self.rdac.write(lsample);
+                self.dsp.data[rptr] = 0x00;
+                self.dsp.data[next_idx] = 0x00;
+                self.dsp.d_rptr += 2;
+            }
+            SIXTEENBIT_STEREO => {
+                let rptr = self.dsp.d_rptr as usize;
+                let next_idx = (rptr + 1) & 0x7F;
+                let lsample = self.dsp.data[rptr] as u32 | ((self.dsp.data[next_idx] as u32) << 8);
+                let next2_idx = (rptr + 2) & 0x7F;
+                let next3_idx = (rptr + 3) & 0x7F;
+                let rsample =
+                    self.dsp.data[next2_idx] as u32 | ((self.dsp.data[next3_idx] as u32) << 8);
+                self.ldac.write(lsample);
+                self.rdac.write(rsample);
+                self.dsp.data[rptr] = 0x80;
+                self.dsp.data[next_idx] = 0x80;
+                self.dsp.data[next2_idx] = 0x80;
+                self.dsp.data[next3_idx] = 0x80;
+                self.dsp.d_rptr += 4;
+            }
+            SIXTEENBIT_SIGNED_STEREO => {
+                let rptr = self.dsp.d_rptr as usize;
+                let next_idx = (rptr + 1) & 0x7F;
+                let lsample_i16 =
+                    (self.dsp.data[rptr] as i16) | ((self.dsp.data[next_idx] as i16) << 8);
+                let lsample = (lsample_i16 as i32 + 32768) as u32;
+                let next2_idx = (rptr + 2) & 0x7F;
+                let next3_idx = (rptr + 3) & 0x7F;
+                let rsample_i16 =
+                    (self.dsp.data[next2_idx] as i16) | ((self.dsp.data[next3_idx] as i16) << 8);
+                let rsample = (rsample_i16 as i32 + 32768) as u32;
+                self.ldac.write(lsample);
+                self.rdac.write(rsample);
+                self.dsp.data[rptr] = 0x00;
+                self.dsp.data[next_idx] = 0x00;
+                self.dsp.data[next2_idx] = 0x00;
+                self.dsp.data[next3_idx] = 0x00;
+                self.dsp.d_rptr += 4;
+            }
+            ADPCM2 => {
+                if self.dsp.adpcm_new_ref {
+                    let rptr = self.dsp.d_rptr as usize;
+                    self.dsp.adpcm_ref = self.dsp.data[rptr];
+                    self.dsp.d_rptr += 1;
+                    self.dsp.adpcm_new_ref = false;
+                    let v = (self.dsp.adpcm_ref as u32) << 8;
+                    self.ldac.write(v);
+                    self.rdac.write(v);
+                }
+                let lsample = self.dsp.data[self.dsp.d_rptr as usize];
+                let cnt = self.dsp.adpcm_count;
+                self.dsp.adpcm_count += 1;
+                match cnt {
+                    0 => {
+                        self.decode_adpcm(lsample >> 6, 2);
+                    }
+                    1 => {
+                        self.decode_adpcm((lsample >> 4) & 3, 2);
+                    }
+                    2 => {
+                        self.decode_adpcm((lsample >> 2) & 3, 2);
+                    }
+                    3 => {
+                        self.decode_adpcm(lsample & 3, 2);
+                        let rptr = self.dsp.d_rptr as usize;
+                        self.dsp.data[rptr] = 0x80;
+                        self.dsp.d_rptr += 1;
+                        self.dsp.adpcm_count = 0;
+                    }
+                    _ => {}
+                }
+            }
+            ADPCM3 => {
+                if self.dsp.adpcm_new_ref {
+                    let rptr = self.dsp.d_rptr as usize;
+                    self.dsp.adpcm_ref = self.dsp.data[rptr];
+                    self.dsp.d_rptr += 1;
+                    self.dsp.adpcm_new_ref = false;
+                    let v = (self.dsp.adpcm_ref as u32) << 8;
+                    self.ldac.write(v);
+                    self.rdac.write(v);
+                }
+                let lsample = self.dsp.data[self.dsp.d_rptr as usize];
+                let cnt = self.dsp.adpcm_count;
+                self.dsp.adpcm_count += 1;
+                match cnt {
+                    0 => {
+                        self.decode_adpcm(lsample >> 5, 3);
+                    }
+                    1 => {
+                        self.decode_adpcm((lsample >> 2) & 7, 3);
+                    }
+                    2 => {
+                        self.decode_adpcm(((lsample & 2) << 1) | (lsample & 1), 3);
+                        let rptr = self.dsp.d_rptr as usize;
+                        self.dsp.data[rptr] = 0x80;
+                        self.dsp.d_rptr += 1;
+                        self.dsp.adpcm_count = 0;
+                    }
+                    _ => {}
+                }
+            }
+            ADPCM4 => {
+                if self.dsp.adpcm_new_ref {
+                    let rptr = self.dsp.d_rptr as usize;
+                    self.dsp.adpcm_ref = self.dsp.data[rptr];
+                    self.dsp.d_rptr += 1;
+                    self.dsp.adpcm_new_ref = false;
+                    let v = (self.dsp.adpcm_ref as u32) << 8;
+                    self.ldac.write(v);
+                    self.rdac.write(v);
+                }
+                let lsample = self.dsp.data[self.dsp.d_rptr as usize];
+                let cnt = self.dsp.adpcm_count;
+                self.dsp.adpcm_count += 1;
+                match cnt {
+                    0 => {
+                        self.decode_adpcm(lsample >> 4, 4);
+                    }
+                    1 => {
+                        self.decode_adpcm(lsample & 15, 4);
+                        let rptr = self.dsp.d_rptr as usize;
+                        self.dsp.data[rptr] = 0x80;
+                        self.dsp.d_rptr += 1;
+                        self.dsp.adpcm_count = 0;
+                    }
+                    _ => {}
+                }
+            }
+            SILENCE => {
+                self.dsp.play_length -= 1;
+                let len = self.dsp.play_length;
+                if len == 0 {
+                    self.irq_w(1, IRQ_DMA8 as i32);
+                }
+            }
+            _ => {
+                log::info!("SB: unimplemented sample type {:02X}", self.dsp.flags);
+            }
+        }
+        self.dsp.d_rptr %= 128;
+
+        if self.dsp.dma_throttled && self.dsp.d_rptr == self.dsp.d_wptr {
+            if (self.dsp.flags & SIXTEENBIT) != 0 {
+                self.dreq_16bit = true;
+            } else {
+                self.dreq_8bit = true;
+            }
+            self.dsp.dma_throttled = false;
+        }
+
+        let is_16bit = (self.dsp.flags & SIXTEENBIT) != 0;
+        let active_dmachan = if is_16bit {
+            self.dma16chan
+        } else {
+            self.dmachan
+        };
+        let chan = active_dmachan as usize;
+        let masked = if chan < self.dma_masked.len() {
+            self.dma_masked[chan]
+        } else {
+            true
+        };
+        response.dma_dreq_active = if is_16bit {
+            self.dreq_16bit && !masked
+        } else {
+            self.dreq_8bit && !masked
+        };
+        response
+    }
+
+    pub fn set_sample(&mut self, value: i16) {
+        log::info!("SbDevice::set_sample(0x{:02X})", value);
+        //TODO: impl
+        // self.sample_buffer.push_back(sample as f32 / 32768.0);
+    }
+
+    pub fn dmachan(&self) -> u8 {
+        self.dmachan
+    }
+
+    pub fn dma16chan(&self) -> u8 {
+        self.dma16chan
+    }
+
+    pub fn dma16bit(&self) -> bool {
+        self.dma16bit
+    }
+
+    pub fn signed(&self) -> bool {
+        (self.dsp.flags & SIGNED) != 0
+    }
+
+    pub fn stereo(&self) -> bool {
+        (self.dsp.flags & STEREO) != 0
+    }
+
+    pub fn set_dma_masked(&mut self, ch: u8, masked: bool) {
+        self.dma_masked[ch as usize] = masked;
+    }
+
+    pub fn drain_samples(&mut self, count: usize) -> Vec<f32> {
+        let lbuf = self.ldac.drain_samples(count);
+        let rbuf = self.rdac.drain_samples(count);
+        let lmain = self.mixer.main_vol[0] as f32 / 248.0;
+        let rmain = self.mixer.main_vol[1] as f32 / 248.0;
+        let ldac_gain = self.mixer.dac_vol[0] as f32 / 248.0;
+        let rdac_gain = self.mixer.dac_vol[1] as f32 / 248.0;
+
+        let mut out = Vec::with_capacity(count * 2);
+        for i in 0..count {
+            let l = lbuf.get(i).copied().unwrap_or(0.0) * lmain * ldac_gain;
+            let r = rbuf.get(i).copied().unwrap_or(0.0) * rmain * rdac_gain;
+            out.push(l);
+            out.push(r);
+        }
+        out
+    }
+
+    pub fn dack_w(&mut self, data: u8) -> BlasterResponse {
+        let mut res = BlasterResponse::default();
+        self.dsp.data[self.dsp.d_wptr as usize] = data;
+        self.dsp.d_wptr = (self.dsp.d_wptr + 1) % 128;
+
+        if self.dsp.d_wptr == self.dsp.d_rptr {
+            self.dreq_8bit = false;
+            self.dsp.dma_throttled = true;
+        }
+
+        self.dsp.dma_transferred += 1;
+        if self.dsp.dma_transferred >= self.dsp.dma_length {
+            self.dreq_8bit = false;
+            if self.dsp.dma_autoinit != 0 {
+                self.dsp.dma_transferred = 0;
+                if !self.dsp.dma_throttled {
+                    self.dreq_8bit = true;
+                }
+            }
+            self.irq_w(1, IRQ_DMA8 as i32);
+            res.irq = self.irq;
+            res.do_irq = true;
+        }
+
+        res.dma_dreq_active = self.dreq_8bit;
+        res
+    }
+
+    pub fn dack16_w(&mut self, data: u16) -> BlasterResponse {
+        let mut response = BlasterResponse::default();
+
+        let wptr = self.dsp.d_wptr as usize;
+        self.dsp.data[wptr] = (data & 0xff) as u8;
+        self.dsp.data[(wptr + 1) & 0x7F] = ((data >> 8) & 0xff) as u8;
+        self.dsp.d_wptr = (self.dsp.d_wptr + 2) & 0x7F;
+        if self.dsp.d_wptr == self.dsp.d_rptr {
+            self.dreq_16bit = false;
+            self.dsp.dma_throttled = true;
+        }
+
+        self.dsp.dma_transferred += 2;
+        if self.dsp.dma_transferred >= self.dsp.dma_length {
+            self.dreq_16bit = false;
+            if self.dsp.dma_autoinit != 0 {
+                self.dsp.dma_transferred = 0;
+                if !self.dsp.dma_throttled {
+                    self.dreq_16bit = true;
+                }
+            }
+            self.irq_w(1, IRQ_DMA16 as i32);
+            response.irq = self.irq;
+            response.do_irq = true;
+        }
+
+        response.dma_dreq_active = self.dreq_16bit;
+        response
+    }
+
+    pub fn notify_dma_tc(&mut self) -> BlasterResponse {
+        let mut res = BlasterResponse::default();
+        if self.dsp.dma_autoinit == 0 {
+            self.dreq_8bit = false;
+            self.dreq_16bit = false;
+            self.dsp.dma_timer_started = false;
+        } else {
+            self.dsp.dma_transferred = 0;
+        }
+        let is_16bit = (self.dsp.flags & SIXTEENBIT) != 0;
+        self.irq_w(1, if is_16bit { IRQ_DMA16 } else { IRQ_DMA8 } as i32);
+        res.do_irq = true;
+        res.irq = self.irq;
+        res
+    }
+
+    fn read_mixer(&mut self, offset: u16) -> BlasterReadResponse {
+        let mut res = BlasterReadResponse::default();
+        res.value = if offset == 0 {
+            //self.mixer.status
+            0xFF
+        } else {
+            self.mixer.data
+        };
+        res
+    }
+
+    fn write_mixer(&mut self, offset: u16, data: u8) -> Option<BlasterResponse> {
+        let res = None;
+        if offset == 0 {
+            match data {
+                0x00 => {
+                    self.reset_mixer();
+                    return res;
+                }
+                0x01 => {
+                    self.mixer.data = self.mixer.status;
+                }
+                0x04 => {
+                    self.mixer.data = self.mixer.dac_vol[0] & 0xf0 | self.mixer.dac_vol[1] >> 4;
+                }
+                0x0a => {
+                    self.mixer.data = self.mixer.mic_vol >> 5;
+                }
+                0x22 => {
+                    self.mixer.data = self.mixer.main_vol[0] & 0xf0 | self.mixer.main_vol[1] >> 4;
+                }
+                0x26 => {
+                    self.mixer.data = self.mixer.fm_vol[0] & 0xf0 | self.mixer.fm_vol[1] >> 4;
+                }
+                0x28 => {
+                    self.mixer.data = self.mixer.cd_vol[0] & 0xf0 | self.mixer.cd_vol[1] >> 4;
+                }
+                0x2e => {
+                    self.mixer.data = self.mixer.line_vol[0] & 0xf0 | self.mixer.line_vol[1] >> 4;
+                }
+                0x30 | 0x31 => {
+                    self.mixer.data = self.mixer.main_vol[data as usize & 1];
+                }
+                0x32 | 0x33 => {
+                    self.mixer.data = self.mixer.dac_vol[data as usize & 1];
+                }
+                0x34 | 0x35 => {
+                    self.mixer.data = self.mixer.fm_vol[data as usize & 1];
+                }
+                0x36 | 0x37 => {
+                    self.mixer.data = self.mixer.cd_vol[data as usize & 1];
+                }
+                0x38 | 0x39 => {
+                    self.mixer.data = self.mixer.line_vol[data as usize & 1];
+                }
+                0x3a => {
+                    self.mixer.data = self.mixer.mic_vol;
+                }
+                0x3b => {
+                    self.mixer.data = self.mixer.pc_speaker_vol;
+                }
+                0x3c => {
+                    self.mixer.data = self.mixer.output_ctl;
+                }
+                0x3d | 0x3e => {
+                    self.mixer.data = self.mixer.input_ctl[(data as usize + 1) & 1];
+                }
+                0x3f | 0x40 => {
+                    self.mixer.data = self.mixer.input_gain[(data as usize + 1) & 1];
+                }
+                0x41 | 0x42 => {
+                    self.mixer.data = self.mixer.output_gain[(data as usize + 1) & 1];
+                }
+                0x43 => {
+                    self.mixer.data = self.mixer.agc;
+                }
+                0x44 | 0x45 => {
+                    self.mixer.data = self.mixer.treble[data as usize & 1];
+                }
+                0x46 | 0x47 => {
+                    self.mixer.data = self.mixer.bass[data as usize & 1];
+                }
+                0x80 => {
+                    self.mixer.data = self.mixer.irq_setup;
+                }
+                0x81 => {
+                    self.mixer.data = self.mixer.dma_setup;
+                }
+                0x82 => {
+                    self.mixer.data = self.dsp.irq_active | 0x20;
+                }
+                0x84 => {
+                    self.mixer.data = data;
+                }
+                _ => {
+                    log::info!("SB: Unimplemented mixer index {:02X}", data);
+                    self.mixer.status = data | 0x80;
+                    self.mixer.data = 0x0a;
+                    return res;
+                }
+            }
+            self.mixer.status = data;
+            return res;
+        }
+
+        match self.mixer.status {
+            0x04 => {
+                self.mixer.dac_vol[0] = (data & 0xf0) | 8;
+                self.mixer.dac_vol[1] = (data << 4) | 8;
+            }
+            0x0a => {
+                self.mixer.mic_vol = (data << 5) | 0x18;
+            }
+            0x22 => {
+                self.mixer.main_vol[0] = (data & 0xf0) | 8;
+                self.mixer.main_vol[1] = (data << 4) | 8;
+            }
+            0x26 => {
+                self.mixer.fm_vol[0] = (data & 0xf0) | 8;
+                self.mixer.fm_vol[1] = (data << 4) | 8;
+            }
+            0x28 => {
+                self.mixer.cd_vol[0] = (data & 0xf0) | 8;
+                self.mixer.cd_vol[1] = (data << 4) | 8;
+            }
+            0x2e => {
+                self.mixer.line_vol[0] = (data & 0xf0) | 8;
+                self.mixer.line_vol[1] = (data << 4) | 8;
+            }
+            0x30 | 0x31 => {
+                self.mixer.main_vol[self.mixer.status as usize & 1] = data & 0xf8;
+            }
+            0x32 | 0x33 => {
+                self.mixer.dac_vol[self.mixer.status as usize & 1] = data & 0xf8;
+            }
+            0x34 | 0x35 => {
+                self.mixer.fm_vol[self.mixer.status as usize & 1] = data & 0xf8;
+            }
+            0x36 | 0x37 => {
+                self.mixer.cd_vol[self.mixer.status as usize & 1] = data & 0xf8;
+            }
+            0x38 | 0x39 => {
+                self.mixer.line_vol[self.mixer.status as usize & 1] = data & 0xf8;
+            }
+            0x3a => {
+                self.mixer.mic_vol = data & 0xf8;
+            }
+            0x3b => {
+                self.mixer.pc_speaker_vol = data & 0xc0;
+            }
+            0x3c => {
+                self.mixer.output_ctl = data & 0x1f;
+            }
+            0x3d | 0x3e => {
+                self.mixer.input_ctl[(self.mixer.status as usize + 1) & 1] = data & 0x7f;
+            }
+            0x3f | 0x40 => {
+                self.mixer.input_gain[(self.mixer.status as usize + 1) & 1] = data & 0xc0;
+            }
+            0x41 | 0x42 => {
+                self.mixer.output_gain[(self.mixer.status as usize + 1) & 1] = data & 0xc0;
+            }
+            0x43 => {
+                self.mixer.agc = data & 1;
+            }
+            0x44 | 0x45 => {
+                self.mixer.treble[self.mixer.status as usize & 1] = data & 0xf0;
+            }
+            0x46 | 0x47 => {
+                self.mixer.bass[self.mixer.status as usize & 1] = data & 0xf0;
+            }
+            // 0x80 | 0x81 => {}
+            0x80 => {
+                if (data & 0x01) != 0 {
+                    self.irq = 2;
+                }
+                if (data & 0x02) != 0 {
+                    self.irq = 5;
+                }
+                if (data & 0x04) != 0 {
+                    self.irq = 7;
+                }
+                if (data & 0x08) != 0 {
+                    self.irq = 10;
+                }
+                self.mixer.irq_setup = Self::irq_to_magic(self.irq);
+                self.mixer.data = self.mixer.irq_setup;
+                return res;
+            }
+            0x81 => {
+                if (data & 0x01) != 0 {
+                    self.dmachan = 0;
+                } else if (data & 0x02) != 0 {
+                    self.dmachan = 1;
+                } else if (data & 0x08) != 0 {
+                    self.dmachan = 3;
+                }
+
+                self.dma16chan = 4;
+                if (data & 0x20) != 0 {
+                    self.dma16chan = 5;
+                } else if (data & 0x40) != 0 {
+                    self.dma16chan = 6;
+                } else if (data & 0x80) != 0 {
+                    self.dma16chan = 7;
+                }
+
+                self.dma16bit = self.dma16chan >= 5 && self.dma16chan <= 7;
+
+                let mut dma81 = 0u8;
+                if self.dmachan < 4 {
+                    dma81 |= 1 << self.dmachan;
+                }
+                if self.dma16chan >= 5 && self.dma16chan <= 7 {
+                    dma81 |= 1 << self.dma16chan;
+                }
+
+                self.mixer.dma_setup = dma81;
+                self.mixer.data = self.mixer.dma_setup;
+                return res;
+            }
+            _ => {
+                return res;
+            }
+        }
+        self.mixer.data = data;
+        self.set_mixer();
+        res
+    }
+
+    fn read_dsp_reset(&mut self, offset: u16) -> BlasterReadResponse {
+        let mut res = BlasterReadResponse::default();
+        res.value = if offset != 0 {
+            0xff
+        } else {
+            log::info!("Soundblaster DSP Reset port undocumented read");
+            0xff
+        };
+        res
+    }
+
+    fn write_dsp_reset(&mut self, offset: u16, data: u8) -> Option<BlasterResponse> {
+        if offset != 0 {
+            return None;
+        }
+        let mut irq_res = BlasterReadResponse::default();
+        if !self.is_uart_midi {
+            if (data & 1) != 0 && self.dsp.reset_state != 1 {
+                // Enter RESET state (equivalent to 86Box sb_dsp_reset + state=RESET)
+                self.dsp.fifo_ptr = 0;
+                self.dsp.fifo_r_ptr = 0;
+                for i in 0..15 {
+                    self.dsp.fifo[i] = 0;
+                    self.dsp.fifo_r[i] = 0;
+                }
+                self.dsp.reset_state = 1;
+                self.drq_w(0);
+                self.dsp.dma_autoinit = 0;
+                irq_res = self.irq_w(0, IRQ_ALL as i32);
+                self.dsp.d_rptr = 0;
+                self.dsp.d_wptr = 0;
+                self.dsp.dma_throttled = false;
+                self.dsp.dma_timer_started = false;
+                self.dsp.write_status_busy_counter = 0;
+            } else if (data & 1) == 0 && self.dsp.reset_state == 1 {
+                // Transition to RESET_WAIT and push 0xAA
+                self.dsp.reset_state = 2;
+                self.dsp.fifo_r_ptr = 0;
+                for i in 0..15 {
+                    self.dsp.fifo_r[i] = 0;
+                }
+                self.push_fifo_r(0xaa);
+            }
+        }
+
+        self.is_onebyte_midi = false;
+        self.is_uart_midi = false;
+        self.is_uart_irq = false;
+        self.is_mpu_midi = false;
+        self.tx_busy = false;
+        self.xmit_read = 0;
+        self.xmit_write = 0;
+        self.recv_read = 0;
+        self.recv_write = 0;
+        self.rx_waiting = 0;
+        self.tx_waiting = 0;
+        Some(BlasterResponse {
+            timer_request: Some(TimerRequest {
+                enabled: false,
+                id: self.timer_id,
+            }),
+            irq: irq_res.irq,
+            clear_irq: irq_res.clear_irq,
+            ..Default::default()
+        })
+    }
+
+    fn read_dsp_data(&mut self, offset: u16) -> BlasterReadResponse {
+        let mut res = BlasterReadResponse::default();
+        if offset != 0 {
+            res.value = 0xff;
+            return res;
+        }
+
+        res.value = if self.is_uart_midi {
+            let rv: u8 = self.recvring[self.recv_read];
+            self.recv_read += 1;
+            if self.recv_read >= MIDI_RING_SIZE {
+                self.recv_read = 0;
+            }
+            if self.rx_waiting != 0 {
+                self.rx_waiting -= 1;
+            }
+            rv
+        } else {
+            self.pop_fifo_r()
+        };
+        if self.dsp.reset_state == 2 {
+            self.dsp.reset_state = 0;
+        }
+        res
+    }
+
+    fn write_dsp_data(&mut self, offset: u16, _: u8) -> Option<BlasterResponse> {
+        if offset != 0 {
+            return None;
+        }
+        log::info!("Soundblaster DSP data port undocumented write: write_dsp_data()");
+        None
+    }
+
+    fn read_dsp_wbuf_status(&mut self, offset: u16) -> BlasterReadResponse {
+        let mut res = BlasterReadResponse::default();
+        if offset != 0 {
+            res.value = 0xff;
+            return res;
+        }
+        res.value = if self.is_uart_midi || self.is_onebyte_midi {
+            if self.tx_waiting >= MIDI_RING_SIZE as i32 {
+                0x80
+            } else {
+                0x00
+            }
+        } else {
+            self.dsp.write_status_busy_counter = self.dsp.write_status_busy_counter.wrapping_add(1);
+            let val = if (self.dsp.write_status_busy_counter & 2) != 0 {
+                0xFF
+            } else {
+                0x7F
+            };
+            val
+        };
+        res
+    }
+
+    fn read_dsp_rbuf_status(&mut self, offset: u16) -> BlasterReadResponse {
+        if offset != 0 {
+            let mut res = if self.dsp.version > 0x0400 {
+                self.irq_w(0, IRQ_DMA16 as i32)
+            } else {
+                BlasterReadResponse::default()
+            };
+            res.value = 0xff;
+            return res;
+        }
+
+        let mut res = self.irq_w(0, IRQ_DMA8 as i32);
+        let value = if self.is_uart_midi || self.is_onebyte_midi {
+            if self.rx_waiting != 0 {
+                0x80
+            } else {
+                0x00
+            }
+        } else {
+            self.dsp.rbuf_status
+        };
+        res.value = value;
+        res
+    }
+
+    fn write_dsp_cmd(&mut self, offset: u16, data: u8) -> Option<BlasterResponse> {
+        if offset != 0 {
+            return None;
+        }
+        if self.is_uart_midi || self.is_onebyte_midi {
+            self.xmit_char(data);
+            self.is_onebyte_midi = false;
+            return None;
+        }
+        self.dsp.write_status_busy = true;
+        self.push_fifo(data);
+        let first = self.dsp.fifo[0];
+        self.process_fifo(first)
+    }
+
+    fn write_dsp_rbuf_status(&mut self, offset: u16, _: u8) -> Option<BlasterResponse> {
+        if offset != 0 {
+            return None;
+        }
+        log::info!(
+            "Soundblaster DSP Read Buffer status undocumented write: write_dsp_rbuf_status()"
+        );
+        None
+    }
+
+    fn pop_fifo_r(&mut self) -> u8 {
+        let data: u8 = if self.dsp.fifo_r_ptr > 0 {
+            self.dsp.fifo_r[0]
+        } else {
+            self.dsp.last_read_byte
+        };
+
+        if self.dsp.fifo_r_ptr > 0 {
+            for i in 0..(FIFO_R_SIZE - 1) {
+                self.dsp.fifo_r[i] = self.dsp.fifo_r[i + 1];
+            }
+            self.dsp.fifo_r[FIFO_R_SIZE - 1] = 0;
+
+            self.dsp.fifo_r_ptr -= 1;
+        }
+
+        if self.dsp.fifo_r_ptr == 0 {
+            self.dsp.rbuf_status = 0x7F;
+        }
+        self.dsp.last_read_byte = data;
+        data
+    }
+
+    fn push_fifo_r(&mut self, data: u8) {
+        self.dsp.rbuf_status |= 0xFF;
+
+        let ptr_r = self.dsp.fifo_r_ptr as usize;
+        if ptr_r < FIFO_R_SIZE {
+            self.dsp.fifo_r[ptr_r] = data;
+            self.dsp.fifo_r_ptr += 1;
+        }
+    }
+
+    fn push_fifo(&mut self, data: u8) {
+        if self.dsp.fifo_ptr < (FIFO_SIZE - 1) as u8 {
+            let ptr = self.dsp.fifo_ptr as usize;
+            self.dsp.fifo[ptr] = data;
+            self.dsp.fifo_ptr += 1;
+        }
+    }
+
+    fn irq_w(&mut self, state: i32, source: i32) -> BlasterReadResponse {
+        let had_active = self.dsp.irq_active != 0;
+        if state != 0 {
+            self.dsp.irq_active |= source as u8;
+        } else {
+            self.dsp.irq_active &= !(source as u8);
+        }
+        let still_active = self.dsp.irq_active != 0;
+        BlasterReadResponse {
+            value: 0,
+            irq: self.irq,
+            do_irq: false,
+            clear_irq: had_active && !still_active,
+        }
+    }
+
+    fn drq_w(&mut self, state: u8) {
+        self.dreq_8bit = state != 0;
+    }
+
+    fn drq16_w(&mut self, state: u8) {
+        self.dreq_16bit = state != 0;
+    }
+
+    pub fn dreq_8bit(&self) -> bool {
+        self.dreq_8bit
+    }
+
+    pub fn dreq_16bit(&self) -> bool {
+        self.dreq_16bit
+    }
+
+    fn reset_mixer(&mut self) {
+        self.mixer.status = 0x80;
+        self.mixer.main_vol[0] = 0xc0;
+        self.mixer.main_vol[1] = 0xc0;
+        self.mixer.dac_vol[0] = 0xc0;
+        self.mixer.dac_vol[1] = 0xc0;
+        self.mixer.fm_vol[0] = 0xc0;
+        self.mixer.fm_vol[1] = 0xc0;
+        self.mixer.cd_vol[0] = 0x00;
+        self.mixer.cd_vol[1] = 0x00;
+        self.mixer.line_vol[0] = 0x00;
+        self.mixer.line_vol[1] = 0x00;
+        self.mixer.mic_vol = 0x00;
+        self.mixer.pc_speaker_vol = 0x00;
+        self.mixer.output_ctl = 0x1f;
+        self.mixer.input_ctl[0] = 0x15;
+        self.mixer.input_ctl[1] = 0x0b;
+        self.mixer.input_gain[0] = 0x00;
+        self.mixer.input_gain[1] = 0x00;
+        self.mixer.output_gain[0] = 0x00;
+        self.mixer.output_gain[1] = 0x00;
+        self.mixer.agc = 0x00;
+        self.mixer.treble[0] = 0x80;
+        self.mixer.treble[1] = 0x80;
+        self.mixer.bass[0] = 0x80;
+        self.mixer.bass[1] = 0x80;
+        self.set_mixer();
+    }
+
+    fn set_mixer(&mut self) {
+        let lmain: f32 = self.mixer.main_vol[0] as f32 / 248.0;
+        let rmain: f32 = self.mixer.main_vol[1] as f32 / 248.0;
+        self.ldac
+            .set_output_gain(ALL_OUTPUTS, lmain * (self.mixer.dac_vol[0] as f32 / 248.0));
+        self.rdac
+            .set_output_gain(ALL_OUTPUTS, rmain * (self.mixer.dac_vol[1] as f32 / 248.0));
+    }
+
+    fn xmit_char(&mut self, data: u8) {
+        if !self.tx_busy {
+            self.tx_busy = true;
+            // transmit_register_setup(data);
+        } else {
+            let idx = self.xmit_write;
+            self.xmitring[idx] = data;
+            self.xmit_write += 1;
+            if self.xmit_write >= MIDI_RING_SIZE {
+                self.xmit_write = 0;
+            }
+            self.tx_waiting += 1;
+        }
+    }
+
+    fn process_fifo(&mut self, cmd: u8) -> Option<BlasterResponse> {
+        let fifo_len = CMD_FIFO_LENGTH[cmd as usize];
+        if fifo_len == -1 {
+            log::info!("SB: unemulated or undefined fifo command {:02X}", cmd);
+            self.dsp.fifo_ptr = 0;
+            return None;
+        } else if self.dsp.fifo_ptr != fifo_len as u8 {
+            return None;
+        }
+        let mut response: Option<BlasterResponse> = None;
+
+        match cmd {
+            0x10 => {
+                self.ldac.write((self.dsp.fifo[1] as u32) << 8);
+                self.rdac.write((self.dsp.fifo[1] as u32) << 8);
+            }
+            0x14 | 0x91 => {
+                self.dsp.dma_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_autoinit = 0;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                self.drq_w(1);
+                self.dsp.flags = 0;
+                self.dma16bit = false;
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x16 | 0x17 => {
+                self.dsp.adpcm_count = 0;
+                self.dsp.dma_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_autoinit = 0;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                self.drq_w(1);
+                self.dsp.flags = ADPCM2;
+                if cmd == 0x17 {
+                    self.dsp.adpcm_new_ref = true;
+                    self.dsp.adpcm_step = 0;
+                }
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x1c | 0x90 => {
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_autoinit = 1;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                self.drq_w(1);
+                self.dsp.flags = 0;
+                self.dma16bit = false;
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x24 => {
+                self.dsp.adc_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dsp.adc_transferred = 0;
+                self.dsp.dma_autoinit = 0;
+                self.drq_w(1);
+                log::info!("SB: ADC capture unimplemented");
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x34 => {
+                self.is_uart_midi = true;
+                self.is_uart_irq = false;
+            }
+            0x35 => {
+                self.is_uart_midi = true;
+                self.is_uart_irq = true;
+            }
+            0x36 | 0x37 => {
+                log::info!("timestamp MIDI mode not supported");
+            }
+            0x38 => {
+                self.is_onebyte_midi = true;
+            }
+            0x40 => {
+                self.dsp.frequency = 1000000 / (256 - self.dsp.fifo[1] as u32);
+                response = Some(BlasterResponse {
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x48 => {
+                self.dsp.dma_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+            }
+            0x74 | 0x75 => {
+                self.dsp.adpcm_count = 0;
+                self.dsp.dma_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_autoinit = 0;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                self.drq_w(1);
+                self.dsp.flags = ADPCM4;
+                if cmd == 0x75 {
+                    self.dsp.adpcm_new_ref = true;
+                    self.dsp.adpcm_step = 0;
+                }
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x76 | 0x77 => {
+                self.dsp.adpcm_count = 0;
+                self.dsp.dma_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_autoinit = 0;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                self.drq_w(1);
+                self.dsp.flags = ADPCM3;
+                if cmd == 0x77 {
+                    self.dsp.adpcm_new_ref = true;
+                    self.dsp.adpcm_step = 0;
+                }
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0x80 => {
+                self.dsp.flags = SILENCE;
+                self.dsp.play_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0xd0 => {
+                self.drq_w(0);
+                self.dsp.dma_throttled = false;
+                self.dsp.dma_timer_started = false;
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: false,
+                        id: self.timer_id,
+                    }),
+                    ..Default::default()
+                });
+            }
+            0xd1 => {
+                self.dsp.speaker_on = 1;
+            }
+            0xd3 => {
+                self.dsp.speaker_on = 0;
+            }
+            0xd8 => {
+                let data = if self.dsp.speaker_on != 0 { 0xff } else { 0x00 };
+                self.push_fifo_r(data);
+            }
+            0xe0 => {
+                self.clear_fifo_r();
+                self.push_fifo_r(self.dsp.fifo[1] ^ 0xff);
+            }
+            0xe1 => {
+                self.clear_fifo_r();
+                self.push_fifo_r((self.dsp.version >> 8) as u8);
+                self.push_fifo_r((self.dsp.version & 0xff) as u8);
+            }
+            0xe2 => {
+                self.dsp.prot_value +=
+                    (PROTECTION_MAGIC[self.dsp.prot_count as usize] ^ self.dsp.fifo[1]) as i32;
+                self.dsp.prot_count += 1;
+                self.dsp.prot_count &= 3;
+                self.dsp.adc_transferred = 0;
+                self.dsp.adc_length = 1;
+                self.dsp.wbuf_status = 0xFF;
+                self.dsp.dma_no_irq = true;
+                self.dack_out = (self.dsp.prot_value & 0xff) as u8;
+                self.drq_w(1);
+                response = Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                });
+            }
+            0xe4 => {
+                self.dsp.test_reg = self.dsp.fifo[1];
+            }
+            0xe8 => {
+                self.clear_fifo_r();
+                self.push_fifo_r(self.dsp.test_reg);
+            }
+            0xf2 => {
+                self.push_fifo_r(0xAA);
+                self.irq_w(1, IRQ_DMA8 as i32);
+                response = Some(BlasterResponse {
+                    do_irq: true,
+                    irq: self.irq,
+                    ..Default::default()
+                });
+            }
+            0xf3 => {
+                self.push_fifo_r(0xAA);
+                self.irq_w(1, IRQ_DMA16 as i32);
+                response = Some(BlasterResponse {
+                    do_irq: true,
+                    irq: self.irq,
+                    ..Default::default()
+                });
+            }
+            0xf8 => {
+                log::info!("SB: Unknown command write 0xf8");
+                self.push_fifo_r(0);
+            }
+            _ => {
+                response = self.process_sb2(cmd);
+                if response.is_none() {
+                    response = self.process_sb_pro2(cmd);
+                }
+                if response.is_none() {
+                    response = self.process_sb16(cmd);
+                }
+            }
+        }
+        self.dsp.fifo_ptr = 0;
+        response
+    }
+
+    #[inline]
+    fn process_sb2(&mut self, cmd: u8) -> Option<BlasterResponse> {
+        match cmd {
+            0x1f | 0x7d | 0x7f => {
+                self.dsp.adpcm_new_ref = true;
+                self.dsp.adpcm_step = 0;
+                self.dsp.adpcm_count = 0;
+                self.dsp.dma_length =
+                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_autoinit = 1;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                self.drq_w(1);
+                self.dsp.flags = match cmd {
+                    0x1f => ADPCM2,
+                    0x7d => ADPCM4,
+                    0x7f => ADPCM3,
+                    _ => 0,
+                };
+                Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                })
+            }
+            0xda => {
+                self.dsp.dma_autoinit = 0;
+                None
+            }
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn process_sb_pro2(&mut self, cmd: u8) -> Option<BlasterResponse> {
+        if cmd == 0xe3 {
+            self.clear_fifo_r();
+            for ch in COPYRIGHT {
+                self.push_fifo_r(*ch);
+            }
+            self.push_fifo_r(0x00);
+        }
+        None
+    }
+
+    #[inline]
+    fn process_sb16(&mut self, cmd: u8) -> Option<BlasterResponse> {
+        match cmd {
+            0x02 | 0x04 | 0x05 | 0x0e | 0x0f => {
+                if cmd == 0x0f {
+                    self.push_fifo_r(0);
+                }
+                log::info!("SB16: unimplemented ASP command");
+                None
+            }
+            0x41 => {
+                self.dsp.frequency = self.dsp.fifo[2] as u32 + ((self.dsp.fifo[1] as u32) << 8);
+                Some(BlasterResponse {
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                })
+            }
+            0x42 => {
+                self.dsp.adc_freq = self.dsp.fifo[2] as u32 + ((self.dsp.fifo[1] as u32) << 8);
+                Some(BlasterResponse {
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    ..Default::default()
+                })
+            }
+            0xd4 => {
+                self.drq_w(1);
+                Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    ..Default::default()
+                })
+            }
+            0xd5 => {
+                self.drq16_w(0);
+                self.dsp.dma_throttled = false;
+                self.dsp.dma_timer_started = false;
+                Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: false,
+                        id: self.timer_id,
+                    }),
+                    ..Default::default()
+                })
+            }
+            0xd6 => {
+                log::info!("SB: 16-bit dma resume");
+                None
+            }
+            0xd9 => {
+                self.dsp.dma_autoinit = 0;
+                None
+            }
+            0xb0 | 0xb2 | 0xb4 | 0xb6 | 0xc0 | 0xc2 | 0xc4 | 0xc6 | 0xb8 | 0xbe | 0xc8 | 0xce => {
+                let mode = self.dsp.fifo[1];
+                self.dsp.flags = 0;
+                self.dsp.dma_length =
+                    self.dsp.fifo[2] as u32 + ((self.dsp.fifo[3] as u32) << 8) + 1;
+                if (cmd & 0x04) != 0 {
+                    self.dsp.dma_autoinit = 1;
+                }
+                if (mode & 0x10) != 0 {
+                    self.dsp.flags |= SIGNED;
+                }
+                if (mode & 0x20) != 0 {
+                    self.dsp.flags |= STEREO;
+                }
+                if (cmd & 0xf0) == 0xb0 {
+                    self.dsp.flags |= SIXTEENBIT;
+                    self.dsp.dma_length <<= 1;
+                    self.dma16bit = true;
+                    self.drq16_w(1);
+                } else {
+                    self.dma16bit = false;
+                    self.drq_w(1);
+                }
+                self.dsp.dma_transferred = 0;
+                self.dsp.dma_timer_started = false;
+                self.dsp.dma_throttled = false;
+                let dreq_active = if (cmd & 0xf0) == 0xb0 {
+                    self.dreq_16bit
+                } else {
+                    self.dreq_8bit
+                };
+                Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: true,
+                        id: self.timer_id,
+                    }),
+                    needs_interval_update: true,
+                    interval_timer_id: self.timer_id,
+                    dma_dreq_active: dreq_active,
+                    ..Default::default()
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn irq_to_magic(irq: u8) -> u8 {
+        match irq {
+            2 | 9 => 1,
+            5 => 2,
+            7 => 4,
+            10 => 8,
+            _ => 2,
+        }
+    }
+
+    fn decode_adpcm(&mut self, sample: u8, size: i32) {
+        let mut dec_sample = self.dsp.adpcm_ref as i16;
+        match size {
+            2 => {
+                let index = ((sample & 1) | self.dsp.adpcm_step) as usize;
+                let sign: i16 = if (sample & 2) != 0 { -1 } else { 1 };
+                dec_sample += sign * ADPCM_2_TABLE[index] as i16;
+                self.dsp.adpcm_step = STEP_2_TABLE[index];
+            }
+            3 => {
+                let index = ((sample & 3) | self.dsp.adpcm_step) as usize;
+                let sign: i16 = if (sample & 4) != 0 { -1 } else { 1 };
+                dec_sample += sign * ADPCM_3_TABLE[index] as i16;
+                self.dsp.adpcm_step = STEP_3_TABLE[index];
+            }
+            4 => {
+                let index = ((sample & 7) | self.dsp.adpcm_step) as usize;
+                let sign: i16 = if (sample & 8) != 0 { -1 } else { 1 };
+                dec_sample += sign * ADPCM_4_TABLE[index] as i16;
+                self.dsp.adpcm_step = STEP_4_TABLE[index];
+            }
+            _ => {}
+        }
+
+        dec_sample = dec_sample.clamp(0, 255);
+        self.dsp.adpcm_ref = dec_sample as u8;
+        let v = (self.dsp.adpcm_ref as u32) << 8;
+        self.ldac.write(v);
+        self.rdac.write(v);
+    }
+
+    fn clear_fifo_r(&mut self) {
+        self.dsp.fifo_r = [0; FIFO_R_SIZE];
+        self.dsp.fifo_r_ptr = 0;
+        self.dsp.rbuf_status = 0x7F;
+    }
+
+    fn push_mpu401_response(&mut self, data: u8) {
+        let idx = self.recv_write;
+        self.recvring[idx] = data;
+        self.recv_write += 1;
+        if self.recv_write >= MIDI_RING_SIZE {
+            self.recv_write = 0;
+        }
+        self.rx_waiting += 1;
+    }
+}

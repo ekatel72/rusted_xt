@@ -1,9 +1,16 @@
 use crate::machine::modules::disk::BiosDisk;
 use crate::machine::{Machine, MachineConfig, MemoryType};
 use crate::sync_state::{EmuInputEvent, EmuInputKind, FrameBuffer};
-use crate::types::{WIN_HEIGHT, WIN_WIDTH};
+use crate::types::{SAMPLE_RATE, WIN_HEIGHT, WIN_WIDTH};
 use std::collections::VecDeque;
 use std::path::PathBuf;
+
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use crate::types::LOGGING_ENABLED;
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
 
 const DEFAULT_SCREEN_WIDTH: u32 = WIN_WIDTH;
 const DEFAULT_SCREEN_HEIGHT: u32 = WIN_HEIGHT;
@@ -133,22 +140,73 @@ impl EmuCore {
     }
 
     pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
-        let mut samples: Vec<f32> = self.inner.data_bus.drain_pcspeaker_samples();
+        let mut out: Vec<f32> = self.inner.data_bus.drain_pcspeaker_samples();
+        if out.is_empty() {
+            return out;
+        }
+        let frames = (out.len() / 2) & !1;
+
         if self.inner.mix_blaster() {
-            let blaster_samples = self.inner.data_bus.drain_blaster_samples(samples.len());
-            for i in 0..samples.len() {
-                samples[i] += blaster_samples[i];
+            let blaster_sr = self.inner.data_bus.blaster_samplerate();
+            if blaster_sr > 0.0 {
+                let blaster_frames =
+                    ((frames as f64) * (blaster_sr / SAMPLE_RATE)).max(1.0) as usize;
+                let blaster = self.inner.data_bus.drain_blaster_samples(blaster_frames);
+                let resampled = if blaster.len() == frames * 2 {
+                    blaster
+                } else {
+                    Self::resample_stereo_linear(&blaster, frames * 2)
+                };
+                let len = resampled.len().min(out.len());
+                for i in 0..len {
+                    out[i] += resampled[i];
+                }
             }
         }
+
         if self.inner.mix_opl() {
             let opl3 = self.inner.opl3_mut();
-            let mut buf = vec![0.0f32; samples.len()];
-            opl3.generate_stream(&mut buf);
-            for i in 0..samples.len() {
-                samples[i] += buf[i];
+            let mut mono = vec![0.0f32; frames];
+            opl3.generate_stream(&mut mono);
+            for i in 0..frames {
+                let s = mono[i];
+                out[i * 2] += s;
+                out[i * 2 + 1] += s;
             }
         }
-        samples
+
+        out
+    }
+
+    fn resample_stereo_linear(input: &[f32], output_samples: usize) -> Vec<f32> {
+        if input.is_empty() {
+            return vec![0.0f32; output_samples];
+        }
+        if input.len() >= output_samples {
+            return input[..output_samples].to_vec();
+        }
+        let mut out = Vec::with_capacity(output_samples);
+        let in_len = input.len();
+        let out_len = output_samples;
+        let ch = 2usize;
+        let in_frames = in_len / ch;
+        let out_frames = out_len / ch;
+        if in_frames <= 1 {
+            return input[..in_len.min(out_len)].to_vec();
+        }
+        let ratio = (in_frames - 1) as f64 / out_frames.max(1) as f64;
+        for i in 0..out_frames {
+            let src_pos = i as f64 * ratio;
+            let src_idx = src_pos as usize;
+            let frac = src_pos - src_idx as f64;
+            let src_next = (src_idx + 1).min(in_frames - 1);
+            for c in 0..ch {
+                let v0 = input[src_idx * ch + c] as f64;
+                let v1 = input[src_next * ch + c] as f64;
+                out.push((v0 * (1.0 - frac) + v1 * frac) as f32);
+            }
+        }
+        out
     }
 }
 

@@ -207,6 +207,7 @@ impl I8237A {
         };
         self.chan[ch].page = (value as u32) << 16;
     }
+
     pub fn write_port(&mut self, portnum: u16, value: u8) {
         let ch_offset = if portnum >= 0xC0 { 4 } else { 0 };
         let addr = if portnum >= 0xC0 {
@@ -224,9 +225,6 @@ impl I8237A {
                     } else {
                         self.chan[ch].count = (self.chan[ch].count & 0xFF00) | value as u16;
                     }
-                    if ch_offset == 4 {
-                        self.chan[ch].addr <<= 1;
-                    }
                     self.chan[ch].reloadcount = self.chan[ch].count;
                 } else {
                     if self.flipflop != 0 {
@@ -235,6 +233,11 @@ impl I8237A {
                         self.chan[ch].addr = (self.chan[ch].addr & 0xFF00) | value as u32;
                     }
                     self.chan[ch].reloadaddr = self.chan[ch].addr;
+                    // 16-bit channel: convert word address to byte address after high byte is written
+                    if ch_offset == 4 && self.flipflop != 0 {
+                        self.chan[ch].addr <<= 1;
+                        self.chan[ch].reloadaddr <<= 1;
+                    }
                 }
                 self.flipflop ^= 1;
             }
@@ -259,7 +262,7 @@ impl I8237A {
                 self.chan[idx].autoinit = (value >> 4) & 1 as u8;
                 let base_inc: i32 = if value & 0x20 != 0 { -1 } else { 1 };
                 let inc: i32 = if idx >= 4 { base_inc * 2 } else { base_inc };
-                self.chan[idx].addrinc = inc as u32; // -2 -> 0xFFFFFFFE
+                self.chan[idx].addrinc = inc as u32;
             }
             0x0C => {
                 //clear byte pointer flip flop

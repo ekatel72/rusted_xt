@@ -15,8 +15,10 @@ use std::{collections::VecDeque, path::PathBuf};
 const MIN_KEY_SPACING_MS: f64 = 2.0;
 
 #[cfg(debug_assertions)]
+#[allow(unused)]
 use crate::types::LOGGING_ENABLED;
 #[cfg(debug_assertions)]
+#[allow(unused)]
 use std::sync::atomic::Ordering;
 
 impl Machine {
@@ -474,78 +476,76 @@ impl Machine {
             let req = match callee {
                 TimerCalleeId::Blaster => {
                     self.data_bus.sync_blaster_dma_mask();
-                    let res = self.data_bus.blaster_tick();
                     let dma16bit = self.data_bus.is_blaster_dma16bit();
                     let active_dmachan = if dma16bit {
                         self.data_bus.blaster_dma16chan()
                     } else {
                         self.data_bus.blaster_dmachan()
                     };
-                    self.data_bus
-                        .i8237_set_dreq(active_dmachan, res.dma_dreq_active);
 
-                    if res.needs_memory_fill {
-                        let can = self.data_bus.i8237_can_transfer(active_dmachan);
-                        if can {
-                            let addr = self.data_bus.i8237_next_write_address(active_dmachan);
-                            self.data_bus.write8(addr, res.write_value);
-                        }
-                    }
-
-                    if res.needs_sample_fill {
-                        let stereo = self.data_bus.is_blaster_stereo();
-                        let channels = if stereo { 2 } else { 1 };
-                        for _ch_idx in 0..channels {
-                            let can = self.data_bus.i8237_can_transfer(active_dmachan);
-                            if can {
-                                if dma16bit {
-                                    let addr =
-                                        self.data_bus.i8237_next_read_address(active_dmachan);
-                                    let raw = self.data_bus.read16(addr);
-                                    let sample = if self.data_bus.is_blaster_signed() {
-                                        raw as i16
-                                    } else {
-                                        (raw as i32 - 32768) as i16
-                                    };
-                                    self.data_bus.push_blaster_sample(sample);
-                                } else {
-                                    let addr =
-                                        self.data_bus.i8237_next_read_address(active_dmachan);
-                                    let raw = self.data_bus.read8(addr);
-                                    let mut sample = raw as i16;
-                                    if self.data_bus.is_blaster_signed() {
-                                        sample = (sample as i8) as i16;
-                                        sample *= 256;
-                                    } else {
-                                        sample -= 128;
-                                        sample *= 256;
-                                    }
-                                    self.data_bus.push_blaster_sample(sample);
+                    if self.data_bus.i8237_can_transfer(active_dmachan) {
+                        let is_stereo = self.data_bus.is_blaster_stereo();
+                        let dma_loops = if dma16bit {
+                            if is_stereo {
+                                2
+                            } else {
+                                1
+                            }
+                        } else {
+                            if is_stereo {
+                                2
+                            } else {
+                                1
+                            }
+                        };
+                        for _ in 0..dma_loops {
+                            if dma16bit {
+                                let addr = self.data_bus.i8237_next_read_address(active_dmachan);
+                                let raw = self.data_bus.read16(addr);
+                                let dack_res = self.data_bus.blaster_dack16_w(raw);
+                                self.data_bus
+                                    .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
+                                if dack_res.do_irq {
+                                    self.data_bus.pic8259_doirq(dack_res.irq);
                                 }
+                            } else {
+                                let addr = self.data_bus.i8237_next_read_address(active_dmachan);
+                                let raw = self.data_bus.read8(addr);
+                                let dack_res = self.data_bus.blaster_dack_w(raw);
+                                self.data_bus
+                                    .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
+                                if dack_res.do_irq {
+                                    self.data_bus.pic8259_doirq(dack_res.irq);
+                                }
+                            }
+                            if !self.data_bus.i8237_can_transfer(active_dmachan) {
+                                break;
                             }
                         }
                     }
 
-                    let mut notify_res = None;
+                    let tick_res = self.data_bus.blaster_tick();
+                    self.data_bus
+                        .i8237_set_dreq(active_dmachan, tick_res.dma_dreq_active);
+
                     if self.data_bus.i8237_is_terminal_count(active_dmachan) {
-                        notify_res = Some(self.data_bus.blaster_notify_dma_tc(active_dmachan));
                         self.data_bus.i8237_clear_terminal_count(active_dmachan);
-                    }
-
-                    if res.do_irq {
-                        let irq = self.data_bus.blaster_irq();
-                        self.data_bus.pic8259_doirq(irq);
-                    }
-
-                    if let Some(tc_res) = notify_res {
+                        let tc_res = self.data_bus.blaster_notify_dma_tc();
                         if tc_res.do_irq {
-                            let irq = self.data_bus.blaster_irq();
-                            self.data_bus.pic8259_doirq(irq);
+                            self.data_bus.pic8259_doirq(tc_res.irq);
                         }
-                        tc_res.timer_request
-                    } else {
-                        res.timer_request
                     }
+                    if tick_res.do_irq {
+                        self.data_bus.pic8259_doirq(tick_res.irq);
+                    }
+                    if let Some(t_req) = tick_res.timer_request {
+                        if t_req.enabled {
+                            self.data_bus.timing_timer_enable(t_req.id);
+                        } else {
+                            self.data_bus.timing_timer_disable(t_req.id);
+                        }
+                    }
+                    None
                 }
                 TimerCalleeId::I8253 => {
                     let res = self.data_bus.pit8253_tick();

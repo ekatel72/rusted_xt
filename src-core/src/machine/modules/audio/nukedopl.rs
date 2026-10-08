@@ -8,6 +8,17 @@ use crate::{
 };
 use core::cmp::{max, min};
 
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use crate::types::LOGGING_ENABLED;
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
+
+pub const OPL3_NUM_PORTS: usize = 4;
+pub const OPL2_NUM_PORTS: usize = 2;
+pub const SB_OPL2_BASE_OFFSET: u16 = 0x8;
+const ADLIB_BASE_PORT: u16 = 0x388;
 const NUM_SLOTS: usize = 36;
 pub(crate) const NUM_CHANNELS: usize = 18;
 const OPL_CYCLES_PER_SAMPLE: u64 = 288;
@@ -43,7 +54,6 @@ const OPL_WRITEBUF_SIZE: u32 = 1024;
 const OPL_WRITEBUF_DELAY: u64 = 2;
 const RSM_FRAC: u32 = 10;
 const KSLSHIFT: [u8; 4] = [8, 1, 2, 0];
-const NUM_PORTS: usize = 4;
 const KSLROM: [u8; 16] = [
     0, 32, 40, 45, 48, 51, 53, 55, 56, 58, 59, 60, 61, 62, 63, 64,
 ];
@@ -237,6 +247,7 @@ pub struct Opl3 {
     writebuf: [_Opl3Writebuf; OPL_WRITEBUF_SIZE as usize],
     data4: u8,
     port: u16,
+    sb_base_port: u16,
     // Timer state
     timer1_preset: u8,
     timer2_preset: u8,
@@ -291,6 +302,7 @@ impl Opl3 {
             writebuf: std::array::from_fn(|_| _Opl3Writebuf::default()),
             data4: 0,
             port: 0,
+            sb_base_port: ADLIB_BASE_PORT,
             timer1_preset: 0,
             timer2_preset: 0,
             timer1_counter: 0,
@@ -307,24 +319,53 @@ impl Opl3 {
         }
     }
 
-    pub fn port_ranges() -> (PortsPair, PortsPair) {
-        let start: u16 = 0x388;
-        let range = start..(start + NUM_PORTS as u16);
-        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Opl3Read);
-        let write8_pair: PortsPair = (range, PortsCalleeId::Opl3Write);
+    pub fn adlib_port_ranges() -> (PortsPair, PortsPair) {
+        let start: u16 = ADLIB_BASE_PORT;
+        let range = start..(start + OPL3_NUM_PORTS as u16);
+        let read8_pair: PortsPair = (range.clone(), PortsCalleeId::AdlibRead);
+        let write8_pair: PortsPair = (range, PortsCalleeId::AdlibWrite);
         (read8_pair, write8_pair)
     }
 
-    pub fn init(&mut self) {
+    pub fn sb_port_ranges(base: u16) -> ((PortsPair, PortsPair), (PortsPair, PortsPair)) {
+        let start: u16 = base;
+        let range = start..(start + OPL3_NUM_PORTS as u16);
+        let opl3_read8_pair: PortsPair = (range.clone(), PortsCalleeId::SbOpl3Read);
+        let opl3_write8_pair: PortsPair = (range, PortsCalleeId::SbOpl3Write);
+        let start = base + SB_OPL2_BASE_OFFSET;
+        let range = start..(start + OPL2_NUM_PORTS as u16);
+        let opl2_read8_pair: PortsPair = (range.clone(), PortsCalleeId::SbOpl2Read);
+        let opl2_write8_pair: PortsPair = (range, PortsCalleeId::SbOpl2Write);
+        (
+            (opl3_read8_pair, opl3_write8_pair),
+            (opl2_read8_pair, opl2_write8_pair),
+        )
+    }
+
+    pub fn init(&mut self, sb_base_port: Option<u16>) {
+        if let Some(port) = sb_base_port {
+            self.sb_base_port = port;
+        }
         self.reset(SAMPLE_RATE as u32);
     }
 
     pub fn write(&mut self, portnum: u16, value: u8) {
-        match portnum {
-            0x388 | 0x38A => {
-                self.port = (value as u16) | if portnum == 0x38A { 0x100 } else { 0 };
+        let offset = if portnum >= ADLIB_BASE_PORT {
+            portnum - ADLIB_BASE_PORT
+        } else {
+            let mut offset = portnum - self.sb_base_port;
+            if offset >= SB_OPL2_BASE_OFFSET
+                && offset < (SB_OPL2_BASE_OFFSET + OPL2_NUM_PORTS as u16)
+            {
+                offset -= SB_OPL2_BASE_OFFSET;
             }
-            0x389 | 0x38B => {
+            offset
+        };
+        match offset {
+            0 | 2 => {
+                self.port = (value as u16) | if offset == 2 { 0x100 } else { 0 };
+            }
+            1 | 3 => {
                 let port = self.port;
                 if port == 0x04 {
                     self.data4 = value;

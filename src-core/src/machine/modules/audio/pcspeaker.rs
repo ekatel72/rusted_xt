@@ -3,6 +3,13 @@ use std::collections::VecDeque;
 use crate::machine::chipset::pit8253::Transition;
 use crate::types::{FPS, SAMPLE_RATE};
 
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use crate::types::LOGGING_ENABLED;
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
+
 pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
