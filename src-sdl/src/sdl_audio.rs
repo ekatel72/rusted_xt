@@ -9,6 +9,10 @@ use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use rusted_xt_core::types::LOGGING_ENABLED;
+
 const RING_BUFFER_SIZE: usize = 8192;
 
 /// Lock-free audio ring buffer with single producer and single consumer.
@@ -74,6 +78,7 @@ impl AudioRingBuffer {
         let cap = data.len();
         let available = if w >= r { w - r } else { cap - (r - w) };
         let to_read = out.len().min(available);
+
         for i in 0..to_read {
             out[i] = data[(r + i) % cap];
         }

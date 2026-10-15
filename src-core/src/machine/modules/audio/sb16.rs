@@ -5,16 +5,22 @@ use std::collections::VecDeque;
 use crate::types::LOGGING_ENABLED;
 use crate::{
     machine::{
-        modules::audio::nukedopl::{OPL2_NUM_PORTS, OPL3_NUM_PORTS, SB_OPL2_BASE_OFFSET},
+        modules::audio::{
+            nukedopl::{OPL2_NUM_PORTS, OPL3_NUM_PORTS, SB_OPL2_BASE_OFFSET},
+            processor::{AudioProcessor, FilterMode},
+        },
         PortsCalleeId, PortsPair, Timing,
     },
-    types::{Timer, TimerCalleeId, TimerRequest},
+    types::{Timer, TimerCalleeId, TimerRequest, SAMPLE_RATE},
 };
 #[cfg(debug_assertions)]
 #[allow(unused)]
 use std::sync::atomic::Ordering;
 
-const DSP_NUM_PORTS: usize = 12;
+pub const BLASTER_INTERVAL: u64 = 22050;
+pub const DEFAULT_SAMPLE_RATE: f64 = BLASTER_INTERVAL as f64 / 2.0;
+const DSP_NUM_PORTS_LOW: u16 = 4;
+const DSP_NUM_PORTS_HIGH: u16 = 6;
 const MPU_NUM_PORTS: usize = 2;
 const MIDI_RING_SIZE: usize = 2048;
 const FIFO_SIZE: usize = 16;
@@ -70,7 +76,14 @@ const STEP_4_TABLE: [u8; 32] = [
 ];
 
 const COPYRIGHT: &[u8] = b"COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992.";
-const ALL_OUTPUTS: i32 = 65535;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DspMode {
+    Idle,
+    DmaActive,
+    DmaDraining,
+    DirectDac,
+}
 
 #[derive(Default)]
 pub struct BlasterReadResponse {
@@ -93,41 +106,41 @@ pub struct BlasterResponse {
 }
 
 struct Sb8DspState {
-    pub reset_state: u8, // 0=NORMAL, 1=RESET, 2=RESET_WAIT
-    pub rbuf_status: u8,
-    pub wbuf_status: u8,
-    pub fifo: [u8; FIFO_SIZE],
-    pub fifo_r: [u8; FIFO_R_SIZE],
-    pub fifo_ptr: u8,
-    pub fifo_r_ptr: u8,
-    pub version: u16,
-    pub test_reg: u8,
-    pub speaker_on: u8,
-    pub dma_no_irq: bool,
-    pub prot_count: u32,
-    pub prot_value: i32,
-    pub frequency: u32,
-    pub adc_freq: u32,
-    pub dma_length: u32,
-    pub dma_transferred: u32,
-    pub adc_length: u32,
-    pub adc_transferred: u32,
-    pub play_length: u32,
-    pub dma_autoinit: u8,
-    pub data: [u8; 128],
-    pub d_wptr: u8,
-    pub d_rptr: u8,
-    pub dma_timer_started: bool,
-    pub dma_throttled: bool,
-    pub flags: u8,
-    pub irq_active: u8,
-    pub adpcm_new_ref: bool,
-    pub adpcm_ref: u8,
-    pub adpcm_step: u8,
-    pub adpcm_count: u8,
-    pub write_status_busy: bool,
-    pub last_read_byte: u8,
-    pub write_status_busy_counter: u8,
+    reset_state: u8, // 0=NORMAL, 1=RESET, 2=RESET_WAIT
+    rbuf_status: u8,
+    wbuf_status: u8,
+    fifo: [u8; FIFO_SIZE],
+    fifo_r: [u8; FIFO_R_SIZE],
+    fifo_ptr: u8,
+    fifo_r_ptr: u8,
+    version: u16,
+    test_reg: u8,
+    speaker_on: u8,
+    dma_no_irq: bool,
+    prot_count: u32,
+    prot_value: i32,
+    frequency: u32,
+    adc_freq: u32,
+    dma_length: u32,
+    dma_transferred: u32,
+    adc_length: u32,
+    adc_transferred: u32,
+    play_length: u32,
+    dma_autoinit: u8,
+    data: [u8; 128],
+    d_wptr: u8,
+    d_rptr: u8,
+    dma_timer_started: bool,
+    dma_throttled: bool,
+    flags: u8,
+    irq_active: u8,
+    adpcm_new_ref: bool,
+    adpcm_ref: u8,
+    adpcm_step: u8,
+    adpcm_count: u8,
+    write_status_busy: bool,
+    last_read_byte: u8,
+    write_status_busy_counter: u8,
 }
 
 impl Sb8DspState {
@@ -146,7 +159,7 @@ impl Sb8DspState {
             dma_no_irq: false,
             prot_count: 0,
             prot_value: 0,
-            frequency: 0,
+            frequency: DEFAULT_SAMPLE_RATE as u32,
             adc_freq: 0,
             dma_length: 0,
             dma_transferred: 0,
@@ -170,84 +183,145 @@ impl Sb8DspState {
             write_status_busy_counter: 0,
         }
     }
-}
 
-#[derive(Default)]
-struct Sb16Mixer {
-    pub data: u8,
-    pub status: u8,
-    pub main_vol: [u8; 2],
-    pub dac_vol: [u8; 2],
-    pub fm_vol: [u8; 2],
-    pub cd_vol: [u8; 2],
-    pub line_vol: [u8; 2],
-    pub mic_vol: u8,
-    pub pc_speaker_vol: u8,
-    pub output_ctl: u8,
-    pub input_ctl: [u8; 2],
-    pub input_gain: [u8; 2],
-    pub output_gain: [u8; 2],
-    pub agc: u8,
-    pub treble: [u8; 2],
-    pub bass: [u8; 2],
-    pub irq_setup: u8,
-    pub dma_setup: u8,
-}
-
-impl Sb16Mixer {
-    fn new() -> Sb16Mixer {
-        Sb16Mixer::default()
+    pub fn set_frequency(&mut self, value: u32) {
+        self.frequency = value;
     }
 }
 
+#[derive(Default)]
 struct DacDevice {
-    pub curval: f32,
-    pub gain: f32,
-    pub range_min: f32,
-    pub range_max: f32,
-    pub value_map: Vec<f32>,
-    pub sample_buffer: VecDeque<f32>,
+    cur_val_l: f32,
+    cur_val_r: f32,
+    sample_buffer_l: VecDeque<f32>,
+    sample_buffer_r: VecDeque<f32>,
+    last_ddac_cycle: u64,
+    last_ddac_val_l: f32,
+    last_ddac_val_r: f32,
+    cycles_per_sample: f64,
+    ddac_frac: f64,
+    ddac_timeout_cycle: u64,
 }
 
 impl DacDevice {
     pub fn new() -> DacDevice {
         DacDevice {
-            curval: 0.0,
-            gain: 0.0,
-            range_min: -1.0,
-            range_max: 1.0,
-            value_map: Vec::new(),
-            sample_buffer: VecDeque::new(),
+            cur_val_l: 0.0,
+            cur_val_r: 0.0,
+            sample_buffer_l: VecDeque::new(),
+            sample_buffer_r: VecDeque::new(),
+            last_ddac_cycle: 0,
+            last_ddac_val_l: 0.0,
+            last_ddac_val_r: 0.0,
+            cycles_per_sample: 800.0 / SAMPLE_RATE,
+            ddac_frac: 0.0,
+            ddac_timeout_cycle: 0,
         }
     }
 
-    pub fn write(&mut self, value: u32) {
-        let s = (value as i32 - 0x8000) as f32 / 32768.0;
-        self.sample_buffer.push_back(s);
+    pub fn set_cpu_freq_hz(&mut self, cpu_freq_hz: u64) {
+        self.cycles_per_sample = cpu_freq_hz as f64 / SAMPLE_RATE;
+        self.ddac_timeout_cycle = cpu_freq_hz / 2;
     }
 
-    pub fn drain_samples(&mut self, count: usize) -> Vec<f32> {
-        let mut out = Vec::with_capacity(count);
-        for _ in 0..count {
-            out.push(self.sample_buffer.pop_front().unwrap_or(0.0));
+    pub fn write(&mut self, value_l: u32, value_r: u32) {
+        let l = (value_l as i32 - 0x8000) as f32 / 32768.0;
+        let r = (value_r as i32 - 0x8000) as f32 / 32768.0;
+        self.cur_val_l = l;
+        self.cur_val_r = r;
+    }
+
+    pub fn push_value(&mut self, value_l: u32, value_r: u32) {
+        self.write(value_l, value_r);
+        self.sample_buffer_l.push_back(self.cur_val_l);
+        self.sample_buffer_r.push_back(self.cur_val_r);
+    }
+
+    pub fn push_dac_value(&mut self, cycle: u64, sample_l: u32, sample_r: u32) {
+        self.write(sample_l, sample_r);
+        let (new_l, new_r) = self.cur_val();
+
+        if self.last_ddac_cycle != 0 && self.cycles_per_sample > 0.0 {
+            let elapsed_cycles = cycle.saturating_sub(self.last_ddac_cycle);
+            let exact = elapsed_cycles as f64 / self.cycles_per_sample;
+            self.ddac_frac += exact;
+            let num_samples = self.ddac_frac as usize;
+            self.ddac_frac -= num_samples as f64;
+
+            if num_samples > 0 {
+                let step_l = (new_l - self.last_ddac_val_l) / num_samples as f32;
+                let step_r = (new_r - self.last_ddac_val_r) / num_samples as f32;
+                for i in 0..num_samples {
+                    self.sample_buffer_l
+                        .push_back(self.last_ddac_val_l + step_l * i as f32);
+                    self.sample_buffer_r
+                        .push_back(self.last_ddac_val_r + step_r * i as f32);
+                }
+            } else {
+                self.sample_buffer_l.push_back(new_l);
+                self.sample_buffer_r.push_back(new_r);
+                self.ddac_frac -= 1.0;
+            }
         }
-        out
+
+        self.last_ddac_cycle = cycle;
+        self.last_ddac_val_l = new_l;
+        self.last_ddac_val_r = new_r;
     }
 
-    pub fn set_output_range(&mut self, range_min: f32, range_max: f32) {
-        self.range_min = range_min;
-        self.range_max = range_max;
+    pub fn drain_samples(&mut self) -> (Vec<f32>, Vec<f32>) {
+        (
+            std::mem::take(&mut self.sample_buffer_l)
+                .into_iter()
+                .collect(),
+            std::mem::take(&mut self.sample_buffer_r)
+                .into_iter()
+                .collect(),
+        )
     }
 
-    fn set_output_gain(&mut self, outputnum: i32, gain: f32) {}
+    pub fn reset_ddac_state(&mut self, curr_cycles: u64) {
+        self.last_ddac_cycle = curr_cycles;
+        self.last_ddac_val_l = 0.0;
+        self.last_ddac_val_r = 0.0;
+    }
 
-    fn update(&mut self) {}
+    pub fn flush_ddac(&mut self, current_cycle: u64) {
+        if self.last_ddac_cycle == 0 || self.cycles_per_sample == 0.0 {
+            return;
+        }
+        let elapsed_cycles = current_cycle.saturating_sub(self.last_ddac_cycle);
+        let exact = elapsed_cycles as f64 / self.cycles_per_sample;
+        self.ddac_frac += exact;
+        let num_samples = self.ddac_frac as usize;
+        self.ddac_frac -= num_samples as f64;
+
+        for _ in 0..num_samples {
+            self.sample_buffer_l.push_back(self.last_ddac_val_l);
+            self.sample_buffer_r.push_back(self.last_ddac_val_r);
+        }
+    }
+
+    pub fn clear_buffers(&mut self) {
+        self.sample_buffer_l.clear();
+        self.sample_buffer_r.clear();
+        self.ddac_frac = 0.0;
+    }
+
+    pub fn cur_val(&self) -> (f32, f32) {
+        (self.cur_val_l, self.cur_val_r)
+    }
+
+    pub fn ddac_timeout(&self, curr_cycles: u64) -> bool {
+        curr_cycles.saturating_sub(self.last_ddac_cycle) > self.ddac_timeout_cycle
+    }
 }
 
 pub struct SbDevice {
     dsp: Sb8DspState,
+    dsp_mode: DspMode,
     dack_out: u8,
-    is_onebyte_midi: bool, //TODO: is_*でなくhas_*?
+    is_onebyte_midi: bool,
     is_uart_midi: bool,
     is_uart_irq: bool,
     is_mpu_midi: bool,
@@ -260,9 +334,7 @@ pub struct SbDevice {
     recv_read: usize,
     recv_write: usize,
     tx_busy: bool,
-    mixer: Sb16Mixer,
-    ldac: DacDevice,
-    rdac: DacDevice,
+    dac: DacDevice,
     irq: u8,
     dmachan: u8,
     dma16chan: u8,
@@ -272,12 +344,15 @@ pub struct SbDevice {
     dreq_8bit: bool,
     dreq_16bit: bool,
     mpu_base: u16,
+    direct_dac_last_update_cycle: u64,
+    processor: AudioProcessor,
 }
 
 impl SbDevice {
     pub fn new() -> SbDevice {
         SbDevice {
             dsp: Sb8DspState::new(),
+            dsp_mode: DspMode::Idle,
             dack_out: 0,
             is_onebyte_midi: false,
             is_uart_midi: false,
@@ -292,9 +367,7 @@ impl SbDevice {
             recv_read: 0,
             recv_write: 0,
             tx_busy: false,
-            mixer: Sb16Mixer::new(),
-            ldac: DacDevice::new(),
-            rdac: DacDevice::new(),
+            dac: DacDevice::new(),
             irq: 5,
             dmachan: 0,
             dma16chan: 0,
@@ -304,6 +377,8 @@ impl SbDevice {
             dreq_8bit: false,
             dreq_16bit: false,
             mpu_base: 0x330,
+            direct_dac_last_update_cycle: 0,
+            processor: AudioProcessor::new(),
         }
     }
 
@@ -313,7 +388,7 @@ impl SbDevice {
         self.irq = irq;
         self.dma16bit = dma16 >= 5 && dma16 <= 7;
         self.dsp.version = 0x0405; // SB16 DSP version
-        self.mixer.irq_setup = SbDevice::irq_to_magic(irq);
+        self.processor.set_irq_setup(SbDevice::irq_to_magic(irq));
         let mut dma81 = 0u8;
         if dma < 4 {
             dma81 |= 1 << dma;
@@ -321,10 +396,10 @@ impl SbDevice {
         if dma16 >= 5 && dma16 <= 7 {
             dma81 |= 1 << dma16;
         }
-        self.mixer.dma_setup = dma81;
-        self.reset_mixer();
+        self.processor.set_dma_setup(dma81);
+        self.processor.reset_mixer();
         let timer = Timer {
-            interval: 22050,
+            interval: BLASTER_INTERVAL,
             previous: 0,
             callee_id: TimerCalleeId::Blaster,
             enabled: false,
@@ -332,15 +407,18 @@ impl SbDevice {
         };
         let timer_id = timing.add_timer(timer);
         self.timer_id = timer_id;
+        self.dsp_mode = DspMode::Idle;
+        self.dac.set_cpu_freq_hz(timing.freq());
+        self.direct_dac_last_update_cycle = 0;
     }
 
     pub fn dsp_port_ranges(base: u16) -> ((PortsPair, PortsPair), (PortsPair, PortsPair)) {
         let start: u16 = base + OPL3_NUM_PORTS as u16;
-        let range = start..(start + 4);
+        let range = start..(start + DSP_NUM_PORTS_LOW);
         let read8_pair1: PortsPair = (range.clone(), PortsCalleeId::BlasterRead1);
         let write8_pair1: PortsPair = (range, PortsCalleeId::BlasterWrite1);
         let start: u16 = base + (SB_OPL2_BASE_OFFSET + OPL2_NUM_PORTS as u16);
-        let range = start..(start + 6);
+        let range = start..(start + DSP_NUM_PORTS_HIGH);
         let read8_pair2: PortsPair = (range.clone(), PortsCalleeId::BlasterRead2);
         let write8_pair2: PortsPair = (range, PortsCalleeId::BlasterWrite2);
         ((read8_pair1, write8_pair1), (read8_pair2, write8_pair2))
@@ -387,7 +465,7 @@ impl SbDevice {
         res
     }
 
-    pub fn write(&mut self, portnum: u16, value: u8) -> Option<BlasterResponse> {
+    pub fn write(&mut self, portnum: u16, value: u8, cycles: u64) -> Option<BlasterResponse> {
         let res = match portnum {
             0x224 | 0x225 => {
                 let offset = portnum - 0x224;
@@ -403,7 +481,7 @@ impl SbDevice {
             }
             0x22c | 0x22d => {
                 let offset = portnum - 0x22c;
-                self.write_dsp_cmd(offset, value)
+                self.write_dsp_cmd(offset, value, cycles)
             }
             0x22e | 0x22f => {
                 let offset = portnum - 0x22e;
@@ -456,52 +534,48 @@ impl SbDevice {
         }
     }
 
-    pub fn samplerate(&self) -> f64 {
-        self.dsp.frequency as f64
-    }
-
     pub fn tick(&mut self) -> BlasterResponse {
         let mut response = BlasterResponse::default();
         match self.dsp.flags {
             0 => {
                 let rptr = self.dsp.d_rptr as usize;
-                self.ldac.write((self.dsp.data[rptr] as u32) << 8);
-                self.rdac.write((self.dsp.data[rptr] as u32) << 8);
+                let sample = (self.dsp.data[rptr] as u32) << 8;
+                self.dac.push_value(sample, sample);
                 self.dsp.data[rptr] = 0x80;
                 self.dsp.d_rptr += 1;
             }
             SIGNED => {
                 let rptr = self.dsp.d_rptr as usize;
-                self.ldac.write((self.dsp.data[rptr] as u32 ^ 0x80) << 8);
-                self.rdac.write((self.dsp.data[rptr] as u32 ^ 0x80) << 8);
+                let sample = (self.dsp.data[rptr] as u32 ^ 0x80) << 8;
+                self.dac.push_value(sample, sample);
                 self.dsp.data[rptr] = 0x00;
                 self.dsp.d_rptr += 1;
             }
             STEREO => {
                 let rptr = self.dsp.d_rptr as usize;
-                self.ldac.write((self.dsp.data[rptr] as u32) << 8);
+                let lsample = (self.dsp.data[rptr] as u32) << 8;
                 self.dsp.data[rptr] = 0x80;
                 let next_idx = (rptr + 1) & 0x7F;
-                self.rdac.write((self.dsp.data[next_idx] as u32) << 8);
+                let rsample = (self.dsp.data[next_idx] as u32) << 8;
+                self.dac.push_value(lsample, rsample);
                 self.dsp.data[next_idx] = 0x80;
                 self.dsp.d_rptr += 2;
             }
             SIGNED_STEREO => {
                 let rptr = self.dsp.d_rptr as usize;
-                self.ldac.write((self.dsp.data[rptr] as u32 ^ 0x80) << 8);
+                let lsample = (self.dsp.data[rptr] as u32 ^ 0x80) << 8;
                 self.dsp.data[rptr] = 0x00;
                 let next_idx = (rptr + 1) & 0x7F;
-                self.rdac
-                    .write((self.dsp.data[next_idx] as u32 ^ 0x80) << 8);
+                let rsample = (self.dsp.data[next_idx] as u32 ^ 0x80) << 8;
+                self.dac.push_value(lsample, rsample);
                 self.dsp.data[next_idx] = 0x00;
                 self.dsp.d_rptr += 2;
             }
             SIXTEENBIT => {
                 let rptr = self.dsp.d_rptr as usize;
                 let next_idx = (rptr + 1) & 0x7F;
-                let lsample = self.dsp.data[rptr] as u32 | ((self.dsp.data[next_idx] as u32) << 8);
-                self.ldac.write(lsample);
-                self.rdac.write(lsample);
+                let sample = self.dsp.data[rptr] as u32 | ((self.dsp.data[next_idx] as u32) << 8);
+                self.dac.push_value(sample, sample);
                 self.dsp.data[rptr] = 0x80;
                 self.dsp.data[next_idx] = 0x80;
                 self.dsp.d_rptr += 2;
@@ -511,9 +585,8 @@ impl SbDevice {
                 let next_idx = (rptr + 1) & 0x7F;
                 let sample_i16 =
                     (self.dsp.data[rptr] as i16) | ((self.dsp.data[next_idx] as i16) << 8);
-                let lsample = (sample_i16 as i32 + 32768) as u32;
-                self.ldac.write(lsample);
-                self.rdac.write(lsample);
+                let sample = (sample_i16 as i32 + 32768) as u32;
+                self.dac.push_value(sample, sample);
                 self.dsp.data[rptr] = 0x00;
                 self.dsp.data[next_idx] = 0x00;
                 self.dsp.d_rptr += 2;
@@ -526,8 +599,7 @@ impl SbDevice {
                 let next3_idx = (rptr + 3) & 0x7F;
                 let rsample =
                     self.dsp.data[next2_idx] as u32 | ((self.dsp.data[next3_idx] as u32) << 8);
-                self.ldac.write(lsample);
-                self.rdac.write(rsample);
+                self.dac.push_value(lsample, rsample);
                 self.dsp.data[rptr] = 0x80;
                 self.dsp.data[next_idx] = 0x80;
                 self.dsp.data[next2_idx] = 0x80;
@@ -545,8 +617,7 @@ impl SbDevice {
                 let rsample_i16 =
                     (self.dsp.data[next2_idx] as i16) | ((self.dsp.data[next3_idx] as i16) << 8);
                 let rsample = (rsample_i16 as i32 + 32768) as u32;
-                self.ldac.write(lsample);
-                self.rdac.write(rsample);
+                self.dac.push_value(lsample, rsample);
                 self.dsp.data[rptr] = 0x00;
                 self.dsp.data[next_idx] = 0x00;
                 self.dsp.data[next2_idx] = 0x00;
@@ -560,8 +631,7 @@ impl SbDevice {
                     self.dsp.d_rptr += 1;
                     self.dsp.adpcm_new_ref = false;
                     let v = (self.dsp.adpcm_ref as u32) << 8;
-                    self.ldac.write(v);
-                    self.rdac.write(v);
+                    self.dac.write(v, v);
                 }
                 let lsample = self.dsp.data[self.dsp.d_rptr as usize];
                 let cnt = self.dsp.adpcm_count;
@@ -593,8 +663,7 @@ impl SbDevice {
                     self.dsp.d_rptr += 1;
                     self.dsp.adpcm_new_ref = false;
                     let v = (self.dsp.adpcm_ref as u32) << 8;
-                    self.ldac.write(v);
-                    self.rdac.write(v);
+                    self.dac.write(v, v);
                 }
                 let lsample = self.dsp.data[self.dsp.d_rptr as usize];
                 let cnt = self.dsp.adpcm_count;
@@ -623,8 +692,7 @@ impl SbDevice {
                     self.dsp.d_rptr += 1;
                     self.dsp.adpcm_new_ref = false;
                     let v = (self.dsp.adpcm_ref as u32) << 8;
-                    self.ldac.write(v);
-                    self.rdac.write(v);
+                    self.dac.write(v, v);
                 }
                 let lsample = self.dsp.data[self.dsp.d_rptr as usize];
                 let cnt = self.dsp.adpcm_count;
@@ -685,52 +753,59 @@ impl SbDevice {
         response
     }
 
-    pub fn set_sample(&mut self, value: i16) {
-        log::info!("SbDevice::set_sample(0x{:02X})", value);
-        //TODO: impl
-        // self.sample_buffer.push_back(sample as f32 / 32768.0);
-    }
+    pub fn drain_samples(&mut self, output_frames: usize) -> Vec<f32> {
+        self.processor.update_filter_params(FilterMode::Dma);
+        let (lbuf, rbuf) = self.dac.drain_samples();
 
-    pub fn dmachan(&self) -> u8 {
-        self.dmachan
-    }
+        if self.dsp_mode == DspMode::DmaDraining && self.dac.sample_buffer_l.is_empty() {
+            self.set_dsp_mode(DspMode::Idle, 0);
+        }
+        let (lmain, rmain) = self.processor.main_volumes();
+        let (ldac_gain, rdac_gain) = self.processor.dac_volumes();
 
-    pub fn dma16chan(&self) -> u8 {
-        self.dma16chan
-    }
-
-    pub fn dma16bit(&self) -> bool {
-        self.dma16bit
-    }
-
-    pub fn signed(&self) -> bool {
-        (self.dsp.flags & SIGNED) != 0
-    }
-
-    pub fn stereo(&self) -> bool {
-        (self.dsp.flags & STEREO) != 0
-    }
-
-    pub fn set_dma_masked(&mut self, ch: u8, masked: bool) {
-        self.dma_masked[ch as usize] = masked;
-    }
-
-    pub fn drain_samples(&mut self, count: usize) -> Vec<f32> {
-        let lbuf = self.ldac.drain_samples(count);
-        let rbuf = self.rdac.drain_samples(count);
-        let lmain = self.mixer.main_vol[0] as f32 / 248.0;
-        let rmain = self.mixer.main_vol[1] as f32 / 248.0;
-        let ldac_gain = self.mixer.dac_vol[0] as f32 / 248.0;
-        let rdac_gain = self.mixer.dac_vol[1] as f32 / 248.0;
-
+        let count = lbuf.len();
         let mut out = Vec::with_capacity(count * 2);
         for i in 0..count {
-            let l = lbuf.get(i).copied().unwrap_or(0.0) * lmain * ldac_gain;
-            let r = rbuf.get(i).copied().unwrap_or(0.0) * rmain * rdac_gain;
+            let (cur_l, cur_r) = self.dac.cur_val();
+            let l = lbuf.get(i).copied().unwrap_or(cur_l) * lmain * ldac_gain;
+            let r = rbuf.get(i).copied().unwrap_or(cur_r) * rmain * rdac_gain;
+            let (l, r) = self.processor.apply_filters(l, r);
             out.push(l);
             out.push(r);
         }
-        out
+        AudioProcessor::resample_stereo_linear(&out, output_frames * 2)
+    }
+
+    pub fn drain_direct_dac_samples(
+        &mut self,
+        current_cpu_cycles: u64,
+        output_frames: usize,
+    ) -> Vec<f32> {
+        self.processor.update_filter_params(FilterMode::DirectDac);
+
+        if self.dac.ddac_timeout(current_cpu_cycles) {
+            self.set_dsp_mode(DspMode::Idle, current_cpu_cycles);
+            return vec![0.0f32; output_frames * 2];
+        }
+
+        self.dac.flush_ddac(current_cpu_cycles);
+        let (lbuf, rbuf) = self.dac.drain_samples();
+
+        let (lmain, rmain) = self.processor.main_volumes();
+        let (ldac_gain, rdac_gain) = self.processor.dac_volumes();
+
+        let count = lbuf.len();
+        let mut out: Vec<f32> = Vec::with_capacity(count * 2);
+        for i in 0..count {
+            let (cur_l, cur_r) = self.dac.cur_val();
+            let l = lbuf.get(i).copied().unwrap_or(cur_l) * lmain * ldac_gain;
+            let r = rbuf.get(i).copied().unwrap_or(cur_r) * rmain * rdac_gain;
+            let (l, r) = self.processor.apply_filters(l, r);
+            out.push(l);
+            out.push(r);
+        }
+        self.direct_dac_last_update_cycle = current_cpu_cycles;
+        AudioProcessor::resample_stereo_linear(&out, output_frames * 2)
     }
 
     pub fn dack_w(&mut self, data: u8) -> BlasterResponse {
@@ -751,6 +826,12 @@ impl SbDevice {
                 if !self.dsp.dma_throttled {
                     self.dreq_8bit = true;
                 }
+            } else {
+                self.set_dsp_mode(DspMode::DmaDraining, 0);
+                res.timer_request = Some(TimerRequest {
+                    enabled: false,
+                    id: self.timer_id,
+                });
             }
             self.irq_w(1, IRQ_DMA8 as i32);
             res.irq = self.irq;
@@ -781,6 +862,12 @@ impl SbDevice {
                 if !self.dsp.dma_throttled {
                     self.dreq_16bit = true;
                 }
+            } else {
+                self.set_dsp_mode(DspMode::DmaDraining, 0);
+                response.timer_request = Some(TimerRequest {
+                    enabled: false,
+                    id: self.timer_id,
+                });
             }
             self.irq_w(1, IRQ_DMA16 as i32);
             response.irq = self.irq;
@@ -797,6 +884,11 @@ impl SbDevice {
             self.dreq_8bit = false;
             self.dreq_16bit = false;
             self.dsp.dma_timer_started = false;
+            self.set_dsp_mode(DspMode::DmaDraining, 0);
+            res.timer_request = Some(TimerRequest {
+                enabled: false,
+                id: self.timer_id,
+            });
         } else {
             self.dsp.dma_transferred = 0;
         }
@@ -807,179 +899,72 @@ impl SbDevice {
         res
     }
 
+    pub fn samplerate(&self) -> f64 {
+        self.dsp.frequency as f64
+    }
+
+    pub fn set_cpu_freq_hz(&mut self, freq: u64) {
+        self.dac.set_cpu_freq_hz(freq);
+    }
+
+    pub fn dmachan(&self) -> u8 {
+        self.dmachan
+    }
+
+    pub fn dma16chan(&self) -> u8 {
+        self.dma16chan
+    }
+
+    pub fn dma16bit(&self) -> bool {
+        self.dma16bit
+    }
+
+    pub fn signed(&self) -> bool {
+        (self.dsp.flags & SIGNED) != 0
+    }
+
+    pub fn stereo(&self) -> bool {
+        (self.dsp.flags & STEREO) != 0
+    }
+
+    pub fn set_dma_masked(&mut self, ch: u8, masked: bool) {
+        self.dma_masked[ch as usize] = masked;
+    }
+
+    pub fn dreq_8bit(&self) -> bool {
+        self.dreq_8bit
+    }
+
+    pub fn dreq_16bit(&self) -> bool {
+        self.dreq_16bit
+    }
+
+    pub fn is_dma_active(&self) -> bool {
+        self.dreq_8bit || self.dreq_16bit
+    }
+
+    pub fn dsp_mode(&self) -> DspMode {
+        self.dsp_mode
+    }
+
     fn read_mixer(&mut self, offset: u16) -> BlasterReadResponse {
         let mut res = BlasterReadResponse::default();
         res.value = if offset == 0 {
             //self.mixer.status
             0xFF
         } else {
-            self.mixer.data
+            self.processor.mixer_data()
         };
         res
     }
 
     fn write_mixer(&mut self, offset: u16, data: u8) -> Option<BlasterResponse> {
-        let res = None;
         if offset == 0 {
-            match data {
-                0x00 => {
-                    self.reset_mixer();
-                    return res;
-                }
-                0x01 => {
-                    self.mixer.data = self.mixer.status;
-                }
-                0x04 => {
-                    self.mixer.data = self.mixer.dac_vol[0] & 0xf0 | self.mixer.dac_vol[1] >> 4;
-                }
-                0x0a => {
-                    self.mixer.data = self.mixer.mic_vol >> 5;
-                }
-                0x22 => {
-                    self.mixer.data = self.mixer.main_vol[0] & 0xf0 | self.mixer.main_vol[1] >> 4;
-                }
-                0x26 => {
-                    self.mixer.data = self.mixer.fm_vol[0] & 0xf0 | self.mixer.fm_vol[1] >> 4;
-                }
-                0x28 => {
-                    self.mixer.data = self.mixer.cd_vol[0] & 0xf0 | self.mixer.cd_vol[1] >> 4;
-                }
-                0x2e => {
-                    self.mixer.data = self.mixer.line_vol[0] & 0xf0 | self.mixer.line_vol[1] >> 4;
-                }
-                0x30 | 0x31 => {
-                    self.mixer.data = self.mixer.main_vol[data as usize & 1];
-                }
-                0x32 | 0x33 => {
-                    self.mixer.data = self.mixer.dac_vol[data as usize & 1];
-                }
-                0x34 | 0x35 => {
-                    self.mixer.data = self.mixer.fm_vol[data as usize & 1];
-                }
-                0x36 | 0x37 => {
-                    self.mixer.data = self.mixer.cd_vol[data as usize & 1];
-                }
-                0x38 | 0x39 => {
-                    self.mixer.data = self.mixer.line_vol[data as usize & 1];
-                }
-                0x3a => {
-                    self.mixer.data = self.mixer.mic_vol;
-                }
-                0x3b => {
-                    self.mixer.data = self.mixer.pc_speaker_vol;
-                }
-                0x3c => {
-                    self.mixer.data = self.mixer.output_ctl;
-                }
-                0x3d | 0x3e => {
-                    self.mixer.data = self.mixer.input_ctl[(data as usize + 1) & 1];
-                }
-                0x3f | 0x40 => {
-                    self.mixer.data = self.mixer.input_gain[(data as usize + 1) & 1];
-                }
-                0x41 | 0x42 => {
-                    self.mixer.data = self.mixer.output_gain[(data as usize + 1) & 1];
-                }
-                0x43 => {
-                    self.mixer.data = self.mixer.agc;
-                }
-                0x44 | 0x45 => {
-                    self.mixer.data = self.mixer.treble[data as usize & 1];
-                }
-                0x46 | 0x47 => {
-                    self.mixer.data = self.mixer.bass[data as usize & 1];
-                }
-                0x80 => {
-                    self.mixer.data = self.mixer.irq_setup;
-                }
-                0x81 => {
-                    self.mixer.data = self.mixer.dma_setup;
-                }
-                0x82 => {
-                    self.mixer.data = self.dsp.irq_active | 0x20;
-                }
-                0x84 => {
-                    self.mixer.data = data;
-                }
-                _ => {
-                    log::info!("SB: Unimplemented mixer index {:02X}", data);
-                    self.mixer.status = data | 0x80;
-                    self.mixer.data = 0x0a;
-                    return res;
-                }
-            }
-            self.mixer.status = data;
-            return res;
+            self.processor.write_mixer_data(data, self.dsp.irq_active);
+            return None;
         }
-
-        match self.mixer.status {
-            0x04 => {
-                self.mixer.dac_vol[0] = (data & 0xf0) | 8;
-                self.mixer.dac_vol[1] = (data << 4) | 8;
-            }
-            0x0a => {
-                self.mixer.mic_vol = (data << 5) | 0x18;
-            }
-            0x22 => {
-                self.mixer.main_vol[0] = (data & 0xf0) | 8;
-                self.mixer.main_vol[1] = (data << 4) | 8;
-            }
-            0x26 => {
-                self.mixer.fm_vol[0] = (data & 0xf0) | 8;
-                self.mixer.fm_vol[1] = (data << 4) | 8;
-            }
-            0x28 => {
-                self.mixer.cd_vol[0] = (data & 0xf0) | 8;
-                self.mixer.cd_vol[1] = (data << 4) | 8;
-            }
-            0x2e => {
-                self.mixer.line_vol[0] = (data & 0xf0) | 8;
-                self.mixer.line_vol[1] = (data << 4) | 8;
-            }
-            0x30 | 0x31 => {
-                self.mixer.main_vol[self.mixer.status as usize & 1] = data & 0xf8;
-            }
-            0x32 | 0x33 => {
-                self.mixer.dac_vol[self.mixer.status as usize & 1] = data & 0xf8;
-            }
-            0x34 | 0x35 => {
-                self.mixer.fm_vol[self.mixer.status as usize & 1] = data & 0xf8;
-            }
-            0x36 | 0x37 => {
-                self.mixer.cd_vol[self.mixer.status as usize & 1] = data & 0xf8;
-            }
-            0x38 | 0x39 => {
-                self.mixer.line_vol[self.mixer.status as usize & 1] = data & 0xf8;
-            }
-            0x3a => {
-                self.mixer.mic_vol = data & 0xf8;
-            }
-            0x3b => {
-                self.mixer.pc_speaker_vol = data & 0xc0;
-            }
-            0x3c => {
-                self.mixer.output_ctl = data & 0x1f;
-            }
-            0x3d | 0x3e => {
-                self.mixer.input_ctl[(self.mixer.status as usize + 1) & 1] = data & 0x7f;
-            }
-            0x3f | 0x40 => {
-                self.mixer.input_gain[(self.mixer.status as usize + 1) & 1] = data & 0xc0;
-            }
-            0x41 | 0x42 => {
-                self.mixer.output_gain[(self.mixer.status as usize + 1) & 1] = data & 0xc0;
-            }
-            0x43 => {
-                self.mixer.agc = data & 1;
-            }
-            0x44 | 0x45 => {
-                self.mixer.treble[self.mixer.status as usize & 1] = data & 0xf0;
-            }
-            0x46 | 0x47 => {
-                self.mixer.bass[self.mixer.status as usize & 1] = data & 0xf0;
-            }
-            // 0x80 | 0x81 => {}
-            0x80 => {
+        match self.processor.update_mixer_status(data) {
+            Some(0x80) => {
                 if (data & 0x01) != 0 {
                     self.irq = 2;
                 }
@@ -992,11 +977,11 @@ impl SbDevice {
                 if (data & 0x08) != 0 {
                     self.irq = 10;
                 }
-                self.mixer.irq_setup = Self::irq_to_magic(self.irq);
-                self.mixer.data = self.mixer.irq_setup;
-                return res;
+                let m = Self::irq_to_magic(self.irq);
+                self.processor.set_irq_setup(m);
+                self.processor.set_mixer_data(m);
             }
-            0x81 => {
+            Some(0x81) => {
                 if (data & 0x01) != 0 {
                     self.dmachan = 0;
                 } else if (data & 0x02) != 0 {
@@ -1023,18 +1008,12 @@ impl SbDevice {
                 if self.dma16chan >= 5 && self.dma16chan <= 7 {
                     dma81 |= 1 << self.dma16chan;
                 }
-
-                self.mixer.dma_setup = dma81;
-                self.mixer.data = self.mixer.dma_setup;
-                return res;
+                self.processor.set_dma_setup(dma81);
+                self.processor.set_mixer_data(dma81);
             }
-            _ => {
-                return res;
-            }
+            _ => {}
         }
-        self.mixer.data = data;
-        self.set_mixer();
-        res
+        None
     }
 
     fn read_dsp_reset(&mut self, offset: u16) -> BlasterReadResponse {
@@ -1071,6 +1050,9 @@ impl SbDevice {
                 self.dsp.dma_throttled = false;
                 self.dsp.dma_timer_started = false;
                 self.dsp.write_status_busy_counter = 0;
+                self.direct_dac_last_update_cycle = 0;
+                self.set_dsp_mode(DspMode::Idle, 0);
+                self.dac.reset_ddac_state(0);
             } else if (data & 1) == 0 && self.dsp.reset_state == 1 {
                 // Transition to RESET_WAIT and push 0xAA
                 self.dsp.reset_state = 2;
@@ -1187,7 +1169,7 @@ impl SbDevice {
         res
     }
 
-    fn write_dsp_cmd(&mut self, offset: u16, data: u8) -> Option<BlasterResponse> {
+    fn write_dsp_cmd(&mut self, offset: u16, data: u8, cycles: u64) -> Option<BlasterResponse> {
         if offset != 0 {
             return None;
         }
@@ -1199,7 +1181,7 @@ impl SbDevice {
         self.dsp.write_status_busy = true;
         self.push_fifo(data);
         let first = self.dsp.fifo[0];
-        self.process_fifo(first)
+        self.process_fifo(first, cycles)
     }
 
     fn write_dsp_rbuf_status(&mut self, offset: u16, _: u8) -> Option<BlasterResponse> {
@@ -1277,50 +1259,31 @@ impl SbDevice {
         self.dreq_16bit = state != 0;
     }
 
-    pub fn dreq_8bit(&self) -> bool {
-        self.dreq_8bit
-    }
+    fn set_dsp_mode(&mut self, mode: DspMode, cycles: u64) {
+        if self.dsp_mode == mode {
+            return;
+        }
 
-    pub fn dreq_16bit(&self) -> bool {
-        self.dreq_16bit
-    }
-
-    fn reset_mixer(&mut self) {
-        self.mixer.status = 0x80;
-        self.mixer.main_vol[0] = 0xc0;
-        self.mixer.main_vol[1] = 0xc0;
-        self.mixer.dac_vol[0] = 0xc0;
-        self.mixer.dac_vol[1] = 0xc0;
-        self.mixer.fm_vol[0] = 0xc0;
-        self.mixer.fm_vol[1] = 0xc0;
-        self.mixer.cd_vol[0] = 0x00;
-        self.mixer.cd_vol[1] = 0x00;
-        self.mixer.line_vol[0] = 0x00;
-        self.mixer.line_vol[1] = 0x00;
-        self.mixer.mic_vol = 0x00;
-        self.mixer.pc_speaker_vol = 0x00;
-        self.mixer.output_ctl = 0x1f;
-        self.mixer.input_ctl[0] = 0x15;
-        self.mixer.input_ctl[1] = 0x0b;
-        self.mixer.input_gain[0] = 0x00;
-        self.mixer.input_gain[1] = 0x00;
-        self.mixer.output_gain[0] = 0x00;
-        self.mixer.output_gain[1] = 0x00;
-        self.mixer.agc = 0x00;
-        self.mixer.treble[0] = 0x80;
-        self.mixer.treble[1] = 0x80;
-        self.mixer.bass[0] = 0x80;
-        self.mixer.bass[1] = 0x80;
-        self.set_mixer();
-    }
-
-    fn set_mixer(&mut self) {
-        let lmain: f32 = self.mixer.main_vol[0] as f32 / 248.0;
-        let rmain: f32 = self.mixer.main_vol[1] as f32 / 248.0;
-        self.ldac
-            .set_output_gain(ALL_OUTPUTS, lmain * (self.mixer.dac_vol[0] as f32 / 248.0));
-        self.rdac
-            .set_output_gain(ALL_OUTPUTS, rmain * (self.mixer.dac_vol[1] as f32 / 248.0));
+        match mode {
+            DspMode::Idle => {
+                self.dac.clear_buffers();
+                self.direct_dac_last_update_cycle = 0;
+            }
+            DspMode::DirectDac => {
+                self.dac.clear_buffers();
+                self.dac.reset_ddac_state(cycles);
+                self.direct_dac_last_update_cycle = cycles;
+            }
+            DspMode::DmaActive => {
+                self.dac.clear_buffers();
+                self.dac.reset_ddac_state(cycles);
+                self.direct_dac_last_update_cycle = 0;
+            }
+            DspMode::DmaDraining => {
+                self.direct_dac_last_update_cycle = 0;
+            }
+        }
+        self.dsp_mode = mode;
     }
 
     fn xmit_char(&mut self, data: u8) {
@@ -1338,7 +1301,7 @@ impl SbDevice {
         }
     }
 
-    fn process_fifo(&mut self, cmd: u8) -> Option<BlasterResponse> {
+    fn process_fifo(&mut self, cmd: u8, cycles: u64) -> Option<BlasterResponse> {
         let fifo_len = CMD_FIFO_LENGTH[cmd as usize];
         if fifo_len == -1 {
             log::info!("SB: unemulated or undefined fifo command {:02X}", cmd);
@@ -1348,13 +1311,14 @@ impl SbDevice {
             return None;
         }
         let mut response: Option<BlasterResponse> = None;
-
         match cmd {
             0x10 => {
-                self.ldac.write((self.dsp.fifo[1] as u32) << 8);
-                self.rdac.write((self.dsp.fifo[1] as u32) << 8);
+                self.set_dsp_mode(DspMode::DirectDac, cycles);
+                let sample = (self.dsp.fifo[1] as u32) << 8;
+                self.dac.push_dac_value(cycles, sample, sample);
             }
             0x14 | 0x91 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.dma_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
                 self.dsp.dma_transferred = 0;
@@ -1375,6 +1339,7 @@ impl SbDevice {
                 });
             }
             0x16 | 0x17 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.adpcm_count = 0;
                 self.dsp.dma_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
@@ -1399,6 +1364,7 @@ impl SbDevice {
                 });
             }
             0x1c | 0x90 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.dma_transferred = 0;
                 self.dsp.dma_autoinit = 1;
                 self.dsp.dma_timer_started = false;
@@ -1417,6 +1383,7 @@ impl SbDevice {
                 });
             }
             0x24 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.adc_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
                 self.dsp.adc_transferred = 0;
@@ -1448,7 +1415,9 @@ impl SbDevice {
                 self.is_onebyte_midi = true;
             }
             0x40 => {
-                self.dsp.frequency = 1000000 / (256 - self.dsp.fifo[1] as u32);
+                let freq = 1000000 / (256 - self.dsp.fifo[1] as u32);
+                self.dsp.set_frequency(freq);
+                self.processor.set_dma_sample_rate(freq as f32);
                 response = Some(BlasterResponse {
                     needs_interval_update: true,
                     interval_timer_id: self.timer_id,
@@ -1460,6 +1429,7 @@ impl SbDevice {
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
             }
             0x74 | 0x75 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.adpcm_count = 0;
                 self.dsp.dma_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
@@ -1484,6 +1454,7 @@ impl SbDevice {
                 });
             }
             0x76 | 0x77 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.adpcm_count = 0;
                 self.dsp.dma_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
@@ -1508,6 +1479,7 @@ impl SbDevice {
                 });
             }
             0x80 => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.flags = SILENCE;
                 self.dsp.play_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
@@ -1525,6 +1497,7 @@ impl SbDevice {
                 self.drq_w(0);
                 self.dsp.dma_throttled = false;
                 self.dsp.dma_timer_started = false;
+                self.set_dsp_mode(DspMode::DmaDraining, cycles);
                 response = Some(BlasterResponse {
                     timer_request: Some(TimerRequest {
                         enabled: false,
@@ -1603,12 +1576,12 @@ impl SbDevice {
                 self.push_fifo_r(0);
             }
             _ => {
-                response = self.process_sb2(cmd);
+                response = self.process_sb2(cmd, cycles);
                 if response.is_none() {
                     response = self.process_sb_pro2(cmd);
                 }
                 if response.is_none() {
-                    response = self.process_sb16(cmd);
+                    response = self.process_sb16(cmd, cycles);
                 }
             }
         }
@@ -1617,7 +1590,7 @@ impl SbDevice {
     }
 
     #[inline]
-    fn process_sb2(&mut self, cmd: u8) -> Option<BlasterResponse> {
+    fn process_sb2(&mut self, cmd: u8, cycles: u64) -> Option<BlasterResponse> {
         match cmd {
             0x1f | 0x7d | 0x7f => {
                 self.dsp.adpcm_new_ref = true;
@@ -1648,7 +1621,14 @@ impl SbDevice {
             }
             0xda => {
                 self.dsp.dma_autoinit = 0;
-                None
+                self.set_dsp_mode(DspMode::DmaDraining, cycles);
+                Some(BlasterResponse {
+                    timer_request: Some(TimerRequest {
+                        enabled: false,
+                        id: self.timer_id,
+                    }),
+                    ..Default::default()
+                })
             }
             _ => None,
         }
@@ -1667,7 +1647,7 @@ impl SbDevice {
     }
 
     #[inline]
-    fn process_sb16(&mut self, cmd: u8) -> Option<BlasterResponse> {
+    fn process_sb16(&mut self, cmd: u8, cycles: u64) -> Option<BlasterResponse> {
         match cmd {
             0x02 | 0x04 | 0x05 | 0x0e | 0x0f => {
                 if cmd == 0x0f {
@@ -1677,7 +1657,9 @@ impl SbDevice {
                 None
             }
             0x41 => {
-                self.dsp.frequency = self.dsp.fifo[2] as u32 + ((self.dsp.fifo[1] as u32) << 8);
+                let freq = self.dsp.fifo[2] as u32 + ((self.dsp.fifo[1] as u32) << 8);
+                self.dsp.set_frequency(freq);
+                self.processor.set_dma_sample_rate(freq as f32);
                 Some(BlasterResponse {
                     needs_interval_update: true,
                     interval_timer_id: self.timer_id,
@@ -1706,6 +1688,7 @@ impl SbDevice {
                 self.drq16_w(0);
                 self.dsp.dma_throttled = false;
                 self.dsp.dma_timer_started = false;
+                self.set_dsp_mode(DspMode::DmaDraining, cycles);
                 Some(BlasterResponse {
                     timer_request: Some(TimerRequest {
                         enabled: false,
@@ -1723,6 +1706,7 @@ impl SbDevice {
                 None
             }
             0xb0 | 0xb2 | 0xb4 | 0xb6 | 0xc0 | 0xc2 | 0xc4 | 0xc6 | 0xb8 | 0xbe | 0xc8 | 0xce => {
+                self.set_dsp_mode(DspMode::DmaActive, cycles);
                 let mode = self.dsp.fifo[1];
                 self.dsp.flags = 0;
                 self.dsp.dma_length =
@@ -1768,16 +1752,6 @@ impl SbDevice {
         }
     }
 
-    fn irq_to_magic(irq: u8) -> u8 {
-        match irq {
-            2 | 9 => 1,
-            5 => 2,
-            7 => 4,
-            10 => 8,
-            _ => 2,
-        }
-    }
-
     fn decode_adpcm(&mut self, sample: u8, size: i32) {
         let mut dec_sample = self.dsp.adpcm_ref as i16;
         match size {
@@ -1805,8 +1779,7 @@ impl SbDevice {
         dec_sample = dec_sample.clamp(0, 255);
         self.dsp.adpcm_ref = dec_sample as u8;
         let v = (self.dsp.adpcm_ref as u32) << 8;
-        self.ldac.write(v);
-        self.rdac.write(v);
+        self.dac.push_value(v, v);
     }
 
     fn clear_fifo_r(&mut self) {
@@ -1823,5 +1796,15 @@ impl SbDevice {
             self.recv_write = 0;
         }
         self.rx_waiting += 1;
+    }
+
+    fn irq_to_magic(irq: u8) -> u8 {
+        match irq {
+            2 | 9 => 1,
+            5 => 2,
+            7 => 4,
+            10 => 8,
+            _ => 2,
+        }
     }
 }

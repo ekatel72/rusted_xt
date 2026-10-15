@@ -36,7 +36,8 @@ impl Machine {
     }
 
     pub fn execute_frame(&mut self, input_events: &mut VecDeque<EmuInputEvent>) {
-        self.data_bus.reset_cycles(self.cpu.cycles());
+        let cycles = self.cpu.cycles();
+        self.data_bus.reset_cycles(cycles);
         while self.data_bus.remaining_cycles() > 0 {
             self.execute_cpu(input_events);
             let callees = self.data_bus.take_callees();
@@ -482,7 +483,6 @@ impl Machine {
                     } else {
                         self.data_bus.blaster_dmachan()
                     };
-
                     if self.data_bus.i8237_can_transfer(active_dmachan) {
                         let is_stereo = self.data_bus.is_blaster_stereo();
                         let dma_loops = if dma16bit {
@@ -508,6 +508,13 @@ impl Machine {
                                 if dack_res.do_irq {
                                     self.data_bus.pic8259_doirq(dack_res.irq);
                                 }
+                                if let Some(t_req) = dack_res.timer_request {
+                                    if t_req.enabled {
+                                        self.data_bus.timing_timer_enable(t_req.id);
+                                    } else {
+                                        self.data_bus.timing_timer_disable(t_req.id);
+                                    }
+                                }
                             } else {
                                 let addr = self.data_bus.i8237_next_read_address(active_dmachan);
                                 let raw = self.data_bus.read8(addr);
@@ -516,6 +523,13 @@ impl Machine {
                                     .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
                                 if dack_res.do_irq {
                                     self.data_bus.pic8259_doirq(dack_res.irq);
+                                }
+                                if let Some(t_req) = dack_res.timer_request {
+                                    if t_req.enabled {
+                                        self.data_bus.timing_timer_enable(t_req.id);
+                                    } else {
+                                        self.data_bus.timing_timer_disable(t_req.id);
+                                    }
                                 }
                             }
                             if !self.data_bus.i8237_can_transfer(active_dmachan) {
@@ -533,6 +547,13 @@ impl Machine {
                         let tc_res = self.data_bus.blaster_notify_dma_tc();
                         if tc_res.do_irq {
                             self.data_bus.pic8259_doirq(tc_res.irq);
+                        }
+                        if let Some(t_req) = tc_res.timer_request {
+                            if t_req.enabled {
+                                self.data_bus.timing_timer_enable(t_req.id);
+                            } else {
+                                self.data_bus.timing_timer_disable(t_req.id);
+                            }
                         }
                     }
                     if tick_res.do_irq {

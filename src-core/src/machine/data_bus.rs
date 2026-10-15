@@ -3,7 +3,10 @@ use crate::{
         chipset::{i8255::I8255Response, pit8253::Pit8253Response},
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{
-            audio::{pcspeaker::PC_SPEAKER_GATE_TIMER2, sb16::BlasterResponse},
+            audio::{
+                pcspeaker::PC_SPEAKER_GATE_TIMER2,
+                sb16::{BlasterResponse, DspMode},
+            },
             input::mouse::MouseResponse,
         },
         rtc_init, PortsPair,
@@ -184,10 +187,6 @@ impl DataBus {
         self.timing.disable_timer(tnum);
     }
 
-    pub fn vga_set_lock_fps(&mut self, fps: f64) {
-        self.vga.set_lock_fps(fps);
-    }
-
     pub fn vga_blink_callback(&mut self) {
         self.vga.blink_callback();
     }
@@ -228,10 +227,6 @@ impl DataBus {
         self.timing.cycles()
     }
 
-    // pub fn uart_rxdata(&mut self, idx: usize, value: u8) -> Option<u8> {
-    //     self.uart[idx].rxdata(value)
-    // }
-
     pub fn pcspeaker_tick(&mut self) {
         let cpu_cycles = self.timing.cycles();
         let cpu_freq = self.timing.freq();
@@ -251,20 +246,25 @@ impl DataBus {
         self.pcspeaker.set_gate_state(gate, value);
     }
 
-    pub fn drain_blaster_samples(&mut self, count: usize) -> Vec<f32> {
-        self.blaster.drain_samples(count)
+    pub fn drain_blaster_samples(&mut self, frames: usize) -> Vec<f32> {
+        self.blaster.drain_samples(frames)
     }
 
-    pub fn set_blaster_sample(&mut self, value: i16) {
-        self.blaster.set_sample(value);
+    pub fn blaster_dsp_mode(&self) -> DspMode {
+        self.blaster.dsp_mode()
+    }
+
+    pub fn blaster_drain_direct_dac_samples(
+        &mut self,
+        cpu_cycles: u64,
+        output_frames: usize,
+    ) -> Vec<f32> {
+        self.blaster
+            .drain_direct_dac_samples(cpu_cycles, output_frames)
     }
 
     pub fn blaster_dmachan(&self) -> u8 {
         self.blaster.dmachan()
-    }
-
-    pub fn blaster_samplerate(&self) -> f64 {
-        self.blaster.samplerate()
     }
 
     pub fn sync_blaster_dma_mask(&mut self) {
@@ -284,6 +284,10 @@ impl DataBus {
 
     pub fn is_blaster_dma16bit(&self) -> bool {
         self.blaster.dma16bit()
+    }
+
+    pub fn is_blaster_dma_active(&self) -> bool {
+        self.blaster.is_dma_active()
     }
 
     pub fn opl3(&self) -> &Opl3 {
@@ -393,6 +397,10 @@ impl DataBus {
 
     pub fn blaster_notify_dma_tc(&mut self) -> BlasterResponse {
         self.blaster.notify_dma_tc()
+    }
+
+    pub fn update_blaster_cpu_freq(&mut self, freq: u64) {
+        self.blaster.set_cpu_freq_hz(freq);
     }
 
     pub fn bios_disk_last_ah(&self) -> u8 {
@@ -747,7 +755,7 @@ impl DataBus {
                     return;
                 }
                 PortsCalleeId::BlasterWrite1 | PortsCalleeId::BlasterWrite2 => {
-                    let res = self.blaster.write(portnum, value);
+                    let res = self.blaster.write(portnum, value, self.timing.cycles());
                     if res.is_none() {
                         return;
                     }
@@ -803,9 +811,6 @@ impl DataBus {
                         self.timing.enable_timer(req.timer_requests[0].id);
                         assert!(req.timer_requests[1].enabled == false);
                         self.timing.disable_timer(req.timer_requests[1].id);
-                        if let Some((tnum, freq)) = req.interval_freq_update_value {
-                            self.timing.update_interval_freq(tnum, freq);
-                        }
                     }
                     return;
                 }

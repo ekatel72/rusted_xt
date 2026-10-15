@@ -1,6 +1,13 @@
 use crate::types::{Timer, TimerCalleeId, DEFAULT_FREQUENCY, FPS};
 use std::mem;
 
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use crate::types::LOGGING_ENABLED;
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
+
 pub struct Timing {
     frequency_hz: u64,
     timers: Vec<Timer>,
@@ -82,6 +89,7 @@ impl Timing {
         let prev = self.cpu_cycles;
         self.cpu_cycles = cpu_cycles;
         self.remaining_cpu_cycles = self.remaining_cpu_cycles.saturating_sub(cpu_cycles - prev);
+
         if self.next_fire_cycle <= self.cpu_cycles {
             self.prepare_callees();
             self.calculate_next_fire_cycles();

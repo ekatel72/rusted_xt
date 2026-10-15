@@ -43,7 +43,6 @@ pub struct MachineConfig {
     pub speed: f64,
     pub baudrate: u32,
     pub show_mips: bool,
-    pub fps_lock: f64,
     pub attributes: Vec<MachineAttribute>,
     #[serde(rename = "memory")]
     pub mem_configs: Vec<MemoryConfig>,
@@ -77,12 +76,11 @@ impl Machine {
         self.speed = config.speed;
         self.spd_ctrl
             .set_speed(self.speed, self.data_bus.timing_mut());
+        let freq = self.data_bus.timing_freq();
+        self.data_bus.update_blaster_cpu_freq(freq);
         self.set_show_mips(config.show_mips);
         if (300..=115200).contains(&config.baudrate) {
             self.set_baudrate(config.baudrate);
-        }
-        if (1.0..=144.0).contains(&config.fps_lock) {
-            self.data_bus.vga_set_lock_fps(config.fps_lock);
         }
         self.cpu.reset();
         self.data_bus.init(&config, bios_disk);
@@ -133,7 +131,6 @@ impl Default for MachineConfig {
             speed: DEFAULT_SPEED,
             baudrate: MOUSE_BAUDRATE,
             show_mips: false,
-            fps_lock: 0.0,
             mem_configs,
             attributes: vec![
                 MachineAttribute::HasBlaster,

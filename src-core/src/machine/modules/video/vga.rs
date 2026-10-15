@@ -1,9 +1,12 @@
-use crate::machine::{
-    ports::{PortsCalleeId, PortsPair},
-    timing::Timing,
-};
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 use crate::types::{WIN_HEIGHT, WIN_WIDTH};
+use crate::{
+    machine::{
+        ports::{PortsCalleeId, PortsPair},
+        timing::Timing,
+    },
+    types::FPS,
+};
 
 use core::cmp::{max, min};
 use core::mem::size_of;
@@ -37,7 +40,6 @@ const FONT_BASES: [u32; 8] = [
 pub struct VgaTimingRequest {
     pub interval_update_values: [(u32, u64); 2usize],
     pub timer_requests: [TimerRequest; 2usize],
-    pub interval_freq_update_value: Option<(u32, f64)>,
 }
 
 #[derive(Debug)]
@@ -49,7 +51,6 @@ struct VgaDac {
 }
 
 pub struct Vga {
-    fps_lock: f64,
     palette: [[u8; 3usize]; 256usize],
     dac: VgaDac,
     frame_buffer: &'static mut [u32],
@@ -121,7 +122,6 @@ impl Vga {
         let frame_buffer: &'static mut [u32] = Box::leak(frame_buffer.into_boxed_slice());
         let ram: &mut [[u8; 65536]; 4] = Box::leak(Box::new([[0; 65536]; 4])); //4 planes
         Vga {
-            fps_lock: 0.0,
             palette: [[0; 3usize]; 256usize],
             dac: VgaDac {
                 state: 0,
@@ -182,7 +182,7 @@ impl Vga {
             frame_interval: 0,
             should_render: false,
             should_blit: false,
-            target_fps: 60.0,
+            target_fps: FPS as f64,
             hblank_timer: 0,
             hblank_end_timer: 0,
             draw_timer: 0,
@@ -212,10 +212,6 @@ impl Vga {
             }
         }
 
-        let lock_fps = self.fps_lock;
-        if lock_fps >= 1.0 {
-            self.target_fps = lock_fps;
-        }
         let target_fps = self.target_fps;
         let timer = Timer {
             interval: 4,
@@ -255,10 +251,6 @@ impl Vga {
             self.hblank_end_timer = hblank_end_timer;
             self.curr_scan_line = 0;
         }
-    }
-
-    pub fn set_lock_fps(&mut self, fps: f64) {
-        self.fps_lock = fps;
     }
 
     pub fn render(&mut self) {
@@ -823,12 +815,11 @@ impl Vga {
             }
         }
 
-        let mut req = VgaTimingRequest {
+        VgaTimingRequest {
             interval_update_values: [
                 (self.hblank_timer, self.disp_interval),
                 (self.hblank_end_timer, self.hblank_interval),
             ],
-            interval_freq_update_value: None,
             timer_requests: [
                 TimerRequest {
                     enabled: true,
@@ -839,11 +830,7 @@ impl Vga {
                     id: self.hblank_end_timer,
                 },
             ],
-        };
-        if self.fps_lock == 0.0 {
-            req.interval_freq_update_value = Some((self.draw_timer, self.target_fps));
         }
-        req
     }
 
     fn write_crtc_data(&mut self, timing_freq: f64, value: u8) -> Option<VgaTimingRequest> {
