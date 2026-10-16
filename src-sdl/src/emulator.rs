@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusted_xt_core::emu_api::EmuCore;
 use rusted_xt_core::input_adapter::InputProcessor;
 use rusted_xt_core::sync_state::{EmuInputEvent, FrameBuffer, FrameSync};
-use rusted_xt_core::types::{AUDIO_FRAMES_PER_VIDEO_FRAME, FPS, SAMPLE_RATE};
+use rusted_xt_core::types::{AUDIO_SAMPLES_PER_VIDEO_FRAME, FPS};
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -24,10 +24,8 @@ fn emulator_thread(
     framesync: Arc<FrameSync>,
 ) {
     // Pre-fill ring buffer with silence to establish a stable watermark.
-    // Target: 2 frames worth of stereo samples.
-    let samples_per_frame = ((SAMPLE_RATE as usize) / (FPS as usize)) * 2; // stereo
-    let target_watermark = samples_per_frame * 2;
-    let silence = vec![0.0f32; target_watermark];
+    // Target: one frames worth of stereo samples.
+    let silence = vec![0.0f32; AUDIO_SAMPLES_PER_VIDEO_FRAME];
     audio_ring.write(&silence);
 
     while running.load(Ordering::Relaxed) {
@@ -37,11 +35,11 @@ fn emulator_thread(
 
         let fb = machine.render_screen_sdl();
         let _ = frame_tx.send(fb);
-        let samples = machine.drain_audio_samples_sdl(AUDIO_FRAMES_PER_VIDEO_FRAME);
+        let samples = machine.drain_audio_samples_sdl();
         let _written = audio_ring.write(&samples);
         let current_len = audio_ring.len();
-        if current_len < target_watermark {
-            let padding = target_watermark - current_len;
+        if current_len < AUDIO_SAMPLES_PER_VIDEO_FRAME {
+            let padding = AUDIO_SAMPLES_PER_VIDEO_FRAME - current_len;
             let _ = audio_ring.write(&vec![0.0f32; padding]);
         }
         framesync.wait_main_done();

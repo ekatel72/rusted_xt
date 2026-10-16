@@ -12,8 +12,8 @@ use crate::{
         PortsCalleeId, PortsPair, Timing,
     },
     types::{
-        Timer, TimerCalleeId, TimerRequest, AUDIO_SAMPLES_PER_VIDEO_FRAME,
-        DEFAULT_CPU_FREQUENCY_HZ, SAMPLE_RATE,
+        Timer, TimerCalleeId, TimerRequest, AUDIO_FRAMES_PER_VIDEO_FRAME,
+        AUDIO_SAMPLES_PER_VIDEO_FRAME, DEFAULT_CPU_FREQUENCY_HZ, SAMPLE_RATE,
     },
 };
 
@@ -274,6 +274,9 @@ impl DacDevice {
     }
 
     pub fn drain_samples(&mut self) -> (Vec<f32>, Vec<f32>) {
+        if self.sample_buffer_l.is_empty() {
+            return (vec![0.0f32; AUDIO_FRAMES_PER_VIDEO_FRAME], vec![0.0f32; AUDIO_FRAMES_PER_VIDEO_FRAME]);
+        }
         (
             std::mem::take(&mut self.sample_buffer_l)
                 .into_iter()
@@ -300,9 +303,11 @@ impl DacDevice {
         let num_samples = self.ddac_frac as usize;
         self.ddac_frac -= num_samples as f64;
 
-        for _ in 0..num_samples {
-            self.sample_buffer_l.push_back(self.last_ddac_val_l);
-            self.sample_buffer_r.push_back(self.last_ddac_val_r);
+        if self.sample_buffer_l.len() < AUDIO_FRAMES_PER_VIDEO_FRAME {
+            for _ in 0..num_samples {
+                self.sample_buffer_l.push_back(self.last_ddac_val_l);
+                self.sample_buffer_r.push_back(self.last_ddac_val_r);
+            }
         }
     }
 
@@ -398,7 +403,7 @@ impl SbDevice {
         has_opl: bool,
         has_dsp: bool,
     ) {
-        self.processor.set_source_enabled(has_opl, has_dsp);
+        self.processor.init(true, has_opl, has_dsp);
         if has_opl {
             self.opl3.init(sb_base_port);
         }
@@ -418,7 +423,6 @@ impl SbDevice {
                 dma81 |= 1 << dma16;
             }
             self.processor.set_dma_setup(dma81);
-            self.processor.reset_mixer();
             let timer = Timer {
                 interval: BLASTER_INTERVAL,
                 previous: 0,
@@ -787,26 +791,19 @@ impl SbDevice {
         response
     }
 
-    pub fn drain_mixed_samples(
-        &mut self,
-        cpu_cycles: u64,
-        output_frames: usize,
-        speaker_samples: Vec<f32>,
-    ) -> Vec<f32> {
+    pub fn drain_mixed_samples(&mut self, cpu_cycles: u64, speaker_samples: Vec<f32>) -> Vec<f32> {
         let dsp = self.drain_dsp_output(cpu_cycles);
-
         let mut fm = vec![0.0f32; AUDIO_SAMPLES_PER_VIDEO_FRAME];
         if self.processor.has_opl() {
             self.opl3.generate_stream(&mut fm);
         }
-
         let mode = match self.dsp_mode {
             DspMode::Idle => FilterMode::None,
             DspMode::DirectDac => FilterMode::DirectDac,
             _ => FilterMode::Dma,
         };
         self.processor
-            .process_final_output(&dsp, &fm, &speaker_samples, output_frames, mode)
+            .process_final_output(dsp, fm, speaker_samples, mode)
     }
 
     pub fn dack_w(&mut self, data: u8) -> BlasterResponse {
@@ -904,10 +901,6 @@ impl SbDevice {
         self.dsp.frequency as f64
     }
 
-    pub fn set_cpu_freq_hz(&mut self, freq: u64) {
-        self.dac.set_cpu_freq_hz(freq);
-    }
-
     pub fn dmachan(&self) -> u8 {
         self.dmachan
     }
@@ -947,8 +940,8 @@ impl SbDevice {
             }
             self.dac.flush_ddac(cpu_cycles);
         }
-
         let (lbuf, rbuf) = self.dac.drain_samples();
+
         if self.dsp_mode == DspMode::DmaDraining && self.dac.sample_buffer_l.is_empty() {
             self.set_dsp_mode(DspMode::Idle, 0);
         }

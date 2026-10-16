@@ -70,8 +70,8 @@ impl Machine {
         self.data_bus.flush_bios_disk_to_disk()
     }
 
-    pub fn drain_audio_samples(&mut self, frames: usize) -> Vec<f32> {
-        self.data_bus.drain_audio_samples(frames)
+    pub fn drain_audio_samples(&mut self) -> Vec<f32> {
+        self.data_bus.drain_audio_samples()
     }
 
     pub fn set_show_mips(&mut self, b: bool) {
@@ -467,19 +467,10 @@ impl Machine {
                         self.data_bus.blaster_dmachan()
                     };
                     if self.data_bus.i8237_can_transfer(active_dmachan) {
-                        let is_stereo = self.data_bus.is_blaster_stereo();
-                        let dma_loops = if dma16bit {
-                            if is_stereo {
-                                2
-                            } else {
-                                1
-                            }
+                        let dma_loops = if self.data_bus.is_blaster_stereo() {
+                            2
                         } else {
-                            if is_stereo {
-                                2
-                            } else {
-                                1
-                            }
+                            1
                         };
                         for _ in 0..dma_loops {
                             if dma16bit {

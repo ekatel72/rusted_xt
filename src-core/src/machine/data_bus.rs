@@ -293,12 +293,11 @@ impl DataBus {
         self.i8237.clear_terminal_count(ch);
     }
 
-    pub fn drain_audio_samples(&mut self, frames: usize) -> Vec<f32> {
+    pub fn drain_audio_samples(&mut self) -> Vec<f32> {
         self.pcspeaker.flush_samples();
         let pc_samples = self.pcspeaker.drain_samples();
         let cpu_cycles = self.timing.cycles();
-        self.blaster
-            .drain_mixed_samples(cpu_cycles, frames, pc_samples)
+        self.blaster.drain_mixed_samples(cpu_cycles, pc_samples)
     }
 
     pub fn sync_blaster_dma_mask(&mut self) {
@@ -342,10 +341,6 @@ impl DataBus {
 
     pub fn blaster_notify_dma_tc(&mut self) -> BlasterResponse {
         self.blaster.notify_dma_tc()
-    }
-
-    pub fn update_blaster_cpu_freq(&mut self, freq: u64) {
-        self.blaster.set_cpu_freq_hz(freq);
     }
 
     pub fn bios_disk_last_ah(&self) -> u8 {
@@ -837,6 +832,9 @@ impl DataBus {
                 self.blaster.init(timing, 0, 0, 0, None, true, false);
                 let (rp, wp) = Opl3::adlib_port_ranges();
                 self.ports.reqister_ranges(rp, Some(wp));
+            } else {
+                // PC Speaker-only
+                self.blaster.init(timing, 0, 0, 0, None, false, false);
             }
             if config.attributes.contains(&MachineAttribute::HasRtc) {
                 let read8_pair = rtc_init();

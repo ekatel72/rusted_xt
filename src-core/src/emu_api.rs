@@ -139,8 +139,8 @@ impl EmuCore {
         self.inner.set_show_mips(show);
     }
 
-    pub fn drain_audio_samples_sdl(&mut self, frames: usize) -> Vec<f32> {
-        self.inner.drain_audio_samples(frames)
+    pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
+        self.inner.drain_audio_samples()
     }
 }
 

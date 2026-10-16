@@ -76,8 +76,6 @@ impl Machine {
         self.speed = config.speed;
         self.spd_ctrl
             .set_speed(self.speed, self.data_bus.timing_mut());
-        let freq = self.data_bus.timing_freq();
-        self.data_bus.update_blaster_cpu_freq(freq);
         self.set_show_mips(config.show_mips);
         if (300..=115200).contains(&config.baudrate) {
             self.set_baudrate(config.baudrate);

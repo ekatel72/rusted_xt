@@ -1,8 +1,35 @@
-use crate::{machine::modules::audio::sb16::DEFAULT_SAMPLE_RATE, types::SAMPLE_RATE};
+use crate::{
+    machine::modules::audio::sb16::DEFAULT_SAMPLE_RATE,
+    types::{AUDIO_FRAMES_PER_VIDEO_FRAME, AUDIO_SAMPLES_PER_VIDEO_FRAME, SAMPLE_RATE},
+};
 
 pub const MIXER_VOLUME_SCALE: f32 = 248.0;
 const PC_SPEAKER_HPF_CUTOFF_HZ: f64 = 120.0;
 const PC_SPEAKER_LPF_CUTOFF_HZ: f64 = 4300.0;
+const OUTPUT_SPK_BIT: u8 = 0x01;
+const OUTPUT_FM_BIT: u8 = 0x02;
+const OUTPUT_DAC_BIT: u8 = 0x04;
+const BASS_CUTOFF_HZ: f64 = 200.0;
+const TREBLE_CUTOFF_HZ: f64 = 4000.0;
+
+const BASS_TREBLE_GAINS: [f32; 16] = [
+    0.199526231,
+    0.25,
+    0.316227766,
+    0.398107170,
+    0.5,
+    0.63095734,
+    0.794328234,
+    1.0,
+    0.0,
+    0.25892541,
+    0.584893192,
+    1.0,
+    1.511886431,
+    2.16227766,
+    3.0,
+    4.011872336,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FilterMode {
@@ -35,10 +62,7 @@ struct Sb16Mixer {
 
 impl Sb16Mixer {
     pub fn new() -> Sb16Mixer {
-        Sb16Mixer {
-            pc_speaker_vol: 0x80,
-            ..Default::default()
-        }
+        Sb16Mixer::default()
     }
 
     pub fn reset(&mut self) {
@@ -88,6 +112,10 @@ pub struct AudioProcessor {
     out_lpf1_r: FirstOrderFilter,
     out_lpf2_l: Biquad,
     out_lpf2_r: Biquad,
+    bass_l: ShelvingFilter,
+    bass_r: ShelvingFilter,
+    treble_l: ShelvingFilter,
+    treble_r: ShelvingFilter,
     mixer: Sb16Mixer,
     last_filter_mode: FilterMode,
     filter_enabled: bool,
@@ -95,6 +123,7 @@ pub struct AudioProcessor {
     has_dsp: bool,
     has_opl: bool,
     has_pc_speaker: bool,
+    dsp_mixer_locked: bool,
 }
 
 impl AudioProcessor {
@@ -113,6 +142,10 @@ impl AudioProcessor {
             out_lpf1_r: FirstOrderFilter::new_lowpass(PC_SPEAKER_LPF_CUTOFF_HZ, sr as f64),
             out_lpf2_l: Biquad::new(lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2),
             out_lpf2_r: Biquad::new(lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2),
+            bass_l: ShelvingFilter::new_low_shelf(BASS_CUTOFF_HZ, sr as f64),
+            bass_r: ShelvingFilter::new_low_shelf(BASS_CUTOFF_HZ, sr as f64),
+            treble_l: ShelvingFilter::new_high_shelf(TREBLE_CUTOFF_HZ, sr as f64),
+            treble_r: ShelvingFilter::new_high_shelf(TREBLE_CUTOFF_HZ, sr as f64),
             mixer: Sb16Mixer::new(),
             last_filter_mode: FilterMode::None,
             filter_enabled: true,
@@ -120,13 +153,16 @@ impl AudioProcessor {
             has_dsp: false,
             has_opl: false,
             has_pc_speaker: true,
+            dsp_mixer_locked: false,
         }
     }
 
-    pub fn set_source_enabled(&mut self, has_opl: bool, has_dsp: bool) {
+    pub fn init(&mut self, has_pc_speaker: bool, has_opl: bool, has_dsp: bool) {
+        self.has_pc_speaker = has_pc_speaker;
         self.has_opl = has_opl;
         self.has_dsp = has_dsp;
-        self.has_pc_speaker = true;
+        self.dsp_mixer_locked = !has_dsp;
+        self.mixer.reset();
     }
 
     pub fn has_dsp(&self) -> bool {
@@ -151,10 +187,6 @@ impl AudioProcessor {
         self.mixer.dma_setup = value;
     }
 
-    pub fn reset_mixer(&mut self) {
-        self.mixer.reset();
-    }
-
     pub fn mixer_data(&self) -> u8 {
         self.mixer.data
     }
@@ -164,9 +196,12 @@ impl AudioProcessor {
     }
 
     pub fn write_mixer_data(&mut self, data: u8, irq_active: u8) {
+        if self.dsp_mixer_locked {
+            return;
+        }
         match data {
             0x00 => {
-                self.reset_mixer();
+                self.mixer.reset();
                 return;
             }
             0x01 => {
@@ -255,6 +290,9 @@ impl AudioProcessor {
     }
 
     pub fn update_mixer_status(&mut self, data: u8) -> Option<u8> {
+        if self.dsp_mixer_locked {
+            return None;
+        }
         match self.mixer.status {
             0x04 => {
                 self.mixer.dac_vol[0] = (data & 0xf0) | 8;
@@ -337,43 +375,58 @@ impl AudioProcessor {
 
     pub fn process_final_output(
         &mut self,
-        dsp_samples: &[f32],
-        fm_samples: &[f32],
-        pc_speaker_samples: &[f32],
-        output_frames: usize,
+        dsp_samples: Vec<f32>,
+        fm_samples: Vec<f32>,
+        pc_speaker_samples: Vec<f32>,
         mode: FilterMode,
     ) -> Vec<f32> {
         self.update_filter_params(mode);
 
-        let target_samples = output_frames * 2;
-        let dsp_samples = Self::resample_stereo_linear(dsp_samples, target_samples);
-        let fm_samples = Self::resample_stereo_linear(fm_samples, target_samples);
-        let pc_speaker_samples = Self::resample_stereo_linear(pc_speaker_samples, target_samples);
+        let dsp_samples = Self::resample_stereo_linear(dsp_samples, AUDIO_SAMPLES_PER_VIDEO_FRAME);
+        let fm_samples = Self::resample_stereo_linear(fm_samples, AUDIO_SAMPLES_PER_VIDEO_FRAME);
+        let pc_speaker_samples =
+            Self::resample_stereo_linear(pc_speaker_samples, AUDIO_SAMPLES_PER_VIDEO_FRAME);
+        debug_assert_eq!(dsp_samples.len(), AUDIO_SAMPLES_PER_VIDEO_FRAME);
+        debug_assert_eq!(fm_samples.len(), AUDIO_SAMPLES_PER_VIDEO_FRAME);
+        debug_assert_eq!(pc_speaker_samples.len(), AUDIO_SAMPLES_PER_VIDEO_FRAME);
 
         let (lmain, rmain) = self.main_volumes();
         let (ldac, rdac) = self.dac_volumes();
         let (lfm, rfm) = self.fm_volumes();
         let (lspk, rspk) = self.pc_speaker_volumes();
+        let bass_l_val = self.bass_value(0);
+        let bass_r_val = self.bass_value(1);
+        let treble_l_val = self.treble_value(0);
+        let treble_r_val = self.treble_value(1);
+        let spk_enabled = (self.mixer.output_ctl & OUTPUT_SPK_BIT) != 0;
+        let fm_enabled = (self.mixer.output_ctl & OUTPUT_FM_BIT) != 0;
+        let dac_enabled = (self.mixer.output_ctl & OUTPUT_DAC_BIT) != 0;
 
-        let mut out = Vec::with_capacity(target_samples);
-        for i in 0..output_frames {
+        let mut out = Vec::with_capacity(AUDIO_SAMPLES_PER_VIDEO_FRAME);
+        for i in 0..AUDIO_FRAMES_PER_VIDEO_FRAME {
             let mut l = 0.0f32;
             let mut r = 0.0f32;
-            if self.has_pc_speaker {
-                l += pc_speaker_samples.get(i * 2).copied().unwrap_or(0.0) * lmain * lspk;
-                r += pc_speaker_samples.get(i * 2 + 1).copied().unwrap_or(0.0) * rmain * rspk;
+
+            if self.has_pc_speaker && spk_enabled {
+                l += pc_speaker_samples.get(i * 2).unwrap() * lmain * lspk;
+                r += pc_speaker_samples.get(i * 2 + 1).unwrap() * rmain * rspk;
+                (l, r) = self.apply_lowhigh_filters(l, r);
             }
-            if self.has_opl {
-                l += fm_samples.get(i * 2).copied().unwrap_or(0.0) * lmain * lfm;
-                r += fm_samples.get(i * 2 + 1).copied().unwrap_or(0.0) * rmain * rfm;
+            if self.has_opl && fm_enabled {
+                l += fm_samples.get(i * 2).unwrap() * lmain * lfm;
+                r += fm_samples.get(i * 2 + 1).unwrap() * rmain * rfm;
             }
+            if self.has_dsp && dac_enabled {
+                l += dsp_samples.get(i * 2).unwrap() * lmain * ldac;
+                r += dsp_samples.get(i * 2 + 1).unwrap() * rmain * rdac;
+            }
+
             if self.has_dsp {
-                let dl = dsp_samples.get(i * 2).copied().unwrap_or(0.0) * lmain * ldac;
-                let dr = dsp_samples.get(i * 2 + 1).copied().unwrap_or(0.0) * rmain * rdac;
-                l += dl;
-                r += dr;
+                l = self.bass_l.process(l, bass_l_val);
+                l = self.treble_l.process(l, treble_l_val);
+                r = self.bass_r.process(r, bass_r_val);
+                r = self.treble_r.process(r, treble_r_val);
             }
-            let (l, r) = self.apply_output_filters(l, r);
             out.push(l);
             out.push(r);
         }
@@ -394,9 +447,13 @@ impl AudioProcessor {
         self.out_lpf1_r.reset();
         self.out_lpf2_l.reset();
         self.out_lpf2_r.reset();
+        self.bass_l.reset();
+        self.bass_r.reset();
+        self.treble_l.reset();
+        self.treble_r.reset();
     }
 
-    fn apply_output_filters(&mut self, l: f32, r: f32) -> (f32, f32) {
+    fn apply_lowhigh_filters(&mut self, l: f32, r: f32) -> (f32, f32) {
         if !self.filter_enabled {
             return (l, r);
         }
@@ -439,7 +496,7 @@ impl AudioProcessor {
         (lfm, rfm)
     }
 
-    fn resample_stereo_linear(input: &[f32], output_samples: usize) -> Vec<f32> {
+    fn resample_stereo_linear(input: Vec<f32>, output_samples: usize) -> Vec<f32> {
         if input.len() >= output_samples {
             return input[..output_samples].to_vec();
         }
@@ -465,6 +522,14 @@ impl AudioProcessor {
             }
         }
         out
+    }
+
+    fn bass_value(&self, ch: usize) -> u8 {
+        (self.mixer.bass[ch] >> 4) & 0x0f
+    }
+
+    fn treble_value(&self, ch: usize) -> u8 {
+        (self.mixer.treble[ch] >> 4) & 0x0f
     }
 }
 
@@ -608,4 +673,68 @@ fn biquad_highpass_coeffs(
         (a1 / a0) as f32,
         (a2 / a0) as f32,
     )
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ShelvingFilter {
+    b0: f32,
+    b1: f32,
+    a1: f32,
+    x1: f32,
+    y1: f32,
+    gain_table: [f32; 16],
+}
+
+impl ShelvingFilter {
+    fn new_low_shelf(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
+        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
+        let b0 = (wc / (1.0 + wc)) as f32;
+        let b1 = b0;
+        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
+        Self {
+            b0,
+            b1,
+            a1,
+            x1: 0.0,
+            y1: 0.0,
+            gain_table: BASS_TREBLE_GAINS,
+        }
+    }
+
+    fn new_high_shelf(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
+        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
+        let b0 = (1.0 / (1.0 + wc)) as f32;
+        let b1 = (-1.0 / (1.0 + wc)) as f32;
+        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
+        Self {
+            b0,
+            b1,
+            a1,
+            x1: 0.0,
+            y1: 0.0,
+            gain_table: BASS_TREBLE_GAINS,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.x1 = 0.0;
+        self.y1 = 0.0;
+    }
+
+    fn process(&mut self, x: f32, value: u8) -> f32 {
+        let idx = (value & 0x0f) as usize;
+        let gain = self.gain_table[idx];
+
+        let filtered = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
+        self.x1 = x;
+        self.y1 = filtered;
+
+        if idx == 8 {
+            x
+        } else if idx > 8 {
+            x + filtered * gain
+        } else {
+            x * gain + filtered * (1.0 - gain)
+        }
+    }
 }

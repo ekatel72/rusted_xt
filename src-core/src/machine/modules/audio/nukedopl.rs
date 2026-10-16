@@ -441,6 +441,7 @@ impl Opl3 {
         }
     }
 
+    #[allow(unused)]
     pub fn generate_4ch_stream(&mut self, buf1: &mut [f32], buf2: &mut [f32]) {
         let mut samples: [i16; 4] = [0, 0, 0, 0];
         let rng = (0..buf1.len()).step_by(2);

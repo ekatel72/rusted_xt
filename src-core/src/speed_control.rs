@@ -1,6 +1,5 @@
 use crate::machine::Timing;
 use crate::types::DEFAULT_SPEED;
-use std::u64;
 
 pub struct SpeedControl {
     max_cycles_per_sec: u64,
