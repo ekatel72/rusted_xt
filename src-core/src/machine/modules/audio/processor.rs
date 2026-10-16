@@ -1,8 +1,8 @@
 use crate::{machine::modules::audio::sb16::DEFAULT_SAMPLE_RATE, types::SAMPLE_RATE};
 
 pub const MIXER_VOLUME_SCALE: f32 = 248.0;
-const DIRECT_DAC_FILTER_CUTOFF_HZ: f32 = 23000.0;
-const DIRECT_DAC_SLEW_MAX_DELTA: f32 = DIRECT_DAC_FILTER_CUTOFF_HZ / (SAMPLE_RATE as f32);
+const PC_SPEAKER_HPF_CUTOFF_HZ: f64 = 120.0;
+const PC_SPEAKER_LPF_CUTOFF_HZ: f64 = 4300.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FilterMode {
@@ -35,7 +35,10 @@ struct Sb16Mixer {
 
 impl Sb16Mixer {
     pub fn new() -> Sb16Mixer {
-        Sb16Mixer::default()
+        Sb16Mixer {
+            pc_speaker_vol: 0x80,
+            ..Default::default()
+        }
     }
 
     pub fn reset(&mut self) {
@@ -51,7 +54,7 @@ impl Sb16Mixer {
         self.line_vol[0] = 0x00;
         self.line_vol[1] = 0x00;
         self.mic_vol = 0x00;
-        self.pc_speaker_vol = 0x00;
+        self.pc_speaker_vol = 0x80;
         self.output_ctl = 0x1f;
         self.input_ctl[0] = 0x15;
         self.input_ctl[1] = 0x0b;
@@ -76,86 +79,64 @@ impl Sb16Mixer {
     }
 }
 
-struct SlewRateLimiter {
-    prev: f32,
-    max_delta: f32,
-}
-
-impl SlewRateLimiter {
-    fn new(max_delta: f32) -> Self {
-        Self {
-            prev: 0.0,
-            max_delta: max_delta.max(0.0),
-        }
-    }
-
-    fn reset(&mut self) {
-        self.prev = 0.0;
-    }
-
-    fn process(&mut self, sample: f32) -> f32 {
-        let delta = sample - self.prev;
-        let clamped = delta.clamp(-self.max_delta, self.max_delta);
-        self.prev += clamped;
-        self.prev
-    }
-}
-
-struct LowpassFilter {
-    prev: f32,
-    alpha: f32,
-}
-
-impl LowpassFilter {
-    fn new(cutoff_hz: f32, sample_rate: f32) -> Self {
-        if cutoff_hz <= 0.0 || sample_rate <= 0.0 {
-            // bypass
-            return Self {
-                prev: 0.0,
-                alpha: 1.0,
-            };
-        }
-        let dt = 1.0 / sample_rate;
-        let tau = 1.0 / (2.0 * std::f32::consts::PI * cutoff_hz);
-        let alpha = dt / (tau + dt);
-        Self { prev: 0.0, alpha }
-    }
-
-    fn reset(&mut self) {
-        self.prev = 0.0;
-    }
-
-    fn process(&mut self, sample: f32) -> f32 {
-        self.prev = self.alpha * sample + (1.0 - self.alpha) * self.prev;
-        self.prev
-    }
-}
-
 pub struct AudioProcessor {
-    lp_filter_l: LowpassFilter,
-    lp_filter_r: LowpassFilter,
-    slew_filter_l: SlewRateLimiter,
-    slew_filter_r: SlewRateLimiter,
+    out_hpf1_l: FirstOrderFilter,
+    out_hpf1_r: FirstOrderFilter,
+    out_hpf2_l: Biquad,
+    out_hpf2_r: Biquad,
+    out_lpf1_l: FirstOrderFilter,
+    out_lpf1_r: FirstOrderFilter,
+    out_lpf2_l: Biquad,
+    out_lpf2_r: Biquad,
     mixer: Sb16Mixer,
     last_filter_mode: FilterMode,
     filter_enabled: bool,
-    output_sample_rate: f32,
     dma_sample_rate: f32,
+    has_dsp: bool,
+    has_opl: bool,
+    has_pc_speaker: bool,
 }
 
 impl AudioProcessor {
     pub fn new() -> AudioProcessor {
+        let sr = SAMPLE_RATE as f32;
+        let (lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2) =
+            biquad_lowpass_coeffs(PC_SPEAKER_LPF_CUTOFF_HZ, sr as f64, 1.0);
+        let (hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2) =
+            biquad_highpass_coeffs(PC_SPEAKER_HPF_CUTOFF_HZ, sr as f64, 1.0);
         AudioProcessor {
-            lp_filter_l: LowpassFilter::new(DIRECT_DAC_FILTER_CUTOFF_HZ, SAMPLE_RATE as f32),
-            lp_filter_r: LowpassFilter::new(DIRECT_DAC_FILTER_CUTOFF_HZ, SAMPLE_RATE as f32),
-            slew_filter_l: SlewRateLimiter::new(DIRECT_DAC_SLEW_MAX_DELTA),
-            slew_filter_r: SlewRateLimiter::new(DIRECT_DAC_SLEW_MAX_DELTA),
+            out_hpf1_l: FirstOrderFilter::new_highpass(PC_SPEAKER_HPF_CUTOFF_HZ, sr as f64),
+            out_hpf1_r: FirstOrderFilter::new_highpass(PC_SPEAKER_HPF_CUTOFF_HZ, sr as f64),
+            out_hpf2_l: Biquad::new(hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2),
+            out_hpf2_r: Biquad::new(hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2),
+            out_lpf1_l: FirstOrderFilter::new_lowpass(PC_SPEAKER_LPF_CUTOFF_HZ, sr as f64),
+            out_lpf1_r: FirstOrderFilter::new_lowpass(PC_SPEAKER_LPF_CUTOFF_HZ, sr as f64),
+            out_lpf2_l: Biquad::new(lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2),
+            out_lpf2_r: Biquad::new(lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2),
             mixer: Sb16Mixer::new(),
             last_filter_mode: FilterMode::None,
             filter_enabled: true,
-            output_sample_rate: SAMPLE_RATE as f32,
             dma_sample_rate: DEFAULT_SAMPLE_RATE as f32,
+            has_dsp: false,
+            has_opl: false,
+            has_pc_speaker: true,
         }
+    }
+
+    pub fn set_source_enabled(&mut self, has_opl: bool, has_dsp: bool) {
+        self.has_opl = has_opl;
+        self.has_dsp = has_dsp;
+        self.has_pc_speaker = true;
+    }
+
+    pub fn has_dsp(&self) -> bool {
+        self.has_dsp
+    }
+    pub fn has_opl(&self) -> bool {
+        self.has_opl
+    }
+    pub fn has_pc_speaker(&self) -> bool {
+        self.has_pc_speaker
     }
 
     pub fn set_dma_sample_rate(&mut self, value: f32) {
@@ -180,18 +161,6 @@ impl AudioProcessor {
 
     pub fn set_mixer_data(&mut self, value: u8) {
         self.mixer.data = value;
-    }
-
-    pub fn main_volumes(&self) -> (f32, f32) {
-        let lmain = self.mixer.main_vol[0] as f32 / MIXER_VOLUME_SCALE;
-        let rmain = self.mixer.main_vol[1] as f32 / MIXER_VOLUME_SCALE;
-        (lmain, rmain)
-    }
-
-    pub fn dac_volumes(&self) -> (f32, f32) {
-        let ldac = self.mixer.dac_vol[0] as f32 / MIXER_VOLUME_SCALE;
-        let rdac = self.mixer.dac_vol[1] as f32 / MIXER_VOLUME_SCALE;
-        (ldac, rdac)
     }
 
     pub fn write_mixer_data(&mut self, data: u8, irq_active: u8) {
@@ -366,69 +335,111 @@ impl AudioProcessor {
         None
     }
 
-    pub fn update_filter_params(&mut self, mode: FilterMode) {
+    pub fn process_final_output(
+        &mut self,
+        dsp_samples: &[f32],
+        fm_samples: &[f32],
+        pc_speaker_samples: &[f32],
+        output_frames: usize,
+        mode: FilterMode,
+    ) -> Vec<f32> {
+        self.update_filter_params(mode);
+
+        let target_samples = output_frames * 2;
+        let dsp_samples = Self::resample_stereo_linear(dsp_samples, target_samples);
+        let fm_samples = Self::resample_stereo_linear(fm_samples, target_samples);
+        let pc_speaker_samples = Self::resample_stereo_linear(pc_speaker_samples, target_samples);
+
+        let (lmain, rmain) = self.main_volumes();
+        let (ldac, rdac) = self.dac_volumes();
+        let (lfm, rfm) = self.fm_volumes();
+        let (lspk, rspk) = self.pc_speaker_volumes();
+
+        let mut out = Vec::with_capacity(target_samples);
+        for i in 0..output_frames {
+            let mut l = 0.0f32;
+            let mut r = 0.0f32;
+            if self.has_pc_speaker {
+                l += pc_speaker_samples.get(i * 2).copied().unwrap_or(0.0) * lmain * lspk;
+                r += pc_speaker_samples.get(i * 2 + 1).copied().unwrap_or(0.0) * rmain * rspk;
+            }
+            if self.has_opl {
+                l += fm_samples.get(i * 2).copied().unwrap_or(0.0) * lmain * lfm;
+                r += fm_samples.get(i * 2 + 1).copied().unwrap_or(0.0) * rmain * rfm;
+            }
+            if self.has_dsp {
+                let dl = dsp_samples.get(i * 2).copied().unwrap_or(0.0) * lmain * ldac;
+                let dr = dsp_samples.get(i * 2 + 1).copied().unwrap_or(0.0) * rmain * rdac;
+                l += dl;
+                r += dr;
+            }
+            let (l, r) = self.apply_output_filters(l, r);
+            out.push(l);
+            out.push(r);
+        }
+        out
+    }
+
+    fn update_filter_params(&mut self, mode: FilterMode) {
         if self.last_filter_mode == mode {
             return;
         }
-        self.lp_filter_l.reset();
-        self.lp_filter_r.reset();
-        self.slew_filter_l.reset();
-        self.slew_filter_r.reset();
         self.last_filter_mode = mode;
 
-        let sr = self.output_sample_rate;
-        match mode {
-            FilterMode::DirectDac => {
-                // Lowpass and slew filter share the Direct DAC cutoff.
-                let fc = DIRECT_DAC_FILTER_CUTOFF_HZ;
-                self.lp_filter_l = LowpassFilter::new(fc, sr);
-                self.lp_filter_r = LowpassFilter::new(fc, sr);
-                let max_delta = fc / sr; // DIRECT_DAC_SLEW_MAX_DELTA
-                self.slew_filter_l = SlewRateLimiter::new(max_delta);
-                self.slew_filter_r = SlewRateLimiter::new(max_delta);
-            }
-            FilterMode::Dma => {
-                let fc = self.dma_sample_rate / 2.0;
-                self.lp_filter_l = LowpassFilter::new(fc, sr);
-                self.lp_filter_r = LowpassFilter::new(fc, sr);
-                self.slew_filter_l = SlewRateLimiter::new(1.0);
-                self.slew_filter_r = SlewRateLimiter::new(1.0);
-            }
-            _ => {
-                self.lp_filter_l = LowpassFilter::new(0.0, sr); // bypass
-                self.lp_filter_r = LowpassFilter::new(0.0, sr);
-                self.slew_filter_l = SlewRateLimiter::new(1.0);
-                self.slew_filter_r = SlewRateLimiter::new(1.0);
-            }
-        }
+        self.out_hpf1_l.reset();
+        self.out_hpf1_r.reset();
+        self.out_hpf2_l.reset();
+        self.out_hpf2_r.reset();
+        self.out_lpf1_l.reset();
+        self.out_lpf1_r.reset();
+        self.out_lpf2_l.reset();
+        self.out_lpf2_r.reset();
     }
 
-    pub fn apply_filters(&mut self, l: f32, r: f32) -> (f32, f32) {
+    fn apply_output_filters(&mut self, l: f32, r: f32) -> (f32, f32) {
         if !self.filter_enabled {
             return (l, r);
         }
 
-        let l = self.lp_filter_l.process(l);
-        let r = self.lp_filter_r.process(r);
-        let l = self.slew_filter_l.process(l);
-        let r = self.slew_filter_r.process(r);
+        let mut l = l;
+        let mut r = r;
+        l = self.out_hpf1_l.process(l);
+        l = self.out_hpf2_l.process(l);
+        l = self.out_lpf1_l.process(l);
+        l = self.out_lpf2_l.process(l);
+
+        r = self.out_hpf1_r.process(r);
+        r = self.out_hpf2_r.process(r);
+        r = self.out_lpf1_r.process(r);
+        r = self.out_lpf2_r.process(r);
+
         (l, r)
     }
 
-    pub fn set_filter_enabled(&mut self, enabled: bool) {
-        self.filter_enabled = enabled;
-        if !enabled {
-            self.lp_filter_l.reset();
-            self.lp_filter_r.reset();
-            self.slew_filter_l.reset();
-            self.slew_filter_r.reset();
-        }
+    fn main_volumes(&self) -> (f32, f32) {
+        let lmain = self.mixer.main_vol[0] as f32 / MIXER_VOLUME_SCALE;
+        let rmain = self.mixer.main_vol[1] as f32 / MIXER_VOLUME_SCALE;
+        (lmain, rmain)
     }
 
-    pub fn resample_stereo_linear(input: &[f32], output_samples: usize) -> Vec<f32> {
-        if input.is_empty() {
-            return vec![0.0f32; output_samples];
-        }
+    fn pc_speaker_volumes(&self) -> (f32, f32) {
+        let v = self.mixer.pc_speaker_vol as f32 / MIXER_VOLUME_SCALE;
+        (v, v)
+    }
+
+    fn dac_volumes(&self) -> (f32, f32) {
+        let ldac = self.mixer.dac_vol[0] as f32 / MIXER_VOLUME_SCALE;
+        let rdac = self.mixer.dac_vol[1] as f32 / MIXER_VOLUME_SCALE;
+        (ldac, rdac)
+    }
+
+    fn fm_volumes(&self) -> (f32, f32) {
+        let lfm = self.mixer.fm_vol[0] as f32 / MIXER_VOLUME_SCALE;
+        let rfm = self.mixer.fm_vol[1] as f32 / MIXER_VOLUME_SCALE;
+        (lfm, rfm)
+    }
+
+    fn resample_stereo_linear(input: &[f32], output_samples: usize) -> Vec<f32> {
         if input.len() >= output_samples {
             return input[..output_samples].to_vec();
         }
@@ -455,4 +466,146 @@ impl AudioProcessor {
         }
         out
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FirstOrderFilter {
+    b0: f32,
+    b1: f32,
+    a1: f32,
+    x1: f32,
+    y1: f32,
+}
+
+impl FirstOrderFilter {
+    fn new_lowpass(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
+        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
+        let b0 = (wc / (1.0 + wc)) as f32;
+        let b1 = b0;
+        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
+        Self {
+            b0,
+            b1,
+            a1,
+            x1: 0.0,
+            y1: 0.0,
+        }
+    }
+
+    fn new_highpass(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
+        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
+        let b0 = (1.0 / (1.0 + wc)) as f32;
+        let b1 = (-1.0 / (1.0 + wc)) as f32;
+        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
+        Self {
+            b0,
+            b1,
+            a1,
+            x1: 0.0,
+            y1: 0.0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.x1 = 0.0;
+        self.y1 = 0.0;
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
+        self.x1 = x;
+        self.y1 = y;
+        y
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
+}
+
+impl Biquad {
+    fn new(b0: f32, b1: f32, b2: f32, a1: f32, a2: f32) -> Self {
+        Self {
+            b0,
+            b1,
+            b2,
+            a1,
+            a2,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.x1 = 0.0;
+        self.x2 = 0.0;
+        self.y1 = 0.0;
+        self.y2 = 0.0;
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
+            - self.a1 * self.y1
+            - self.a2 * self.y2;
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y;
+        y
+    }
+}
+
+fn biquad_lowpass_coeffs(cutoff_hz: f64, sample_rate_hz: f64, q: f64) -> (f32, f32, f32, f32, f32) {
+    let omega = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate_hz;
+    let sin_o = omega.sin();
+    let cos_o = omega.cos();
+    let alpha = sin_o / (2.0 * q);
+    let b0 = (1.0 - cos_o) / 2.0;
+    let b1 = 1.0 - cos_o;
+    let b2 = (1.0 - cos_o) / 2.0;
+    let a0 = 1.0 + alpha;
+    let a1 = -2.0 * cos_o;
+    let a2 = 1.0 - alpha;
+    (
+        (b0 / a0) as f32,
+        (b1 / a0) as f32,
+        (b2 / a0) as f32,
+        (a1 / a0) as f32,
+        (a2 / a0) as f32,
+    )
+}
+
+fn biquad_highpass_coeffs(
+    cutoff_hz: f64,
+    sample_rate_hz: f64,
+    q: f64,
+) -> (f32, f32, f32, f32, f32) {
+    let omega = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate_hz;
+    let sin_o = omega.sin();
+    let cos_o = omega.cos();
+    let alpha = sin_o / (2.0 * q);
+    let b0 = (1.0 + cos_o) / 2.0;
+    let b1 = -(1.0 + cos_o);
+    let b2 = (1.0 + cos_o) / 2.0;
+    let a0 = 1.0 + alpha;
+    let a1 = -2.0 * cos_o;
+    let a2 = 1.0 - alpha;
+    (
+        (b0 / a0) as f32,
+        (b1 / a0) as f32,
+        (b2 / a0) as f32,
+        (a1 / a0) as f32,
+        (a2 / a0) as f32,
+    )
 }

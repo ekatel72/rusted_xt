@@ -6,13 +6,17 @@ use crate::types::LOGGING_ENABLED;
 use crate::{
     machine::{
         modules::audio::{
-            nukedopl::{OPL2_NUM_PORTS, OPL3_NUM_PORTS, SB_OPL2_BASE_OFFSET},
+            nukedopl::{Opl3, OPL2_NUM_PORTS, OPL3_NUM_PORTS, SB_OPL2_BASE_OFFSET},
             processor::{AudioProcessor, FilterMode},
         },
         PortsCalleeId, PortsPair, Timing,
     },
-    types::{Timer, TimerCalleeId, TimerRequest, SAMPLE_RATE},
+    types::{
+        Timer, TimerCalleeId, TimerRequest, AUDIO_SAMPLES_PER_VIDEO_FRAME,
+        DEFAULT_CPU_FREQUENCY_HZ, SAMPLE_RATE,
+    },
 };
+
 #[cfg(debug_assertions)]
 #[allow(unused)]
 use std::sync::atomic::Ordering;
@@ -213,7 +217,7 @@ impl DacDevice {
             last_ddac_cycle: 0,
             last_ddac_val_l: 0.0,
             last_ddac_val_r: 0.0,
-            cycles_per_sample: 800.0 / SAMPLE_RATE,
+            cycles_per_sample: DEFAULT_CPU_FREQUENCY_HZ / SAMPLE_RATE,
             ddac_frac: 0.0,
             ddac_timeout_cycle: 0,
         }
@@ -346,6 +350,7 @@ pub struct SbDevice {
     mpu_base: u16,
     direct_dac_last_update_cycle: u64,
     processor: AudioProcessor,
+    opl3: Opl3,
 }
 
 impl SbDevice {
@@ -379,37 +384,54 @@ impl SbDevice {
             mpu_base: 0x330,
             direct_dac_last_update_cycle: 0,
             processor: AudioProcessor::new(),
+            opl3: Opl3::new(),
         }
     }
 
-    pub fn init(&mut self, timing: &mut Timing, dma: u8, dma16: u8, irq: u8) {
-        self.dmachan = dma;
-        self.dma16chan = dma16;
-        self.irq = irq;
-        self.dma16bit = dma16 >= 5 && dma16 <= 7;
-        self.dsp.version = 0x0405; // SB16 DSP version
-        self.processor.set_irq_setup(SbDevice::irq_to_magic(irq));
-        let mut dma81 = 0u8;
-        if dma < 4 {
-            dma81 |= 1 << dma;
+    pub fn init(
+        &mut self,
+        timing: &mut Timing,
+        dma: u8,
+        dma16: u8,
+        irq: u8,
+        sb_base_port: Option<u16>,
+        has_opl: bool,
+        has_dsp: bool,
+    ) {
+        self.processor.set_source_enabled(has_opl, has_dsp);
+        if has_opl {
+            self.opl3.init(sb_base_port);
         }
-        if dma16 >= 5 && dma16 <= 7 {
-            dma81 |= 1 << dma16;
+
+        if has_dsp {
+            self.dmachan = dma;
+            self.dma16chan = dma16;
+            self.irq = irq;
+            self.dma16bit = dma16 >= 5 && dma16 <= 7;
+            self.dsp.version = 0x0405; // SB16 DSP version
+            self.processor.set_irq_setup(SbDevice::irq_to_magic(irq));
+            let mut dma81 = 0u8;
+            if dma < 4 {
+                dma81 |= 1 << dma;
+            }
+            if dma16 >= 5 && dma16 <= 7 {
+                dma81 |= 1 << dma16;
+            }
+            self.processor.set_dma_setup(dma81);
+            self.processor.reset_mixer();
+            let timer = Timer {
+                interval: BLASTER_INTERVAL,
+                previous: 0,
+                callee_id: TimerCalleeId::Blaster,
+                enabled: false,
+                hz: 0,
+            };
+            let timer_id = timing.add_timer(timer);
+            self.timer_id = timer_id;
+            self.dsp_mode = DspMode::Idle;
+            self.dac.set_cpu_freq_hz(timing.freq());
+            self.direct_dac_last_update_cycle = 0;
         }
-        self.processor.set_dma_setup(dma81);
-        self.processor.reset_mixer();
-        let timer = Timer {
-            interval: BLASTER_INTERVAL,
-            previous: 0,
-            callee_id: TimerCalleeId::Blaster,
-            enabled: false,
-            hz: 0,
-        };
-        let timer_id = timing.add_timer(timer);
-        self.timer_id = timer_id;
-        self.dsp_mode = DspMode::Idle;
-        self.dac.set_cpu_freq_hz(timing.freq());
-        self.direct_dac_last_update_cycle = 0;
     }
 
     pub fn dsp_port_ranges(base: u16) -> ((PortsPair, PortsPair), (PortsPair, PortsPair)) {
@@ -430,6 +452,18 @@ impl SbDevice {
         let read8_pair: PortsPair = (range.clone(), PortsCalleeId::Mpu401Read);
         let write8_pair: PortsPair = (range, PortsCalleeId::Mpu401Write);
         (read8_pair, write8_pair)
+    }
+
+    pub fn opl3_read(&mut self, portnum: u16) -> u8 {
+        self.opl3.read(portnum)
+    }
+
+    pub fn opl3_write(&mut self, portnum: u16, value: u8) {
+        self.opl3.write(portnum, value);
+    }
+
+    pub fn update_opl3_timer(&mut self, cpu_cycles: u64, cpu_freq_hz: u64) {
+        self.opl3.update_timer(cpu_cycles, cpu_freq_hz);
     }
 
     pub fn read(&mut self, portnum: u16) -> BlasterReadResponse {
@@ -753,59 +787,26 @@ impl SbDevice {
         response
     }
 
-    pub fn drain_samples(&mut self, output_frames: usize) -> Vec<f32> {
-        self.processor.update_filter_params(FilterMode::Dma);
-        let (lbuf, rbuf) = self.dac.drain_samples();
-
-        if self.dsp_mode == DspMode::DmaDraining && self.dac.sample_buffer_l.is_empty() {
-            self.set_dsp_mode(DspMode::Idle, 0);
-        }
-        let (lmain, rmain) = self.processor.main_volumes();
-        let (ldac_gain, rdac_gain) = self.processor.dac_volumes();
-
-        let count = lbuf.len();
-        let mut out = Vec::with_capacity(count * 2);
-        for i in 0..count {
-            let (cur_l, cur_r) = self.dac.cur_val();
-            let l = lbuf.get(i).copied().unwrap_or(cur_l) * lmain * ldac_gain;
-            let r = rbuf.get(i).copied().unwrap_or(cur_r) * rmain * rdac_gain;
-            let (l, r) = self.processor.apply_filters(l, r);
-            out.push(l);
-            out.push(r);
-        }
-        AudioProcessor::resample_stereo_linear(&out, output_frames * 2)
-    }
-
-    pub fn drain_direct_dac_samples(
+    pub fn drain_mixed_samples(
         &mut self,
-        current_cpu_cycles: u64,
+        cpu_cycles: u64,
         output_frames: usize,
+        speaker_samples: Vec<f32>,
     ) -> Vec<f32> {
-        self.processor.update_filter_params(FilterMode::DirectDac);
+        let dsp = self.drain_dsp_output(cpu_cycles);
 
-        if self.dac.ddac_timeout(current_cpu_cycles) {
-            self.set_dsp_mode(DspMode::Idle, current_cpu_cycles);
-            return vec![0.0f32; output_frames * 2];
+        let mut fm = vec![0.0f32; AUDIO_SAMPLES_PER_VIDEO_FRAME];
+        if self.processor.has_opl() {
+            self.opl3.generate_stream(&mut fm);
         }
 
-        self.dac.flush_ddac(current_cpu_cycles);
-        let (lbuf, rbuf) = self.dac.drain_samples();
-
-        let (lmain, rmain) = self.processor.main_volumes();
-        let (ldac_gain, rdac_gain) = self.processor.dac_volumes();
-
-        let count = lbuf.len();
-        let mut out: Vec<f32> = Vec::with_capacity(count * 2);
-        for i in 0..count {
-            let (cur_l, cur_r) = self.dac.cur_val();
-            let l = lbuf.get(i).copied().unwrap_or(cur_l) * lmain * ldac_gain;
-            let r = rbuf.get(i).copied().unwrap_or(cur_r) * rmain * rdac_gain;
-            let (l, r) = self.processor.apply_filters(l, r);
-            out.push(l);
-            out.push(r);
-        }
-        self.direct_dac_last_update_cycle = current_cpu_cycles;
-        AudioProcessor::resample_stereo_linear(&out, output_frames * 2)
+        let mode = match self.dsp_mode {
+            DspMode::Idle => FilterMode::None,
+            DspMode::DirectDac => FilterMode::DirectDac,
+            _ => FilterMode::Dma,
+        };
+        self.processor
+            .process_final_output(&dsp, &fm, &speaker_samples, output_frames, mode)
     }
 
     pub fn dack_w(&mut self, data: u8) -> BlasterResponse {
@@ -919,10 +920,6 @@ impl SbDevice {
         self.dma16bit
     }
 
-    pub fn signed(&self) -> bool {
-        (self.dsp.flags & SIGNED) != 0
-    }
-
     pub fn stereo(&self) -> bool {
         (self.dsp.flags & STEREO) != 0
     }
@@ -939,12 +936,34 @@ impl SbDevice {
         self.dreq_16bit
     }
 
-    pub fn is_dma_active(&self) -> bool {
-        self.dreq_8bit || self.dreq_16bit
-    }
+    fn drain_dsp_output(&mut self, cpu_cycles: u64) -> Vec<f32> {
+        if !self.processor.has_dsp() {
+            return vec![0.0f32; AUDIO_SAMPLES_PER_VIDEO_FRAME];
+        }
+        if self.dsp_mode == DspMode::DirectDac {
+            if self.dac.ddac_timeout(cpu_cycles) {
+                self.set_dsp_mode(DspMode::Idle, cpu_cycles);
+                return vec![0.0f32; AUDIO_SAMPLES_PER_VIDEO_FRAME];
+            }
+            self.dac.flush_ddac(cpu_cycles);
+        }
 
-    pub fn dsp_mode(&self) -> DspMode {
-        self.dsp_mode
+        let (lbuf, rbuf) = self.dac.drain_samples();
+        if self.dsp_mode == DspMode::DmaDraining && self.dac.sample_buffer_l.is_empty() {
+            self.set_dsp_mode(DspMode::Idle, 0);
+        }
+
+        let count = lbuf.len();
+        let mut out = Vec::with_capacity(count * 2);
+        for i in 0..count {
+            let (cur_l, cur_r) = self.dac.cur_val();
+            let l = lbuf.get(i).copied().unwrap_or(cur_l);
+            let r = rbuf.get(i).copied().unwrap_or(cur_r);
+            out.push(l);
+            out.push(r);
+        }
+        self.direct_dac_last_update_cycle = cpu_cycles;
+        out
     }
 
     fn read_mixer(&mut self, offset: u16) -> BlasterReadResponse {

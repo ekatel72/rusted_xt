@@ -27,136 +27,6 @@ const SINC_AMPLITUDE_FADE: f32 = 0.999f32;
 const REFERENCE_SAMPLE_RATE: f64 = 32000.0;
 const REFERENCE_CUTOFF_MARGIN: f64 = 0.2;
 
-#[derive(Debug, Clone, Copy)]
-struct FirstOrderFilter {
-    b0: f32,
-    b1: f32,
-    a1: f32,
-    x1: f32,
-    y1: f32,
-}
-
-impl FirstOrderFilter {
-    fn new_lowpass(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
-        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
-        let b0 = (wc / (1.0 + wc)) as f32;
-        let b1 = b0;
-        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
-        Self {
-            b0,
-            b1,
-            a1,
-            x1: 0.0,
-            y1: 0.0,
-        }
-    }
-
-    fn new_highpass(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
-        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
-        let b0 = (1.0 / (1.0 + wc)) as f32;
-        let b1 = (-1.0 / (1.0 + wc)) as f32;
-        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
-        Self {
-            b0,
-            b1,
-            a1,
-            x1: 0.0,
-            y1: 0.0,
-        }
-    }
-
-    fn process(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
-        self.x1 = x;
-        self.y1 = y;
-        y
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Biquad {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    x1: f32,
-    x2: f32,
-    y1: f32,
-    y2: f32,
-}
-
-impl Biquad {
-    fn new(b0: f32, b1: f32, b2: f32, a1: f32, a2: f32) -> Self {
-        Self {
-            b0,
-            b1,
-            b2,
-            a1,
-            a2,
-            x1: 0.0,
-            x2: 0.0,
-            y1: 0.0,
-            y2: 0.0,
-        }
-    }
-
-    fn process(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
-            - self.a1 * self.y1
-            - self.a2 * self.y2;
-        self.x2 = self.x1;
-        self.x1 = x;
-        self.y2 = self.y1;
-        self.y1 = y;
-        y
-    }
-}
-
-fn biquad_lowpass_coeffs(cutoff_hz: f64, sample_rate_hz: f64, q: f64) -> (f32, f32, f32, f32, f32) {
-    let omega = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate_hz;
-    let sin_o = omega.sin();
-    let cos_o = omega.cos();
-    let alpha = sin_o / (2.0 * q);
-    let b0 = (1.0 - cos_o) / 2.0;
-    let b1 = 1.0 - cos_o;
-    let b2 = (1.0 - cos_o) / 2.0;
-    let a0 = 1.0 + alpha;
-    let a1 = -2.0 * cos_o;
-    let a2 = 1.0 - alpha;
-    (
-        (b0 / a0) as f32,
-        (b1 / a0) as f32,
-        (b2 / a0) as f32,
-        (a1 / a0) as f32,
-        (a2 / a0) as f32,
-    )
-}
-
-fn biquad_highpass_coeffs(
-    cutoff_hz: f64,
-    sample_rate_hz: f64,
-    q: f64,
-) -> (f32, f32, f32, f32, f32) {
-    let omega = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate_hz;
-    let sin_o = omega.sin();
-    let cos_o = omega.cos();
-    let alpha = sin_o / (2.0 * q);
-    let b0 = (1.0 + cos_o) / 2.0;
-    let b1 = -(1.0 + cos_o);
-    let b2 = (1.0 + cos_o) / 2.0;
-    let a0 = 1.0 + alpha;
-    let a1 = -2.0 * cos_o;
-    let a2 = 1.0 - alpha;
-    (
-        (b0 / a0) as f32,
-        (b1 / a0) as f32,
-        (b2 / a0) as f32,
-        (a1 / a0) as f32,
-        (a2 / a0) as f32,
-    )
-}
-
 #[derive(Debug)]
 pub struct PcSpeaker {
     gate_select: u8,
@@ -174,22 +44,11 @@ pub struct PcSpeaker {
     pending_output_samples: usize,
     timer2_output_state: bool,
     pit_tick_samples_accumulated: f64,
-    hpf1: FirstOrderFilter,
-    hpf2: Biquad,
-    lpf1: FirstOrderFilter,
-    lpf2: Biquad,
 }
 
 impl PcSpeaker {
     pub fn new() -> PcSpeaker {
         let sinc_lut = Self::build_sinc_lut();
-        let (lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2) =
-            biquad_lowpass_coeffs(4300.0, SAMPLE_RATE as f64, 1.0); // 2nd order section, Q=1.0
-        let lpf2 = Biquad::new(lpf_b0, lpf_b1, lpf_b2, lpf_a1, lpf_a2);
-
-        let (hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2) =
-            biquad_highpass_coeffs(120.0, SAMPLE_RATE as f64, 1.0); // 2nd order section, Q=1.0
-        let hpf2 = Biquad::new(hpf_b0, hpf_b1, hpf_b2, hpf_a1, hpf_a2);
         PcSpeaker {
             gate_select: PC_SPEAKER_GATE_DIRECT,
             gate: [0; 2],
@@ -206,10 +65,6 @@ impl PcSpeaker {
             pending_output_samples: 0,
             timer2_output_state: true,
             pit_tick_samples_accumulated: 0.0,
-            hpf1: FirstOrderFilter::new_highpass(120.0, SAMPLE_RATE as f64),
-            hpf2,
-            lpf1: FirstOrderFilter::new_lowpass(4300.0, SAMPLE_RATE as f64),
-            lpf2,
         }
     }
 
@@ -284,9 +139,12 @@ impl PcSpeaker {
     pub fn flush_samples(&mut self) {
         if self.pending_output_samples > 0 {
             self.generate_samples(self.pending_output_samples);
-            self.apply_output_filters();
             self.pending_output_samples = 0;
         }
+    }
+
+    pub fn drain_samples(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.sample_buffer)
     }
 
     pub fn add_transitions(&mut self, transitions: &Vec<Transition>) {
@@ -347,42 +205,6 @@ impl PcSpeaker {
         if count > available {
             self.prev_amplitude = NEUTRAL_AMPLITUDE;
         }
-    }
-
-    fn apply_output_filters(&mut self) {
-        let len = self.sample_buffer.len();
-        if len == 0 {
-            return;
-        }
-        for i in (0..len).step_by(2) {
-            let mut mono = self.sample_buffer[i];
-            if mono.is_nan() || mono.is_infinite() {
-                continue;
-            }
-            // 3rd-order HPF: 1st-order + 2nd-order (Biquad)
-            mono = self.hpf1.process(mono);
-            mono = self.hpf2.process(mono);
-            // 3rd-order LPF: 1st-order + 2nd-order (Biquad)
-            mono = self.lpf1.process(mono);
-            mono = self.lpf2.process(mono);
-
-            self.sample_buffer[i] = mono;
-            if i + 1 < len {
-                self.sample_buffer[i + 1] = mono;
-            }
-        }
-    }
-
-    pub fn drain_samples(&mut self) -> Vec<f32> {
-        std::mem::take(&mut self.sample_buffer)
-    }
-
-    pub fn amplitude(&self) -> f32 {
-        self.prev_amplitude
-    }
-
-    pub fn waveform_len(&self) -> usize {
-        self.waveform.len()
     }
 
     fn build_sinc_lut() -> Vec<f32> {
@@ -460,6 +282,7 @@ impl PcSpeaker {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

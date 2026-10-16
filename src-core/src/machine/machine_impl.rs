@@ -1,6 +1,5 @@
 use super::{
     cpu::{REG_CS, REG_DS},
-    modules::audio::nukedopl::Opl3,
     BootDrive, Machine,
 };
 #[cfg(debug_assertions)]
@@ -59,26 +58,6 @@ impl Machine {
         self.data_bus.pic8259_doirq(val);
     }
 
-    pub fn speaker_sample(&self) -> f32 {
-        self.data_bus.speaker_sample()
-    }
-
-    pub fn mix_blaster(&self) -> bool {
-        self.data_bus.mix_blaster()
-    }
-
-    pub fn mix_opl(&self) -> bool {
-        self.data_bus.mix_opl()
-    }
-
-    pub fn opl3(&self) -> &Opl3 {
-        self.data_bus.opl3()
-    }
-
-    pub fn opl3_mut(&mut self) -> &mut Opl3 {
-        self.data_bus.opl3_mut()
-    }
-
     pub fn set_baudrate(&mut self, rate: u32) {
         self.data_bus.set_baudrate(rate);
     }
@@ -89,6 +68,10 @@ impl Machine {
 
     pub fn flush_to_disk(&self) -> Result<()> {
         self.data_bus.flush_bios_disk_to_disk()
+    }
+
+    pub fn drain_audio_samples(&mut self, frames: usize) -> Vec<f32> {
+        self.data_bus.drain_audio_samples(frames)
     }
 
     pub fn set_show_mips(&mut self, b: bool) {

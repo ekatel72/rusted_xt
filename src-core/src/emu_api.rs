@@ -1,4 +1,3 @@
-use crate::machine::modules::audio::sb16::DspMode;
 use crate::machine::modules::disk::BiosDisk;
 use crate::machine::{Machine, MachineConfig, MemoryType};
 use crate::sync_state::{EmuInputEvent, EmuInputKind, FrameBuffer};
@@ -140,57 +139,8 @@ impl EmuCore {
         self.inner.set_show_mips(show);
     }
 
-    pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {
-        let mut out: Vec<f32> = self.inner.data_bus.drain_pcspeaker_samples();
-        if out.is_empty() {
-            out = vec![0.0f32; 1600];
-        }
-        let frames = (out.len() / 2) & !1;
-
-        if self.inner.mix_blaster() {
-            match self.inner.data_bus.blaster_dsp_mode() {
-                DspMode::DmaActive => {
-                    let samples = self.inner.data_bus.drain_blaster_samples(frames);
-                    let len = samples.len().min(out.len());
-                    for i in 0..len {
-                        out[i] += samples[i];
-                    }
-                }
-                DspMode::DmaDraining => {
-                    let samples = self.inner.data_bus.drain_blaster_samples(frames);
-                    let len = samples.len().min(out.len());
-                    for i in 0..len {
-                        out[i] += samples[i];
-                    }
-                }
-                DspMode::DirectDac => {
-                    let cpu_cycles = self.inner.data_bus.timing_cycles();
-                    let blaster = self
-                        .inner
-                        .data_bus
-                        .blaster_drain_direct_dac_samples(cpu_cycles, frames);
-                    let len = blaster.len().min(out.len());
-                    for i in 0..len {
-                        out[i] += blaster[i];
-                    }
-                }
-                DspMode::Idle => {
-                    // produce silence.
-                }
-            }
-        }
-
-        if self.inner.mix_opl() {
-            let opl3 = self.inner.opl3_mut();
-            let mut stereo = vec![0.0f32; frames * 2];
-            opl3.generate_stream(&mut stereo);
-            for i in 0..frames {
-                let s = (stereo[i * 2] + stereo[i * 2 + 1]) / 2.0;
-                out[i * 2] += s;
-                out[i * 2 + 1] += s;
-            }
-        }
-        out
+    pub fn drain_audio_samples_sdl(&mut self, frames: usize) -> Vec<f32> {
+        self.inner.drain_audio_samples(frames)
     }
 }
 

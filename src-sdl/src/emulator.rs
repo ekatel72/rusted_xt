@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusted_xt_core::emu_api::EmuCore;
 use rusted_xt_core::input_adapter::InputProcessor;
 use rusted_xt_core::sync_state::{EmuInputEvent, FrameBuffer, FrameSync};
-use rusted_xt_core::types::{FPS, SAMPLE_RATE};
+use rusted_xt_core::types::{AUDIO_FRAMES_PER_VIDEO_FRAME, FPS, SAMPLE_RATE};
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -37,7 +37,7 @@ fn emulator_thread(
 
         let fb = machine.render_screen_sdl();
         let _ = frame_tx.send(fb);
-        let samples = machine.drain_audio_samples_sdl();
+        let samples = machine.drain_audio_samples_sdl(AUDIO_FRAMES_PER_VIDEO_FRAME);
         let _written = audio_ring.write(&samples);
         let current_len = audio_ring.len();
         if current_len < target_watermark {

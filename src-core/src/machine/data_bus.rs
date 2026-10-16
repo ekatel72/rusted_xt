@@ -3,10 +3,7 @@ use crate::{
         chipset::{i8255::I8255Response, pit8253::Pit8253Response},
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{
-            audio::{
-                pcspeaker::PC_SPEAKER_GATE_TIMER2,
-                sb16::{BlasterResponse, DspMode},
-            },
+            audio::{pcspeaker::PC_SPEAKER_GATE_TIMER2, sb16::BlasterResponse},
             input::mouse::MouseResponse,
         },
         rtc_init, PortsPair,
@@ -56,15 +53,12 @@ pub struct DataBus {
     uart: [Uart; 2usize],
     pcspeaker: PcSpeaker,
     blaster: SbDevice,
-    opl3: Opl3,
     mouse: Mouse,
     timing: Timing,
     scancode: u8,
     scancode_read: bool,
     port_60_has_new_data: bool,
     pending_key_was_read: bool,
-    mix_opl: bool,
-    mix_blaster: bool,
     baudrate: u32,
     post_code: u8,
     last_pit_cpu_cycles: u64,
@@ -87,15 +81,12 @@ impl DataBus {
             uart: [Uart::new(), Uart::new()],
             pcspeaker: PcSpeaker::new(),
             blaster: SbDevice::new(),
-            opl3: Opl3::new(),
             mouse: Mouse::new(),
             timing: Timing::new(),
             scancode: 0,
             scancode_read: true,
             port_60_has_new_data: false,
             pending_key_was_read: true,
-            mix_opl: false,
-            mix_blaster: false,
             baudrate: MOUSE_BAUDRATE,
             post_code: 0,
             last_pit_cpu_cycles: 0,
@@ -233,83 +224,6 @@ impl DataBus {
         self.pcspeaker.tick(cpu_cycles, cpu_freq);
     }
 
-    pub fn drain_pcspeaker_samples(&mut self) -> Vec<f32> {
-        self.pcspeaker.flush_samples();
-        self.pcspeaker.drain_samples()
-    }
-
-    pub fn speaker_sample(&self) -> f32 {
-        self.pcspeaker.amplitude()
-    }
-
-    pub fn set_pcspeaker_gate_state(&mut self, gate: u8, value: u8) {
-        self.pcspeaker.set_gate_state(gate, value);
-    }
-
-    pub fn drain_blaster_samples(&mut self, frames: usize) -> Vec<f32> {
-        self.blaster.drain_samples(frames)
-    }
-
-    pub fn blaster_dsp_mode(&self) -> DspMode {
-        self.blaster.dsp_mode()
-    }
-
-    pub fn blaster_drain_direct_dac_samples(
-        &mut self,
-        cpu_cycles: u64,
-        output_frames: usize,
-    ) -> Vec<f32> {
-        self.blaster
-            .drain_direct_dac_samples(cpu_cycles, output_frames)
-    }
-
-    pub fn blaster_dmachan(&self) -> u8 {
-        self.blaster.dmachan()
-    }
-
-    pub fn sync_blaster_dma_mask(&mut self) {
-        let dma8 = self.blaster.dmachan();
-        self.blaster
-            .set_dma_masked(dma8, self.i8237.is_channel_masked(dma8));
-        let dma16 = self.blaster.dma16chan();
-        if dma16 != 0 {
-            self.blaster
-                .set_dma_masked(dma16, self.i8237.is_channel_masked(dma16));
-        }
-    }
-
-    pub fn blaster_tick(&mut self) -> BlasterResponse {
-        self.blaster.tick()
-    }
-
-    pub fn is_blaster_dma16bit(&self) -> bool {
-        self.blaster.dma16bit()
-    }
-
-    pub fn is_blaster_dma_active(&self) -> bool {
-        self.blaster.is_dma_active()
-    }
-
-    pub fn opl3(&self) -> &Opl3 {
-        &self.opl3
-    }
-
-    pub fn opl3_mut(&mut self) -> &mut Opl3 {
-        &mut self.opl3
-    }
-
-    pub fn mix_opl(&self) -> bool {
-        self.mix_opl
-    }
-
-    pub fn mix_blaster(&self) -> bool {
-        self.mix_blaster
-    }
-
-    pub fn is_blaster_signed(&self) -> bool {
-        self.blaster.signed()
-    }
-
     pub fn i8255_tick(&mut self) {
         self.i8255.tick();
     }
@@ -379,12 +293,43 @@ impl DataBus {
         self.i8237.clear_terminal_count(ch);
     }
 
+    pub fn drain_audio_samples(&mut self, frames: usize) -> Vec<f32> {
+        self.pcspeaker.flush_samples();
+        let pc_samples = self.pcspeaker.drain_samples();
+        let cpu_cycles = self.timing.cycles();
+        self.blaster
+            .drain_mixed_samples(cpu_cycles, frames, pc_samples)
+    }
+
+    pub fn sync_blaster_dma_mask(&mut self) {
+        let dma8 = self.blaster.dmachan();
+        self.blaster
+            .set_dma_masked(dma8, self.i8237.is_channel_masked(dma8));
+        let dma16 = self.blaster.dma16chan();
+        if dma16 != 0 {
+            self.blaster
+                .set_dma_masked(dma16, self.i8237.is_channel_masked(dma16));
+        }
+    }
+
+    pub fn blaster_tick(&mut self) -> BlasterResponse {
+        self.blaster.tick()
+    }
+
     pub fn is_blaster_stereo(&self) -> bool {
         self.blaster.stereo()
     }
 
+    pub fn blaster_dmachan(&self) -> u8 {
+        self.blaster.dmachan()
+    }
+
     pub fn blaster_dma16chan(&self) -> u8 {
         self.blaster.dma16chan()
+    }
+
+    pub fn is_blaster_dma16bit(&self) -> bool {
+        self.blaster.dma16bit()
     }
 
     pub fn blaster_dack_w(&mut self, data: u8) -> BlasterResponse {
@@ -448,7 +393,8 @@ impl DataBus {
 
     pub fn update_timing(&mut self, cpu_cycles: u64) {
         self.timing.update(cpu_cycles);
-        self.opl3.update_timer(cpu_cycles, self.timing.freq());
+        self.blaster
+            .update_opl3_timer(cpu_cycles, self.timing.freq());
     }
 
     pub fn remaining_cycles(&self) -> u64 {
@@ -603,7 +549,7 @@ impl DataBus {
                 }
                 PortsCalleeId::AdlibRead
                 | PortsCalleeId::SbOpl3Read
-                | PortsCalleeId::SbOpl2Read => return self.opl3.read(portnum),
+                | PortsCalleeId::SbOpl2Read => return self.blaster.opl3_read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
                 PortsCalleeId::VgaReadPort => {
                     return self.vga.read_port(portnum);
@@ -793,7 +739,7 @@ impl DataBus {
                 PortsCalleeId::AdlibWrite
                 | PortsCalleeId::SbOpl3Write
                 | PortsCalleeId::SbOpl2Write => {
-                    self.opl3.write(portnum, value);
+                    self.blaster.opl3_write(portnum, value);
                     return;
                 }
                 PortsCalleeId::VgaWritePort => {
@@ -870,12 +816,13 @@ impl DataBus {
             //check machine HW flags and init devices accordingly
             if config.attributes.contains(&MachineAttribute::HasBlaster) {
                 let sb_base = 0x220;
-                self.blaster.init(timing, 1, 5, 5); // dma=1 (8-bit), irq=5
+                self.blaster
+                    .init(timing, 1, 5, 5, Some(sb_base), true, true);
+
                 let ((rp1, wp1), (rp2, wp2)) = SbDevice::dsp_port_ranges(sb_base);
                 self.ports.reqister_ranges(rp1, Some(wp1));
                 self.ports.reqister_ranges(rp2, Some(wp2));
 
-                self.opl3.init(Some(sb_base));
                 let (rp1, wp1) = Opl3::adlib_port_ranges();
                 self.ports.reqister_ranges(rp1, Some(wp1));
                 let ((rp2, wp2), (rp3, wp3)) = Opl3::sb_port_ranges(sb_base);
@@ -885,15 +832,11 @@ impl DataBus {
                 let mpu_base = 0x330;
                 let (rp, wp) = SbDevice::mpu_port_ranges(mpu_base);
                 self.ports.reqister_ranges(rp, Some(wp));
-
-                self.mix_blaster = true;
-                self.mix_opl = true;
             } else if config.attributes.contains(&MachineAttribute::HasOpl) {
-                //else if because some games won't detect an SB without seeing the OPL, so if SB enabled then OPL already is
-                self.opl3.init(None);
+                // Adlib-only: DSP disabled, OPL enabled.
+                self.blaster.init(timing, 0, 0, 0, None, true, false);
                 let (rp, wp) = Opl3::adlib_port_ranges();
                 self.ports.reqister_ranges(rp, Some(wp));
-                self.mix_opl = true;
             }
             if config.attributes.contains(&MachineAttribute::HasRtc) {
                 let read8_pair = rtc_init();
