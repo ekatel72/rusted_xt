@@ -7,7 +7,7 @@ use std::str::FromStr;
 use std::sync::atomic::Ordering;
 
 use rusted_xt_core::machine::modules::disk::BiosDisk;
-use rusted_xt_core::machine::{BootDrive, MachineConfig};
+use rusted_xt_core::machine::{BootDrive, MachineConfig, SoundBlasterConfig};
 #[cfg(debug_assertions)]
 use rusted_xt_core::types::LOGGING_ENABLED;
 
@@ -109,6 +109,7 @@ impl ConfigLoader {
             .with_context(|| format!("Failed to read config: {}", config_path.display()))?;
         let mut app_config: AppConfig = toml::from_str(&toml_str)
             .with_context(|| format!("Failed to parse config: {}", config_path.display()))?;
+        Self::validate_sound_blaster(&app_config.machine.sound_blaster)?;
 
         // Load BIOS/ROM files: check existence and size.
         for mem in &mut app_config.machine.mem_configs {
@@ -190,5 +191,40 @@ impl ConfigLoader {
             machine_config: app_config.machine,
             sdl_config: app_config.sdl,
         })
+    }
+
+    fn validate_sound_blaster(cfg: &SoundBlasterConfig) -> Result<()> {
+        if cfg.base_port < 0x200 || cfg.base_port > 0x280 || (cfg.base_port & 0x0F) != 0 {
+            bail!(
+                "Invalid sound_blaster.base_port: {:#04X}. Must be 0x200-0x280 aligned to 0x10.",
+                cfg.base_port
+            );
+        }
+        if cfg.mpu_base_port < 0x300 || cfg.mpu_base_port > 0x330 || (cfg.mpu_base_port & 0x0F) != 0
+        {
+            bail!(
+            "Invalid sound_blaster.mpu_base_port: {:#04X}. Must be 0x300-0x330 aligned to 0x10.",
+            cfg.mpu_base_port
+        );
+        }
+        if !matches!(cfg.irq, 2 | 5 | 7 | 10) {
+            bail!(
+                "Invalid sound_blaster.irq: {}. Must be 2, 5, 7, or 10.",
+                cfg.irq
+            );
+        }
+        if !matches!(cfg.dma, 0 | 1 | 3) {
+            bail!(
+                "Invalid sound_blaster.dma: {}. Must be 0, 1, or 3.",
+                cfg.dma
+            );
+        }
+        if !matches!(cfg.dma16, 5 | 6 | 7) {
+            bail!(
+                "Invalid sound_blaster.dma16: {}. Must be 5, 6, or 7.",
+                cfg.dma16
+            );
+        }
+        Ok(())
     }
 }

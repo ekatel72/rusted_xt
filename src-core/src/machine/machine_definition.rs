@@ -39,6 +39,28 @@ pub struct MemoryConfig {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
+pub struct SoundBlasterConfig {
+    pub base_port: u16,
+    pub mpu_base_port: u16,
+    pub irq: u8,
+    pub dma: u8,
+    pub dma16: u8,
+}
+
+impl Default for SoundBlasterConfig {
+    fn default() -> Self {
+        SoundBlasterConfig {
+            base_port: 0x220,
+            mpu_base_port: 0x330,
+            irq: 5,
+            dma: 1,
+            dma16: 5,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(default)]
 pub struct MachineConfig {
     pub speed: f64,
     pub baudrate: u32,
@@ -46,6 +68,8 @@ pub struct MachineConfig {
     pub attributes: Vec<MachineAttribute>,
     #[serde(rename = "memory")]
     pub mem_configs: Vec<MemoryConfig>,
+    #[serde(rename = "sound_blaster")]
+    pub sound_blaster: SoundBlasterConfig,
 }
 
 pub struct Machine {
@@ -136,6 +160,7 @@ impl Default for MachineConfig {
                 MachineAttribute::HasRtc,
                 MachineAttribute::HasDiskHle,
             ],
+            sound_blaster: SoundBlasterConfig::default(),
         }
     }
 }

@@ -495,26 +495,24 @@ impl AudioProcessor {
         let rfm = self.mixer.fm_vol[1] as f32 / MIXER_VOLUME_SCALE;
         (lfm, rfm)
     }
-
     fn resample_stereo_linear(input: Vec<f32>, output_samples: usize) -> Vec<f32> {
         if input.len() >= output_samples {
             return input[..output_samples].to_vec();
         }
-        let mut out = Vec::with_capacity(output_samples);
-        let in_len = input.len();
-        let out_len = output_samples;
         let ch = 2usize;
-        let in_frames = in_len / ch;
-        let out_frames = out_len / ch;
-        if in_frames <= 1 {
-            return input[..in_len.min(out_len)].to_vec();
+        let in_frames = input.len() / ch;
+        let out_frames = output_samples / ch;
+        if in_frames == 0 {
+            return vec![0.0f32; output_samples];
         }
+        let mut out = Vec::with_capacity(output_samples);
         let ratio = (in_frames - 1) as f64 / out_frames.max(1) as f64;
         for i in 0..out_frames {
             let src_pos = i as f64 * ratio;
             let src_idx = src_pos as usize;
             let frac = src_pos - src_idx as f64;
             let src_next = (src_idx + 1).min(in_frames - 1);
+
             for c in 0..ch {
                 let v0 = input[src_idx * ch + c] as f64;
                 let v1 = input[src_next * ch + c] as f64;

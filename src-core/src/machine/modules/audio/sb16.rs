@@ -275,7 +275,10 @@ impl DacDevice {
 
     pub fn drain_samples(&mut self) -> (Vec<f32>, Vec<f32>) {
         if self.sample_buffer_l.is_empty() {
-            return (vec![0.0f32; AUDIO_FRAMES_PER_VIDEO_FRAME], vec![0.0f32; AUDIO_FRAMES_PER_VIDEO_FRAME]);
+            return (
+                vec![0.0f32; AUDIO_FRAMES_PER_VIDEO_FRAME],
+                vec![0.0f32; AUDIO_FRAMES_PER_VIDEO_FRAME],
+            );
         }
         (
             std::mem::take(&mut self.sample_buffer_l)
@@ -352,6 +355,7 @@ pub struct SbDevice {
     timer_id: u32,
     dreq_8bit: bool,
     dreq_16bit: bool,
+    sb_base: u16,
     mpu_base: u16,
     direct_dac_last_update_cycle: u64,
     processor: AudioProcessor,
@@ -386,6 +390,7 @@ impl SbDevice {
             timer_id: 0,
             dreq_8bit: false,
             dreq_16bit: false,
+            sb_base: 0x220,
             mpu_base: 0x330,
             direct_dac_last_update_cycle: 0,
             processor: AudioProcessor::new(),
@@ -400,9 +405,16 @@ impl SbDevice {
         dma16: u8,
         irq: u8,
         sb_base_port: Option<u16>,
+        mpu_base_port: Option<u16>,
         has_opl: bool,
         has_dsp: bool,
     ) {
+        if let Some(base) = sb_base_port {
+            self.sb_base = base;
+        }
+        if let Some(base) = mpu_base_port {
+            self.mpu_base = base;
+        }
         self.processor.init(true, has_opl, has_dsp);
         if has_opl {
             self.opl3.init(sb_base_port);
@@ -471,25 +483,26 @@ impl SbDevice {
     }
 
     pub fn read(&mut self, portnum: u16) -> BlasterReadResponse {
+        let base = self.sb_base;
         let res = match portnum {
-            0x224 | 0x225 => {
-                let offset = portnum - 0x224;
+            p if p == base + 0x04 || p == base + 0x05 => {
+                let offset = portnum - (base + 0x04);
                 self.read_mixer(offset)
             }
-            0x226 | 0x227 => {
-                let offset = portnum - 0x226;
+            p if p == base + 0x06 || p == base + 0x07 => {
+                let offset = portnum - (base + 0x06);
                 self.read_dsp_reset(offset)
             }
-            0x22a | 0x22b => {
-                let offset = portnum - 0x22a;
+            p if p == base + 0x0A || p == base + 0x0B => {
+                let offset = portnum - (base + 0x0A);
                 self.read_dsp_data(offset)
             }
-            0x22c | 0x22d => {
-                let offset = portnum - 0x22c;
+            p if p == base + 0x0C || p == base + 0x0D => {
+                let offset = portnum - (base + 0x0C);
                 self.read_dsp_wbuf_status(offset)
             }
-            0x22e | 0x22f => {
-                let offset = portnum - 0x22e;
+            p if p == base + 0x0E || p == base + 0x0F => {
+                let offset = portnum - (base + 0x0E);
                 self.read_dsp_rbuf_status(offset)
             }
             _ => {
@@ -504,25 +517,26 @@ impl SbDevice {
     }
 
     pub fn write(&mut self, portnum: u16, value: u8, cycles: u64) -> Option<BlasterResponse> {
+        let base = self.sb_base;
         let res = match portnum {
-            0x224 | 0x225 => {
-                let offset = portnum - 0x224;
+            p if p == base + 0x04 || p == base + 0x05 => {
+                let offset = portnum - (base + 0x04);
                 self.write_mixer(offset, value)
             }
-            0x226 | 0x227 => {
-                let offset = portnum - 0x226;
+            p if p == base + 0x06 || p == base + 0x07 => {
+                let offset = portnum - (base + 0x06);
                 self.write_dsp_reset(offset, value)
             }
-            0x22a | 0x22b => {
-                let offset = portnum - 0x22a;
+            p if p == base + 0x0A || p == base + 0x0B => {
+                let offset = portnum - (base + 0x0A);
                 self.write_dsp_data(offset, value)
             }
-            0x22c | 0x22d => {
-                let offset = portnum - 0x22c;
+            p if p == base + 0x0C || p == base + 0x0D => {
+                let offset = portnum - (base + 0x0C);
                 self.write_dsp_cmd(offset, value, cycles)
             }
-            0x22e | 0x22f => {
-                let offset = portnum - 0x22e;
+            p if p == base + 0x0E || p == base + 0x0F => {
+                let offset = portnum - (base + 0x0E);
                 self.write_dsp_rbuf_status(offset, value)
             }
             _ => {

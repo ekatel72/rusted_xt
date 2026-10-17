@@ -810,9 +810,19 @@ impl DataBus {
 
             //check machine HW flags and init devices accordingly
             if config.attributes.contains(&MachineAttribute::HasBlaster) {
-                let sb_base = 0x220;
-                self.blaster
-                    .init(timing, 1, 5, 5, Some(sb_base), true, true);
+                let sb_cfg = &config.sound_blaster;
+                let sb_base = sb_cfg.base_port;
+                let mpu_base = sb_cfg.mpu_base_port;
+                self.blaster.init(
+                    timing,
+                    sb_cfg.dma,
+                    sb_cfg.dma16,
+                    sb_cfg.irq,
+                    Some(sb_base),
+                    Some(mpu_base),
+                    true,
+                    true,
+                );
 
                 let ((rp1, wp1), (rp2, wp2)) = SbDevice::dsp_port_ranges(sb_base);
                 self.ports.reqister_ranges(rp1, Some(wp1));
@@ -824,17 +834,16 @@ impl DataBus {
                 self.ports.reqister_ranges(rp2, Some(wp2));
                 self.ports.reqister_ranges(rp3, Some(wp3));
 
-                let mpu_base = 0x330;
                 let (rp, wp) = SbDevice::mpu_port_ranges(mpu_base);
                 self.ports.reqister_ranges(rp, Some(wp));
             } else if config.attributes.contains(&MachineAttribute::HasOpl) {
                 // Adlib-only: DSP disabled, OPL enabled.
-                self.blaster.init(timing, 0, 0, 0, None, true, false);
+                self.blaster.init(timing, 0, 0, 0, None, None, true, false);
                 let (rp, wp) = Opl3::adlib_port_ranges();
                 self.ports.reqister_ranges(rp, Some(wp));
             } else {
                 // PC Speaker-only
-                self.blaster.init(timing, 0, 0, 0, None, false, false);
+                self.blaster.init(timing, 0, 0, 0, None, None, false, false);
             }
             if config.attributes.contains(&MachineAttribute::HasRtc) {
                 let read8_pair = rtc_init();
