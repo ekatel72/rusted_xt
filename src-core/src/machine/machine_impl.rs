@@ -210,6 +210,23 @@ impl Machine {
                     0xC => self.cpu.x0C(&mut self.data_bus),
                     0xD => self.cpu.x0D(&mut self.data_bus),
                     0xE => self.cpu.x0E(&mut self.data_bus),
+                    0x0F => {
+                        self.cpu.step_ip(1);
+                        #[cfg(debug_assertions)]
+                        {
+                            let second = self
+                                .data_bus
+                                .read_segment_u8(self.cpu.seg_regs(REG_CS), self.cpu.ip());
+                            log::warn!(
+                                "80286/80386 two-byte opcode 0x0F {:02X} ({}) at {:04X}:{:04X}",
+                                second,
+                                Self::describe_0f_opcode(second),
+                                self.cpu.seg_regs(REG_CS),
+                                self.cpu.first_ip()
+                            );
+                        }
+                        self.cpu.int_call(&mut self.data_bus, 6);
+                    }
                     0x10 => self.cpu.x10(&mut self.data_bus),
                     0x11 => self.cpu.x11(&mut self.data_bus),
                     0x12 => self.cpu.x12(&mut self.data_bus),
@@ -289,6 +306,22 @@ impl Machine {
                     0x60 => self.cpu.x60(&mut self.data_bus),
                     0x61 => self.cpu.x61(&mut self.data_bus),
                     0x62 => self.cpu.x62(&mut self.data_bus),
+                    0x66 => {
+                        #[cfg(debug_assertions)]
+                        log::warn!(
+                            "80286/80386 operand-size prefix (0x66) at {:04X}:{:04X}",
+                            self.cpu.seg_regs(REG_CS),
+                            self.cpu.first_ip()
+                        );
+                    }
+                    0x67 => {
+                        #[cfg(debug_assertions)]
+                        log::warn!(
+                            "80286/80386 address-size prefix (0x67) at {:04X}:{:04X}",
+                            self.cpu.seg_regs(REG_CS),
+                            self.cpu.first_ip()
+                        );
+                    }
                     0x68 => self.cpu.x68(&mut self.data_bus),
                     0x69 => self.cpu.x69(&mut self.data_bus),
                     0x6A => self.cpu.x6A(&mut self.data_bus),
@@ -605,5 +638,34 @@ impl Machine {
 
     fn min_cycles_between_keys(freq: u64) -> u64 {
         (MIN_KEY_SPACING_MS / 1000.0 * freq as f64) as u64
+    }
+
+    fn describe_0f_opcode(second: u8) -> &'static str {
+        match second {
+            0x00 => "SLDT/STR/LLDT/LTR/VERR/VERW (286 protected)",
+            0x01 => "SGDT/SIDT/LGDT/LIDT/SMSW/LMSW (286 protected)",
+            0x02 => "LAR (286 protected)",
+            0x03 => "LSL (286 protected)",
+            0x06 => "CLTS (286 protected)",
+            0x08 => "INVD (486)",
+            0x09 => "WBINVD (486)",
+            0x0B => "UD2",
+            0x20..=0x23 => "MOV CR/DR/TR (386)",
+            0x30 => "WRMSR (Pentium)",
+            0x31 => "RDTSC (Pentium)",
+            0x32 => "RDMSR (Pentium)",
+            0x33 => "RDPMC (Pentium)",
+            0x80..=0x8F => "Jcc near (386)",
+            0x90..=0x9F => "SETcc (386)",
+            0xA0..=0xA3 => "PUSH FS/POP FS/CPUID/BT (386)",
+            0xA4..=0xA7 => "SHLD/SHRD (386)",
+            0xA8..=0xAB => "PUSH GS/POP GS/RSM/BS (386)",
+            0xAC..=0xAF => "SHRD/IMUL/CMPSx/SCASx (386)",
+            0xB0..=0xB7 => "CMPXCHG/XADD (486)",
+            0xB8..=0xBF => "BSF/BSR/MOVZX/MOVSX (386)",
+            0xC0..=0xC1 => "XADD (486)",
+            0xC8..=0xCF => "BSWAP (486)",
+            _ => "unknown 286/386 two-byte opcode",
+        }
     }
 }

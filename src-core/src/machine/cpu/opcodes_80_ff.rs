@@ -190,6 +190,10 @@ impl Cpu {
     pub fn x8C(&mut self, databus: &mut DataBus) {
         /* 8C MOV Ew Sw */
         self.mod_reg_rm(databus);
+        if self.reg >= 4 {
+            self.int_call(databus, 6);
+            return;
+        }
         self.write_rm_16(databus, self.rm, self.seg_reg(self.reg));
         self.add_cycles_m(
             CYCLES_80186[TimingType::MovRs as usize],
@@ -211,6 +215,10 @@ impl Cpu {
     pub fn x8E(&mut self, databus: &mut DataBus) {
         /* 8E MOV Sw Ew */
         self.mod_reg_rm(databus);
+        if self.reg >= 4 {
+            self.int_call(databus, 6);
+            return;
+        }
         let v = self.read_rm_16(databus, self.rm);
         self.set_seg_reg(self.reg, v);
         self.add_cycles_m(
@@ -222,6 +230,10 @@ impl Cpu {
     pub fn x8F(&mut self, databus: &mut DataBus) {
         /* 8F POP Ev */
         self.mod_reg_rm(databus);
+        if self.reg != 0 {
+            self.int_call(databus, 6);
+            return;
+        }
         let v = self.pop(databus);
         self.write_rm_16(databus, self.rm, v);
         self.add_cycles_m(
@@ -1066,6 +1078,10 @@ impl Cpu {
     pub fn xD0(&mut self, databus: &mut DataBus) {
         /* GRP2 Eb 1 */
         self.mod_reg_rm(databus);
+        if self.reg == 6 {
+            self.int_call(databus, 6);
+            return;
+        }
         self.oper1b = self.read_rm_8(databus, self.rm);
         let v = self.op_group2_8(1);
         self.write_rm_8(databus, self.rm, v);
@@ -1078,6 +1094,10 @@ impl Cpu {
     pub fn xD1(&mut self, databus: &mut DataBus) {
         /* GRP2 Ev 1 */
         self.mod_reg_rm(databus);
+        if self.reg == 6 {
+            self.int_call(databus, 6);
+            return;
+        }
         self.oper1 = self.read_rm_16(databus, self.rm);
         let v = self.op_group2_16(1);
         self.write_rm_16(databus, self.rm, v);
@@ -1091,6 +1111,10 @@ impl Cpu {
         unsafe {
             /* GRP2 Eb cpu->regs.byteregs[regcl] */
             self.mod_reg_rm(databus);
+            if self.reg == 6 {
+                self.int_call(databus, 6);
+                return;
+            }
             self.oper1b = self.read_rm_8(databus, self.rm);
             let v = self.op_group2_8(self.regs.byte_regs[REG_CL]);
             self.write_rm_8(databus, self.rm, v);
@@ -1623,6 +1647,10 @@ impl Cpu {
     pub fn xFE(&mut self, databus: &mut DataBus) {
         /* GRP4 Eb */
         self.mod_reg_rm(databus);
+        if self.reg >= 2 {
+            self.int_call(databus, 6);
+            return;
+        }
         self.oper1b = self.read_rm_8(databus, self.rm);
         self.oper2b = 1;
         if self.reg == 0 {
@@ -1647,6 +1675,10 @@ impl Cpu {
     pub fn xFF(&mut self, databus: &mut DataBus) {
         /* GRP5 Ev */
         self.mod_reg_rm(databus);
+        if self.reg == 7 {
+            self.int_call(databus, 6);
+            return;
+        }
         self.oper1 = self.read_rm_16(databus, self.rm);
         match self.reg {
             0 => {
