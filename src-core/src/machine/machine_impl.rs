@@ -47,9 +47,9 @@ impl Machine {
         {
             if DEBUG2_FIRED.load(Ordering::Relaxed) {
                 DEBUG2_FIRED.store(false, Ordering::Relaxed);
-                self.cpu_logger.write_to_file("cpu_log_rust.log");
-                let mem = self.data_bus.dump_memory();
-                self.cpu_logger.dump_memory(mem);
+                // self.cpu_logger.write_to_file("cpu_log_rust.log");
+                // let mem = self.data_bus.dump_memory();
+                // self.cpu_logger.dump_memory(mem);
             }
         }
     }

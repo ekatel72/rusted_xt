@@ -327,6 +327,11 @@ impl DacDevice {
     pub fn ddac_timeout(&self, curr_cycles: u64) -> bool {
         curr_cycles.saturating_sub(self.last_ddac_cycle) > self.ddac_timeout_cycle
     }
+
+    pub fn reset_cur_val(&mut self) {
+        self.cur_val_l = 0.0;
+        self.cur_val_r = 0.0;
+    }
 }
 
 pub struct SbDevice {
@@ -892,6 +897,10 @@ impl SbDevice {
 
     pub fn notify_dma_tc(&mut self) -> BlasterResponse {
         let mut res = BlasterResponse::default();
+        if self.dsp_mode == DspMode::DmaDraining || self.dsp_mode == DspMode::Idle {
+            return res;
+        }
+
         if self.dsp.dma_autoinit == 0 {
             self.dreq_8bit = false;
             self.dreq_16bit = false;
@@ -1297,11 +1306,13 @@ impl SbDevice {
             }
             DspMode::DirectDac => {
                 self.dac.clear_buffers();
+                self.dac.reset_cur_val();
                 self.dac.reset_ddac_state(cycles);
                 self.direct_dac_last_update_cycle = cycles;
             }
             DspMode::DmaActive => {
                 self.dac.clear_buffers();
+                self.dac.reset_cur_val();
                 self.dac.reset_ddac_state(cycles);
                 self.direct_dac_last_update_cycle = 0;
             }
@@ -1354,6 +1365,7 @@ impl SbDevice {
                 self.drq_w(1);
                 self.dsp.flags = 0;
                 self.dma16bit = false;
+                self.clear_dma_data_buffer();
                 response = Some(BlasterResponse {
                     timer_request: Some(TimerRequest {
                         enabled: true,
@@ -1375,6 +1387,7 @@ impl SbDevice {
                 self.dsp.dma_throttled = false;
                 self.drq_w(1);
                 self.dsp.flags = ADPCM2;
+                self.clear_dma_data_buffer();
                 if cmd == 0x17 {
                     self.dsp.adpcm_new_ref = true;
                     self.dsp.adpcm_step = 0;
@@ -1398,6 +1411,7 @@ impl SbDevice {
                 self.drq_w(1);
                 self.dsp.flags = 0;
                 self.dma16bit = false;
+                self.clear_dma_data_buffer();
                 response = Some(BlasterResponse {
                     timer_request: Some(TimerRequest {
                         enabled: true,
@@ -1465,6 +1479,7 @@ impl SbDevice {
                 self.dsp.dma_throttled = false;
                 self.drq_w(1);
                 self.dsp.flags = ADPCM4;
+                self.clear_dma_data_buffer();
                 if cmd == 0x75 {
                     self.dsp.adpcm_new_ref = true;
                     self.dsp.adpcm_step = 0;
@@ -1490,6 +1505,7 @@ impl SbDevice {
                 self.dsp.dma_throttled = false;
                 self.drq_w(1);
                 self.dsp.flags = ADPCM3;
+                self.clear_dma_data_buffer();
                 if cmd == 0x77 {
                     self.dsp.adpcm_new_ref = true;
                     self.dsp.adpcm_step = 0;
@@ -1507,6 +1523,7 @@ impl SbDevice {
             0x80 => {
                 self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dsp.flags = SILENCE;
+                self.clear_dma_data_buffer();
                 self.dsp.play_length =
                     self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
                 response = Some(BlasterResponse {
@@ -1635,6 +1652,7 @@ impl SbDevice {
                     0x7f => ADPCM3,
                     _ => 0,
                 };
+                self.clear_dma_data_buffer();
                 Some(BlasterResponse {
                     timer_request: Some(TimerRequest {
                         enabled: true,
@@ -1755,6 +1773,7 @@ impl SbDevice {
                     self.dma16bit = false;
                     self.drq_w(1);
                 }
+                self.clear_dma_data_buffer();
                 self.dsp.dma_transferred = 0;
                 self.dsp.dma_timer_started = false;
                 self.dsp.dma_throttled = false;
@@ -1832,5 +1851,18 @@ impl SbDevice {
             10 => 8,
             _ => 2,
         }
+    }
+
+    fn silence_byte(&self) -> u8 {
+        if (self.dsp.flags & SIGNED) != 0 {
+            0x00
+        } else {
+            0x80
+        }
+    }
+
+    fn clear_dma_data_buffer(&mut self) {
+        let silence = self.silence_byte();
+        self.dsp.data.fill(silence);
     }
 }
