@@ -1,6 +1,13 @@
 use crate::machine::{PortsCalleeId, PortsPair, Timing};
 use crate::types::{Timer, TimerCalleeId};
 
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use crate::types::LOGGING_ENABLED;
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
+
 pub const MINIMUM_COUNTER_F: f32 = 50.0;
 
 const NUM_PORTS: usize = 4;

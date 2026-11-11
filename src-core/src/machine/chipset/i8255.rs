@@ -13,10 +13,10 @@ pub(crate) struct PcSpeakerGateRequest {
     pub direct_gate: u8,
 }
 
-#[allow(unused)]
 #[derive(Debug, Default)]
 pub struct I8255 {
     sw2: u8,
+    #[allow(unused)]
     port_a: u8,
     port_b: u8,
     port_c: u8,

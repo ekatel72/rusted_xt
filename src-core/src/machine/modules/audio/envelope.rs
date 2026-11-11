@@ -1,5 +1,3 @@
-#![allow(unused)]
-
 use std::cmp::min;
 
 const LOGSINROM: [u16; 256] = [

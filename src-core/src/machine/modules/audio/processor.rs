@@ -433,6 +433,10 @@ impl AudioProcessor {
         out
     }
 
+    pub fn mixer_status(&self) -> u8 {
+        self.mixer.status
+    }
+
     fn update_filter_params(&mut self, mode: FilterMode) {
         if self.last_filter_mode == mode {
             return;

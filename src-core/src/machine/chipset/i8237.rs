@@ -9,6 +9,12 @@ use std::sync::atomic::Ordering;
 
 const NUM_PORTS: usize = 16;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmaEvent {
+    ReachedTc(u8),
+    Masked(u8),
+    Unmasked(u8),
+}
 #[derive(Debug, Default, Copy, Clone)]
 struct I8237Channel {
     page: u32,
@@ -27,8 +33,14 @@ struct I8237Channel {
 }
 
 impl I8237Channel {
-    fn new() -> I8237Channel {
-        I8237Channel::default()
+    fn new(addrinc: u32) -> I8237Channel {
+        if addrinc == 0 {
+            return I8237Channel::default();
+        }
+        I8237Channel {
+            addrinc: 1,
+            ..Default::default()
+        }
     }
 }
 
@@ -36,26 +48,29 @@ pub struct I8237A {
     chan: [I8237Channel; 8usize],
     flipflop: u8,
     memtomem: u8,
+    pending_events: Vec<DmaEvent>,
 }
 
 impl I8237A {
     pub fn new() -> I8237A {
         let mut i = I8237A {
             chan: [
-                I8237Channel::new(),
-                I8237Channel::new(),
-                I8237Channel::new(),
-                I8237Channel::new(),
-                I8237Channel::new(),
-                I8237Channel::new(),
-                I8237Channel::new(),
-                I8237Channel::new(),
+                I8237Channel::new(1),
+                I8237Channel::new(1),
+                I8237Channel::new(1),
+                I8237Channel::new(1),
+                I8237Channel::new(1),
+                I8237Channel::new(0),
+                I8237Channel::new(0),
+                I8237Channel::new(0),
             ],
             flipflop: 0,
             memtomem: 0,
+            pending_events: Vec::new(),
         };
         for ch in 5..=7 {
             i.chan[ch].is_16bit = 1;
+            i.chan[ch].addrinc = 1;
         }
         i
     }
@@ -94,53 +109,32 @@ impl I8237A {
         self.reset();
     }
 
-    pub fn next_address_r(&mut self, ch: u8) -> u32 {
+    pub fn next_address(&mut self, ch: u8) -> (u32, bool) {
         let ch = ch as usize;
         if ch >= self.chan.len() {
             panic!("Illigal channel feeded");
         }
-        let addr = self.chan[ch].page + self.chan[ch].addr;
+        let shift = self.byte_shift(ch);
+        let byte_addr = self.chan[ch].page + (self.chan[ch].addr << shift);
         let inc = self.chan[ch].addrinc as i32;
         self.chan[ch].addr = ((self.chan[ch].addr as i32).wrapping_add(inc) & 0xFFFF) as u32;
         self.chan[ch].count = self.chan[ch].count.wrapping_sub(1);
-        if self.chan[ch].count == 0xFFFF {
+
+        let is_last_transfer = if self.chan[ch].count == 0xFFFF {
             self.chan[ch].terminal = 1;
+            self.pending_events.push(DmaEvent::ReachedTc(ch as u8));
             if self.chan[ch].autoinit != 0 {
                 self.chan[ch].count = self.chan[ch].reloadcount;
                 self.chan[ch].addr = self.chan[ch].reloadaddr;
             } else {
                 self.chan[ch].masked = 1;
+                self.pending_events.push(DmaEvent::Masked(ch as u8));
             }
             true
         } else {
             false
         };
-        addr
-    }
-
-    pub fn next_address_w(&mut self, ch: u8) -> u32 {
-        let ch = ch as usize;
-        if ch >= self.chan.len() {
-            panic!("Illigal channel feeded");
-        }
-
-        let addr = self.chan[ch].page + self.chan[ch].addr;
-        let inc = self.chan[ch].addrinc as i32;
-        self.chan[ch].addr = ((self.chan[ch].addr as i32).wrapping_add(inc) & 0xFFFF) as u32;
-        self.chan[ch].count = self.chan[ch].count.wrapping_sub(1);
-        if self.chan[ch].count == 0xFFFF {
-            self.chan[ch].terminal = 1;
-            if self.chan[ch].autoinit != 0 {
-                self.chan[ch].count = self.chan[ch].reloadcount;
-                self.chan[ch].addr = self.chan[ch].reloadaddr;
-            } else {
-                self.chan[ch].masked = 1;
-            }
-            true
-        } else {
-            false
-        };
-        addr
+        (byte_addr, is_last_transfer)
     }
 
     pub fn set_dreq(&mut self, ch: u8, active: bool) {
@@ -156,7 +150,7 @@ impl I8237A {
             return false;
         }
         let c = &self.chan[ch];
-        c.dreq != 0 && c.masked == 0 && c.terminal == 0
+        c.dreq != 0 && c.masked == 0
     }
 
     pub fn is_terminal_count(&self, ch: u8) -> bool {
@@ -165,13 +159,6 @@ impl I8237A {
             return false;
         }
         self.chan[ch].terminal != 0
-    }
-
-    pub fn clear_terminal_count(&mut self, ch: u8) {
-        let ch = ch as usize;
-        if ch < self.chan.len() {
-            self.chan[ch].terminal = 0;
-        }
     }
 
     fn reset(&mut self) {
@@ -219,7 +206,6 @@ impl I8237A {
             0..=7 => {
                 let ch = ((addr >> 1) & 3) as usize + ch_offset;
                 if addr & 0x01 != 0 {
-                    //write terminal count
                     if self.flipflop != 0 {
                         self.chan[ch].count = (self.chan[ch].count & 0x00FF) | (value as u16) << 8;
                     } else {
@@ -230,15 +216,16 @@ impl I8237A {
                     if self.flipflop != 0 {
                         self.chan[ch].addr = (self.chan[ch].addr & 0x00FF) | (value as u32) << 8;
                     } else {
-                        self.chan[ch].addr = (self.chan[ch].addr & 0xFF00) | value as u32;
+                        if self.chan[ch].is_16bit != 0 {
+                            self.chan[ch].addr =
+                                (self.chan[ch].addr & 0xFF00) | ((value as u32) & 0xFE);
+                        } else {
+                            self.chan[ch].addr = (self.chan[ch].addr & 0xFF00) | (value as u32);
+                        }
                     }
                     self.chan[ch].reloadaddr = self.chan[ch].addr;
-                    // 16-bit channel: convert word address to byte address after high byte is written
-                    if ch_offset == 4 && self.flipflop != 0 {
-                        self.chan[ch].addr <<= 1;
-                        self.chan[ch].reloadaddr <<= 1;
-                    }
                 }
+                self.clear_terminal_on_start(ch);
                 self.flipflop ^= 1;
             }
             0x08 => {
@@ -246,14 +233,19 @@ impl I8237A {
                 self.memtomem = value & 1;
             }
             0x09 => {
-                //DMA request register
+                // DMA request register
                 let ch = (value & 3) as usize + ch_offset;
                 self.chan[ch].dreq = (value >> 2) & 1 as u8;
             }
             0x0A => {
-                //DMA channel 0-3 mask register
                 let ch = (value & 3) as usize + ch_offset;
+                let old_masked = self.chan[ch].masked;
                 self.chan[ch].masked = (value >> 2) & 1 as u8;
+                if self.chan[ch].masked == 0 {
+                    self.pending_events.push(DmaEvent::Unmasked(ch as u8));
+                } else if old_masked == 0 {
+                    self.pending_events.push(DmaEvent::Masked(ch as u8));
+                }
             }
             0x0B | 0xD6 => {
                 let idx = (value & 3) as usize + ch_offset;
@@ -261,19 +253,21 @@ impl I8237A {
                 self.chan[idx].mode = (value >> 6) & 3 as u8;
                 self.chan[idx].autoinit = (value >> 4) & 1 as u8;
                 let base_inc: i32 = if value & 0x20 != 0 { -1 } else { 1 };
-                let inc: i32 = if idx >= 4 { base_inc * 2 } else { base_inc };
-                self.chan[idx].addrinc = inc as u32;
+                self.chan[idx].addrinc = base_inc as u32;
             }
             0x0C => {
                 //clear byte pointer flip flop
                 self.flipflop = 0;
             }
             0x0D => {
-                //DMA master clear
+                // DMA master clear
                 self.reset();
+                for i in 0..self.chan.len() {
+                    self.chan[i].terminal = 0;
+                }
             }
             0x0E | 0x0F => {
-                //DMA write mask register
+                // DMA write mask register
                 let base = ch_offset;
                 self.chan[base + 0].masked = value & 1;
                 self.chan[base + 1].masked = (value >> 1) & 1 as u8;
@@ -296,18 +290,19 @@ impl I8237A {
             0..=7 => {
                 let ch = ((addr >> 1) & 3) as usize + ch_offset;
                 ret = if addr & 1 != 0 {
-                    //count
+                    // count
                     if self.flipflop != 0 {
                         (self.chan[ch].count >> 8) as u8
                     } else {
                         self.chan[ch].count as u8
                     }
                 } else {
-                    //address
+                    // address
+                    let word_addr = self.chan[ch].addr;
                     if self.flipflop != 0 {
-                        (self.chan[ch].addr >> 8) as u8
+                        (word_addr >> 8) as u8
                     } else {
-                        self.chan[ch].addr as u8
+                        word_addr as u8
                     }
                 };
                 self.flipflop ^= 1;
@@ -316,8 +311,8 @@ impl I8237A {
                 ret = 0u8;
                 let base = ch_offset;
                 for i in 0..4 {
-                    ret |= (self.chan[base + i].dreq & 1) << i;
-                    ret |= (self.chan[base + i].terminal & 1) << (i + 4);
+                    ret |= (self.chan[base + i].terminal & 1) << i;
+                    ret |= (self.chan[base + i].dreq & 1) << (i + 4);
                 }
                 for i in 0..4 {
                     self.chan[base + i].terminal = 0;
@@ -326,5 +321,17 @@ impl I8237A {
             _ => {}
         }
         ret
+    }
+
+    pub fn drain_events(&mut self) -> Vec<DmaEvent> {
+        std::mem::take(&mut self.pending_events)
+    }
+
+    fn clear_terminal_on_start(&mut self, ch: usize) {
+        self.chan[ch].terminal = 0;
+    }
+
+    fn byte_shift(&self, ch: usize) -> u32 {
+        (self.chan[ch].is_16bit != 0) as u32
     }
 }

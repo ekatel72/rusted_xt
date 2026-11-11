@@ -1,4 +1,10 @@
 use crate::machine::{PortsCalleeId, PortsPair};
+#[allow(unused)]
+#[cfg(debug_assertions)]
+use crate::types::LOGGING_ENABLED;
+#[allow(unused)]
+#[cfg(debug_assertions)]
+use std::sync::atomic::Ordering;
 
 const NUM_PORTS: usize = 2;
 
@@ -82,8 +88,8 @@ impl Pic8259A {
                 match value & 0xE0 {
                     0x60 => {
                         //specific EOI
-                        self.irr &= !(1 << (value & 0x03));
-                        self.isr &= !(1 << (value & 0x03));
+                        self.irr &= !(1 << (value & 0x07));
+                        self.isr &= !(1 << (value & 0x07));
                     }
                     0x20 => {
                         //non-specific EOI
@@ -137,11 +143,12 @@ impl Pic8259A {
     pub fn read(&self, portnum: u16) -> u8 {
         if (portnum & 1) == 0 {
             if self.read_mode == 0 {
-                return self.irr;
+                self.irr
             } else {
-                return self.isr;
+                self.isr
             }
+        } else {
+            self.imr
         }
-        self.imr
     }
 }

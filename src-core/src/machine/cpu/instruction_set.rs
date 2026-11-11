@@ -78,29 +78,6 @@ impl Cpu {
                 self.int_19h(data_bus, int_num);
                 return;
             }
-            // 0x21 => {
-            //                 // DOS function call
-            //                 if self.register_8(regah) == 0x4B {
-            //                     // EXEC - Load and/or execute program
-            //                     let seg = self.seg_regs(regds);
-            //                     let off = self.register_16(regdx);
-            //                     let mut filename = String::new();
-            //                     for i in 0..64 {
-            //                         let b = data_bus.read_segment_u8(seg, off.wrapping_add(i));
-            //                         if b == 0 { break; }
-            //                         filename.push(b as char);
-            //                     }
-            //                     if filename.to_ascii_uppercase().ends_with("MAIN.EXE") {
-            //                         eprintln!(
-            //                             "[EXE_DETECT] INT 21h AH=4Bh CS:IP={:04X}:{:04X} file={}",
-            //                             self.seg_regs(regcs),
-            //                             self.ip(),
-            //                             filename
-            //                         );
-            //                         LOGGING_ENABLED.store(true, Ordering::Relaxed);
-            //                     }
-            //                 }
-            //             }
             _ => {}
         }
         self.push(data_bus, self.build_flags_word());

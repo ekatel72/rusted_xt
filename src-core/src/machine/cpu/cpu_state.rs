@@ -1,5 +1,3 @@
-#![allow(unused)]
-
 /* these come from the Intel 80186 datasheet */
 pub(super) const CYCLES_80186: [u64; 189] = [
     45, 28, /* exception, IRET */
@@ -63,7 +61,9 @@ pub(super) const CYCLES_80186: [u64; 189] = [
     15, 25, 4, 16, 8,  /* (80186) ENTER/LEAVE */
     33, /* (80186) BOUND */
 ];
+
 /* these come from the MAME Project */
+#[allow(unused)]
 #[repr(u8)]
 #[derive(Copy, Clone)]
 pub(super) enum TimingType {
@@ -258,12 +258,6 @@ pub(super) enum TimingType {
     Bound,
 }
 
-use crate::machine::{
-    memory_map::{MemoryError, MemoryMap},
-    ports::{Ports, PortsPair},
-    Machine,
-};
-
 pub const REG_AX: usize = 0;
 pub const REG_CX: usize = 1;
 pub const REG_DX: usize = 2;
@@ -291,6 +285,7 @@ pub(super) union ByteWordRegs {
     pub(super) byte_regs: [u8; 16usize],
 }
 
+#[allow(unused)]
 pub struct Cpu {
     pub(super) regs: ByteWordRegs,
     pub(super) opcode: u8,

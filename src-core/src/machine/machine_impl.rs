@@ -2,23 +2,24 @@ use super::{
     cpu::{REG_CS, REG_DS},
     BootDrive, Machine,
 };
-#[cfg(debug_assertions)]
-use crate::types::DEBUG2_FIRED;
 use crate::{
+    machine::modules::audio::sb16::DmaDirection,
     sync_state::{EmuInputEvent, EmuInputKind},
     types::TimerCalleeId,
 };
 use anyhow::Result;
 use std::{collections::VecDeque, path::PathBuf};
 
-const MIN_KEY_SPACING_MS: f64 = 2.0;
-
+#[cfg(debug_assertions)]
+use crate::types::DEBUG2_FIRED;
 #[cfg(debug_assertions)]
 #[allow(unused)]
 use crate::types::LOGGING_ENABLED;
 #[cfg(debug_assertions)]
 #[allow(unused)]
 use std::sync::atomic::Ordering;
+
+const MIN_KEY_SPACING_MS: f64 = 2.0;
 
 impl Machine {
     pub fn insert_disk(
@@ -493,50 +494,53 @@ impl Machine {
             let req = match callee {
                 TimerCalleeId::Blaster => {
                     self.data_bus.sync_blaster_dma_mask();
-                    let dma16bit = self.data_bus.is_blaster_dma16bit();
-                    let active_dmachan = if dma16bit {
-                        self.data_bus.blaster_dma16chan()
-                    } else {
-                        self.data_bus.blaster_dmachan()
-                    };
-                    if self.data_bus.i8237_can_transfer(active_dmachan) {
+                    let active_dmachan = self.data_bus.blaster_active_dmachan();
+                    let dma16bit = active_dmachan == self.data_bus.blaster_dma16chan()
+                        && self.data_bus.is_blaster_dma16bit();
+                    let can_transfer = self.data_bus.i8237_can_transfer(active_dmachan);
+                    if can_transfer {
                         let dma_loops = if self.data_bus.is_blaster_stereo() {
                             2
                         } else {
                             1
                         };
                         for _ in 0..dma_loops {
-                            if dma16bit {
-                                let addr = self.data_bus.i8237_next_read_address(active_dmachan);
-                                let raw = self.data_bus.read16(addr);
-                                let dack_res = self.data_bus.blaster_dack16_w(raw);
-                                self.data_bus
-                                    .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
-                                if dack_res.do_irq {
-                                    self.data_bus.pic8259_doirq(dack_res.irq);
-                                }
-                                if let Some(t_req) = dack_res.timer_request {
-                                    if t_req.enabled {
-                                        self.data_bus.timing_timer_enable(t_req.id);
-                                    } else {
-                                        self.data_bus.timing_timer_disable(t_req.id);
+                            let (addr, is_last) = self.data_bus.i8237_next_address(active_dmachan);
+                            let dack_res = if dma16bit {
+                                if self.data_bus.blaster_dma_direction() == DmaDirection::SbToMemory
+                                {
+                                    let res = self.data_bus.blaster_dack16_w(0, is_last);
+                                    if let Some(value) = res.dma_write_value {
+                                        self.data_bus.write16(addr, value);
                                     }
+                                    res
+                                } else {
+                                    let raw = self.data_bus.read16(addr);
+                                    self.data_bus.blaster_dack16_w(raw, is_last)
                                 }
                             } else {
-                                let addr = self.data_bus.i8237_next_read_address(active_dmachan);
-                                let raw = self.data_bus.read8(addr);
-                                let dack_res = self.data_bus.blaster_dack_w(raw);
-                                self.data_bus
-                                    .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
-                                if dack_res.do_irq {
-                                    self.data_bus.pic8259_doirq(dack_res.irq);
-                                }
-                                if let Some(t_req) = dack_res.timer_request {
-                                    if t_req.enabled {
-                                        self.data_bus.timing_timer_enable(t_req.id);
-                                    } else {
-                                        self.data_bus.timing_timer_disable(t_req.id);
+                                if self.data_bus.blaster_dma_direction() == DmaDirection::SbToMemory
+                                {
+                                    let res = self.data_bus.blaster_dack_w(0, is_last);
+                                    if let Some(value) = res.dma_write_value {
+                                        self.data_bus.write8(addr, value as u8);
                                     }
+                                    res
+                                } else {
+                                    let raw = self.data_bus.read8(addr);
+                                    self.data_bus.blaster_dack_w(raw, is_last)
+                                }
+                            };
+                            self.data_bus
+                                .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
+                            if dack_res.do_irq {
+                                self.data_bus.pic8259_doirq(dack_res.irq);
+                            }
+                            if let Some(t_req) = dack_res.timer_request {
+                                if t_req.enabled {
+                                    self.data_bus.timing_timer_enable(t_req.id);
+                                } else {
+                                    self.data_bus.timing_timer_disable(t_req.id);
                                 }
                             }
                             if !self.data_bus.i8237_can_transfer(active_dmachan) {
@@ -545,24 +549,15 @@ impl Machine {
                         }
                     }
 
+                    let events = self.data_bus.i8237_drain_events();
+                    let cycles = self.cpu.cycles();
+                    for ev in events {
+                        self.data_bus.blaster_handle_dma_event(ev, cycles);
+                    }
                     let tick_res = self.data_bus.blaster_tick();
                     self.data_bus
                         .i8237_set_dreq(active_dmachan, tick_res.dma_dreq_active);
 
-                    if self.data_bus.i8237_is_terminal_count(active_dmachan) {
-                        self.data_bus.i8237_clear_terminal_count(active_dmachan);
-                        let tc_res = self.data_bus.blaster_notify_dma_tc();
-                        if tc_res.do_irq {
-                            self.data_bus.pic8259_doirq(tc_res.irq);
-                        }
-                        if let Some(t_req) = tc_res.timer_request {
-                            if t_req.enabled {
-                                self.data_bus.timing_timer_enable(t_req.id);
-                            } else {
-                                self.data_bus.timing_timer_disable(t_req.id);
-                            }
-                        }
-                    }
                     if tick_res.do_irq {
                         self.data_bus.pic8259_doirq(tick_res.irq);
                     }
