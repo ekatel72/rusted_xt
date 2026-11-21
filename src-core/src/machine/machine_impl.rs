@@ -181,12 +181,11 @@ impl Machine {
                     let ip = self.cpu.ip();
                     if !DEBUG2_FIRED.load(Ordering::Relaxed) && ip == 0x0F && opcode == 0x06 {
                         // let cs = self.cpu.seg_regs(REG_CS);
-                        let mem = self.data_bus.dump_memory();
+                        // let mem = self.data_bus.dump_memory();
                         // self.cpu_logger
                         //     .dump_memory_debug_style(mem, cs, ip - 1, "MEM_DUMP.txt");
-                        self.cpu_logger.dump_memory(mem);
+                        // self.cpu_logger.dump_memory(mem);
                         DEBUG2_FIRED.store(true, Ordering::Relaxed);
-                        LOGGING_ENABLED.store(true, Ordering::Relaxed);
                     }
                 }
                 // if LOGGING_ENABLED.load(Ordering::Relaxed) {

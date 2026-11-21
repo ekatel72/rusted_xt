@@ -51,7 +51,7 @@ impl SdlConsole {
         let tc = canvas.texture_creator();
         let tex = tc
             .create_texture(
-                PixelFormat::RGBA8888,
+                PixelFormat::ARGB8888,
                 TextureAccess::Streaming,
                 WIN_WIDTH,
                 WIN_HEIGHT,
@@ -65,7 +65,7 @@ impl SdlConsole {
             let img = img.to_rgba8();
             let (cw, ch) = img.dimensions();
             let mut cursor_surface =
-                sdl3::surface::Surface::new(cw, ch, sdl3::pixels::PixelFormat::RGBA8888)
+                sdl3::surface::Surface::new(cw, ch, sdl3::pixels::PixelFormat::ARGB8888)
                     .expect("failed to create cursor surface");
             cursor_surface.with_lock_mut(|pixels: &mut [u8]| {
                 pixels.copy_from_slice(&img.into_raw());

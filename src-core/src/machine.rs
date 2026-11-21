@@ -1,6 +1,5 @@
 mod chipset;
 mod cpu;
-mod cpu_logger;
 mod data_bus;
 mod machine_definition;
 mod machine_impl;
@@ -9,6 +8,8 @@ pub mod modules;
 mod ports;
 mod rtc;
 mod timing;
+#[cfg(debug_assertions)]
+mod cpu_logger;
 
 pub use machine_definition::{
     Machine, MachineAttribute, MachineConfig, MemoryConfig, MemoryType, SoundBlasterConfig,

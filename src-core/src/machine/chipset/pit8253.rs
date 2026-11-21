@@ -420,6 +420,10 @@ impl Pit8253 {
         transitions
     }
 
+    pub fn pit2_output_state(&self) -> bool {
+        self.pit_counter.output_state
+    }
+
     pub fn port_ranges() -> (PortsPair, PortsPair) {
         let start: u16 = 0x40;
         let range = start..(start + NUM_PORTS as u16);
@@ -494,7 +498,7 @@ impl Pit8253 {
             return response;
         }
 
-        for i in 0..2 {
+        for i in 0..3 {
             if self.active[i] != 0 {
                 let gated_mode = matches!(self.mode[i], 0 | 2 | 3 | 4);
                 if !self.gate[i] && gated_mode {
@@ -595,7 +599,7 @@ impl Pit8253 {
             self.last_pit2_event_cpu_cycles = cpu_cycles;
         }
 
-        for i in 0..2 {
+        for i in 0..3 {
             if matches!(self.mode[i], 1 | 5)
                 && !self.gate_prev[i]
                 && self.gate[i]
@@ -609,7 +613,6 @@ impl Pit8253 {
             }
             self.gate_prev[i] = self.gate[i];
         }
-
         response
     }
 

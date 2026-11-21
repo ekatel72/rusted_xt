@@ -18,7 +18,7 @@ serde_yaml = "0.9.34"
 rusted-xt-core = { path = "../src-core" }
 anyhow = "1.0.104"
 toml = "1.0.7"
-log = "0.4.33"
+log = { version = "0.4", features = ["release_max_level_warn"] }
 bytemuck = "1.25.2"
 env_logger = "0.11.11"
 sdl3 = "0.18.4"

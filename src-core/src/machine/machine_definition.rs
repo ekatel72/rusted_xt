@@ -1,11 +1,14 @@
 use super::{cpu::Cpu, data_bus::DataBus};
 use crate::{
-    machine::{cpu_logger::CpuLogger, modules::disk::BiosDisk},
+    machine::{modules::disk::BiosDisk},
     speed_control::SpeedControl,
     types::{DEFAULT_SPEED, MACHINE_CONFIG_FILE, MOUSE_BAUDRATE},
 };
 use serde::{Deserialize, Serialize};
 use std::{cell::OnceCell, path::PathBuf, str::FromStr};
+
+#[cfg(debug_assertions)]
+use crate::machine::cpu_logger::CpuLogger; 
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +82,7 @@ pub struct Machine {
     pub speed: f64,
     pub config: OnceCell<MachineConfig>,
     pub config_path: PathBuf,
+    #[cfg(debug_assertions)]
     pub cpu_logger: CpuLogger,
 }
 
@@ -92,6 +96,7 @@ impl Machine {
             speed: 0.0,
             config: OnceCell::new(),
             config_path: PathBuf::from_str(MACHINE_CONFIG_FILE).unwrap(),
+            #[cfg(debug_assertions)]
             cpu_logger: CpuLogger::new(),
         }
     }

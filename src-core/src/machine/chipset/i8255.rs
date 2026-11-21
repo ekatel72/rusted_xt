@@ -53,10 +53,18 @@ impl I8255 {
         self.port_b ^= 0x10;
     }
 
-    pub fn read_port(&mut self, portnum: u16) -> Option<u8> {
+    pub fn read_port(&mut self, portnum: u16, pit2_out: bool) -> Option<u8> {
         match portnum & 7 {
             0 => return None,
-            1 => return Some(self.port_b),
+            1 => {
+                // PORT B read: bit4 = refresh toggle (kept in the port_b latch),
+                // bit5 = OUT2 (PIT ch2 output), synthesized from the PIT state
+                let mut value = self.port_b & !0x20;
+                if pit2_out {
+                    value |= 0x20;
+                }
+                return Some(value);
+            }
             2 => {
                 let upper = self.port_c & 0xF0;
                 let lower = if (self.port_b & 8) != 0 {

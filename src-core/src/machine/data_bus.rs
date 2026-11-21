@@ -190,11 +190,13 @@ impl DataBus {
     }
 
     pub fn vga_hblank_callback(&mut self) -> Option<TimerRequest> {
-        self.vga.hblank_callback()
+        let cycles = self.timing.cycles();
+        self.vga.hblank_callback(cycles)
     }
 
     pub fn vga_hblank_end_callback(&mut self) -> Option<TimerRequest> {
-        self.vga.hblank_end_callback()
+        let cycles = self.timing.cycles();
+        self.vga.hblank_end_callback(cycles)
     }
 
     pub fn mouse_tick(&mut self) -> MouseResponse {
@@ -338,19 +340,11 @@ impl DataBus {
         self.blaster.dma_direction()
     }
 
-    pub fn blaster_dack_w(
-        &mut self,
-        data: u8,
-        is_last_transfer: bool,
-    ) -> BlasterResponse {
+    pub fn blaster_dack_w(&mut self, data: u8, is_last_transfer: bool) -> BlasterResponse {
         self.blaster.dack_w(data, is_last_transfer)
     }
 
-    pub fn blaster_dack16_w(
-        &mut self,
-        data: u16,
-        is_last_transfer: bool,
-    ) -> BlasterResponse {
+    pub fn blaster_dack16_w(&mut self, data: u16, is_last_transfer: bool) -> BlasterResponse {
         self.blaster.dack16_w(data, is_last_transfer)
     }
 
@@ -523,7 +517,8 @@ impl DataBus {
                 PortsCalleeId::I8237ReadPage => return self.i8237.read_page(portnum),
                 PortsCalleeId::Pit8253Read => return self.pit8253.read(portnum),
                 PortsCalleeId::I8255ReadPort => {
-                    if let Some(v) = self.i8255.read_port(portnum) {
+                    let pit2_out = self.pit8253.pit2_output_state();
+                    if let Some(v) = self.i8255.read_port(portnum, pit2_out) {
                         return v;
                     }
                     // Port 0x60 read: IRQ1 clear is handled inside scancode()
@@ -559,7 +554,8 @@ impl DataBus {
                 | PortsCalleeId::SbOpl2Read => return self.blaster.opl3_read(portnum),
                 PortsCalleeId::RtcRead => return rtc_read(portnum),
                 PortsCalleeId::VgaReadPort => {
-                    return self.vga.read_port(portnum);
+                    let cycles = self.timing.cycles();
+                    return self.vga.read_port(portnum, cycles);
                 }
                 _ => {}
             };
@@ -753,8 +749,7 @@ impl DataBus {
                         if direction == DmaDirection::SbToMemory {
                             let can_transfer = self.i8237_can_transfer(active_dmachan);
                             if can_transfer {
-                                let (addr, is_last) =
-                                    self.i8237_next_address(active_dmachan);
+                                let (addr, is_last) = self.i8237_next_address(active_dmachan);
                                 let is_16bit_transfer = active_dmachan >= 5 && active_dmachan <= 7;
                                 if is_16bit_transfer {
                                     self.write16(addr, dma_write_value);
