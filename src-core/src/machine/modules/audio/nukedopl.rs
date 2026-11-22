@@ -262,6 +262,9 @@ pub struct Opl3 {
     last_cpu_cycles: u64,
     timer1_cycle_accum: u64,
     timer2_cycle_accum: u64,
+    opl_cycle_rem: u64,
+    io_wait_cycles: u64,
+    cpu_freq_hz_cache: u64,
 }
 
 impl Opl3 {
@@ -316,6 +319,9 @@ impl Opl3 {
             last_cpu_cycles: 0,
             timer1_cycle_accum: 0,
             timer2_cycle_accum: 0,
+            opl_cycle_rem: 0,
+            io_wait_cycles: 0,
+            cpu_freq_hz_cache: 0,
         }
     }
 
@@ -382,6 +388,9 @@ impl Opl3 {
     }
 
     pub fn read(&mut self, portnum: u16) -> u8 {
+        self.io_wait_cycles = self
+            .io_wait_cycles
+            .saturating_add(self.adlib_io_wait_cycles());
         if (portnum & 1) != 0 {
             return 0xFF;
         }
@@ -403,12 +412,19 @@ impl Opl3 {
     }
 
     pub fn update_timer(&mut self, cpu_cycles: u64, cpu_freq_hz: u64) {
+        self.cpu_freq_hz_cache = cpu_freq_hz;
+        // Effective guest time = raw CPU cycles + accumulated OPL-read waits.
+        let cpu_cycles = cpu_cycles.saturating_add(self.io_wait_cycles);
         let delta_cycles = cpu_cycles.saturating_sub(self.last_cpu_cycles);
         self.last_cpu_cycles = cpu_cycles;
         if delta_cycles == 0 || cpu_freq_hz == 0 {
             return;
         }
-        let adjusted_cycles = (delta_cycles * DEFAULT_FREQUENCY) / cpu_freq_hz;
+        self.opl_cycle_rem = self
+            .opl_cycle_rem
+            .saturating_add(delta_cycles.saturating_mul(DEFAULT_FREQUENCY));
+        let adjusted_cycles = self.opl_cycle_rem / cpu_freq_hz;
+        self.opl_cycle_rem %= cpu_freq_hz;
 
         // Timer 1
         if self.timer1_enabled {
@@ -1595,6 +1611,7 @@ impl Opl3 {
         self.timer2_enabled = false;
         self.timer1_masked = false;
         self.timer2_masked = false;
+        self.io_wait_cycles = 0;
     }
 
     fn write_reg_buffered(&mut self, v: u8) {
@@ -1634,5 +1651,14 @@ impl Opl3 {
             TargetField::SlotOut => self.slot[target.slot_index].out,
             TargetField::Tremolo => self.tremolo as i16,
         }
+    }
+
+    fn adlib_io_wait_cycles(&self) -> u64 {
+        let f = if self.cpu_freq_hz_cache == 0 {
+            DEFAULT_FREQUENCY
+        } else {
+            self.cpu_freq_hz_cache
+        };
+        f.saturating_add(500_000) / 1_000_000
     }
 }

@@ -3,7 +3,6 @@
 .vscode
 bin/
 roms
-config.toml
 /*.txt
 .env
 .env.local
