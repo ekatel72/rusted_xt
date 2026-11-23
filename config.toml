@@ -14,19 +14,13 @@ boot = "hd0"
 [machine]
 # Emulated CPU clock speed in MHz (valid range: 4.0-100.0).
 speed = 16.0
-# General serial baudrate (used for non-mouse UARTs).
-# Mouse-connected COM ports are always forced to 1200 bps.
-baudrate = 1200
-# Whether to show the measured MIPS value while running.
-show_mips = false
 # Enabled hardware extensions:
 #   has_opl         - Adlib/OPL sound only (DSP disabled)
 #   has_blaster     - Sound Blaster DSP, OPL, MPU and game port
 #   has_mouse_uart0 - Attach the mouse to COM1 (0x3F8)
 #   has_mouse_uart1 - Attach the mouse to COM2 (0x2F8)
 #   has_rtc         - Real-time clock (CMOS/RTC)
-#   has_disk_hle    - High-level emulation of BIOS disk services
-attributes = ["has_blaster", "has_mouse_uart0", "has_rtc", "has_disk_hle"]
+attributes = ["has_blaster", "has_mouse_uart0", "has_rtc"]
 
 # SDL frontend settings.
 [sdl]

@@ -1,6 +1,7 @@
 .vs/
 .kilo
 .vscode
+.cargo
 bin/
 roms
 /*.txt

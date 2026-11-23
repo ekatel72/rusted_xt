@@ -1,7 +1,6 @@
 use crate::machine::modules::disk::BiosDisk;
 use crate::machine::{Machine, MachineConfig, MemoryType};
-use crate::sync_state::{EmuInputEvent, EmuInputKind, FrameBuffer};
-use crate::types::{WIN_HEIGHT, WIN_WIDTH};
+use crate::sync_state::{EmuInputEvent, FrameBuffer};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
@@ -12,19 +11,14 @@ use crate::types::LOGGING_ENABLED;
 #[allow(unused)]
 use std::sync::atomic::Ordering;
 
-const DEFAULT_SCREEN_WIDTH: u32 = WIN_WIDTH;
-const DEFAULT_SCREEN_HEIGHT: u32 = WIN_HEIGHT;
-
 pub struct EmuCore {
     inner: Machine,
-    input_events: VecDeque<EmuInputEvent>,
 }
 
 impl EmuCore {
     pub fn new() -> Self {
         Self {
             inner: Machine::new(),
-            input_events: VecDeque::new(),
         }
     }
 
@@ -43,11 +37,6 @@ impl EmuCore {
         let bios_disk = BiosDisk::new();
         self.inner.init(config, bios_disk);
         Ok(())
-    }
-
-    /// Execute a single frame of emulation.
-    pub fn execute_frame(&mut self) {
-        self.inner.execute_frame(&mut self.input_events);
     }
 
     pub fn execute_frame_with_events(&mut self, input_events: &mut VecDeque<EmuInputEvent>) {
@@ -79,35 +68,6 @@ impl EmuCore {
             .map_err(|e| format!("flush_to_disk error: {}", e))
     }
 
-    /// Return the stride (width in pixels) of the framebuffer.
-    pub fn stride(&self) -> usize {
-        DEFAULT_SCREEN_WIDTH as usize
-    }
-
-    /// Return the screen height in pixels.
-    pub fn screen_height(&self) -> u32 {
-        DEFAULT_SCREEN_HEIGHT
-    }
-
-    /// Return the screen width in pixels.
-    pub fn screen_width(&self) -> u32 {
-        DEFAULT_SCREEN_WIDTH
-    }
-
-    /// Queue a keyboard scancode for the next frame.
-    pub fn key_event(&mut self, scancode: u8, pressed: bool) {
-        let fire_cycle = self.inner.cpu.cycles();
-        self.input_events.push_back(EmuInputEvent {
-            kind: EmuInputKind::Key,
-            timestamp_ms: 0,
-            fire_cycle,
-            scan_code: scancode | if pressed { 0x00 } else { 0x80 },
-            pressed,
-            x_rel: 0,
-            y_rel: 0,
-        });
-    }
-
     /// Insert a disk image into the given drive number (0=A:, 1=B:, ...).
     pub fn insert_disk(
         &mut self,
@@ -132,11 +92,6 @@ impl EmuCore {
             _ => BootDrive::Fd0,
         };
         self.inner.set_boot_drive(bd);
-    }
-
-    /// Toggle MIPS display.
-    pub fn set_show_mips(&mut self, show: bool) {
-        self.inner.set_show_mips(show);
     }
 
     pub fn drain_audio_samples_sdl(&mut self) -> Vec<f32> {

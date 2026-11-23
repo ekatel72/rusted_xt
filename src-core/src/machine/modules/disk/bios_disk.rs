@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/modules/disk/biosdisk.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use anyhow::{Context, Result};
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -9,10 +13,10 @@ use std::{
 
 use crate::types::generate_temp_path;
 
-pub const NUM_DISKS: usize = 4;
 pub const SECTOR_SIZE: u16 = 512;
-pub const HDD_SECTORS: u16 = 63;
-pub const HDD_HEADS: u16 = 16;
+const NUM_DISKS: usize = 4;
+const HDD_SECTORS: u16 = 63;
+const HDD_HEADS: u16 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DiskAccessError {
@@ -21,9 +25,19 @@ pub enum DiskAccessError {
     InvalidOffset,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct DiskReadRequest {
+    pub drive_num: u8,
+    pub dstseg: u16,
+    pub dstoff: u16,
+    pub cyl: u16,
+    pub sect: u16,
+    pub head: u16,
+    pub sectcount: u16,
+}
+
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, ValueEnum, Serialize, Deserialize, PartialEq)]
-#[clap(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum BootDrive {
     Fd0 = 0x00,
@@ -50,6 +64,12 @@ pub struct BiosDisk {
     disks: Vec<Disk>,
     last_ah: u8,
     last_cf: u8,
+}
+
+impl Default for BiosDisk {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BiosDisk {
@@ -144,16 +164,16 @@ impl BiosDisk {
         self.boot_drive = drive;
     }
 
-    pub fn read(
-        &mut self,
-        drive_num: u8,
-        dstseg: u16,
-        dstoff: u16,
-        cyl: u16,
-        sect: u16,
-        head: u16,
-        sectcount: u16,
-    ) -> Result<(Vec<u8>, u32, u32), DiskAccessError> {
+    pub fn read(&mut self, req: DiskReadRequest) -> Result<(Vec<u8>, u32, u32), DiskAccessError> {
+        let DiskReadRequest {
+            drive_num,
+            dstseg,
+            dstoff,
+            cyl,
+            sect,
+            head,
+            sectcount,
+        } = req;
         let disk = self.disks.get_mut(drive_num as usize).unwrap();
         if sect == 0 {
             return Err(DiskAccessError::Sector0);
@@ -168,7 +188,7 @@ impl BiosDisk {
         if fileoffset > disk.file_size as u64 {
             return Err(DiskAccessError::InvalidOffset);
         }
-        if let Err(_) = disk.disk_file.seek(SeekFrom::Start(fileoffset)) {
+        if disk.disk_file.seek(SeekFrom::Start(fileoffset)).is_err() {
             panic!("Cursor::seek() failed");
         }
 
@@ -217,15 +237,17 @@ impl BiosDisk {
             }
             fileoffset
         };
-        if let Err(_) = self.disks[drive_num as usize]
+        if self.disks[drive_num as usize]
             .disk_file
             .seek(SeekFrom::Start(fileoffset))
+            .is_err()
         {
             panic!("Cursor::seek() failed");
         }
-        if let Err(_) = self.disks[drive_num as usize]
+        if self.disks[drive_num as usize]
             .disk_file
             .write(data.as_slice())
+            .is_err()
         {
             panic!("Cursor::write() failed");
         }
@@ -259,7 +281,7 @@ impl BiosDisk {
     }
 
     pub fn boot_drive(&self) -> BootDrive {
-        self.boot_drive.clone()
+        self.boot_drive
     }
 
     pub fn get_disk_data(&self, drive: usize) -> Option<Vec<u8>> {

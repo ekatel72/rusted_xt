@@ -1,5 +1,5 @@
-pub mod envelope;
+mod envelope;
 pub mod nukedopl;
 pub mod pcspeaker;
+mod processor;
 pub mod sb16;
-pub mod processor;

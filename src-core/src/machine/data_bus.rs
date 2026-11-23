@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/machine.c`, `memory.c`, `ports.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::{
     machine::{
         chipset::{i8237::DmaEvent, i8255::I8255Response, pit8253::Pit8253Response},
@@ -33,7 +38,7 @@ use super::{
             pcspeaker::{PcSpeaker, PC_SPEAKER_USE_DIRECT, PC_SPEAKER_USE_TIMER2},
             sb16::SbDevice,
         },
-        disk::bios_disk::{BiosDisk, BootDrive, Disk, DiskAccessError},
+        disk::bios_disk::{BiosDisk, BootDrive, Disk, DiskAccessError, DiskReadRequest},
         input::mouse::Mouse,
         video::vga::Vga,
     },
@@ -59,7 +64,6 @@ pub struct DataBus {
     mouse: Mouse,
     timing: Timing,
     scancode: u8,
-    scancode_read: bool,
     port_60_has_new_data: bool,
     pending_key_was_read: bool,
     baudrate: u32,
@@ -87,7 +91,6 @@ impl DataBus {
             mouse: Mouse::new(),
             timing: Timing::new(),
             scancode: 0,
-            scancode_read: true,
             port_60_has_new_data: false,
             pending_key_was_read: true,
             baudrate: MOUSE_BAUDRATE,
@@ -134,10 +137,6 @@ impl DataBus {
         self.mouse.action(evt);
     }
 
-    pub fn scancode_read(&self) -> bool {
-        self.scancode_read
-    }
-
     pub fn pending_key_was_read(&self) -> bool {
         self.pending_key_was_read
     }
@@ -151,7 +150,6 @@ impl DataBus {
             return false;
         }
         self.scancode = code;
-        self.scancode_read = false;
         self.port_60_has_new_data = true;
         self.pending_key_was_read = false;
         true
@@ -203,20 +201,12 @@ impl DataBus {
         self.mouse.tick()
     }
 
-    pub fn mouse_uart_index(&self) -> Option<usize> {
-        self.mouse.uart_index()
-    }
-
     pub fn uart_rxfifo_push(&mut self, idx: usize, value: u8) {
         self.uart[idx].rxfifo_push(value);
     }
 
     pub fn uart_receive_tick(&mut self, idx: usize, cycles: u64) -> Option<u8> {
         self.uart[idx].receive_tick(cycles)
-    }
-
-    pub fn uart_rcvr_fifo_len(&self, idx: usize) -> usize {
-        self.uart[idx].rcvr_fifo_len()
     }
 
     pub fn timing_cycles(&self) -> u64 {
@@ -284,14 +274,6 @@ impl DataBus {
 
     pub fn i8237_can_transfer(&self, ch: u8) -> bool {
         self.i8237.can_transfer(ch)
-    }
-
-    pub fn i8237_is_terminal_count(&self, ch: u8) -> bool {
-        self.i8237.is_terminal_count(ch)
-    }
-
-    pub fn i8237_is_channel_masked(&self, ch: u8) -> bool {
-        self.i8237.is_channel_masked(ch)
     }
 
     pub fn drain_audio_samples(&mut self) -> Vec<f32> {
@@ -423,16 +405,9 @@ impl DataBus {
 
     pub fn bios_disk_read(
         &mut self,
-        drive_num: u8,
-        dstseg: u16,
-        dstoff: u16,
-        cyl: u16,
-        sect: u16,
-        head: u16,
-        sectcount: u16,
+        req: DiskReadRequest,
     ) -> Result<(Vec<u8>, u32, u32), DiskAccessError> {
-        self.bios_disk
-            .read(drive_num, dstseg, dstoff, cyl, sect, head, sectcount)
+        self.bios_disk.read(req)
     }
 
     pub fn bios_disk_write(
@@ -456,12 +431,9 @@ impl DataBus {
                 if is_vram {
                     return self.vga.read_memory(addr32);
                 }
-                return value;
+                value
             }
-            #[allow(unused)]
-            Err(e) => {
-                return 0xFF;
-            }
+            Err(_) => 0xFF,
         }
     }
 
@@ -475,11 +447,7 @@ impl DataBus {
         match self.mem_map.write(addr32, value) {
             Ok(is_vram) => {
                 if is_vram {
-                    match self.vga.write_memory(addr32 as u32, value) {
-                        Ok(()) => {}
-                        #[allow(unused)]
-                        Err(e) => {}
-                    }
+                    self.vga.write_memory(addr32, value);
                 }
             }
             #[allow(unused)]
@@ -526,7 +494,7 @@ impl DataBus {
                 }
                 PortsCalleeId::Pic8259Read => return self.pic8259.read(portnum),
                 PortsCalleeId::UartReadPort => {
-                    let idx: usize = if portnum >= 0x3F8 && portnum < 0x400 {
+                    let idx: usize = if (0x3F8..0x400).contains(&portnum) {
                         0
                     } else {
                         1
@@ -578,7 +546,6 @@ impl DataBus {
             match id {
                 PortsCalleeId::PostWrite => {
                     self.post_code = value;
-                    return;
                 }
                 PortsCalleeId::I8237WritePort => {
                     self.i8237.write_port(portnum, value);
@@ -596,11 +563,9 @@ impl DataBus {
                             self.blaster.set_dma_masked(dma16_chan, masked16);
                         }
                     }
-                    return;
                 }
                 PortsCalleeId::I8237WritePage => {
                     self.i8237.write_page(portnum, value);
-                    return;
                 }
                 PortsCalleeId::Pit8253Write => {
                     let cpu_cycles = self.timing.cycles();
@@ -617,7 +582,6 @@ impl DataBus {
 
                     let transitions = self.pit8253.write(portnum, value, cpu_cycles);
                     self.pcspeaker.add_transitions(&transitions);
-                    return;
                 }
                 PortsCalleeId::I8255WritePort => {
                     let responses = self.i8255.write_port(portnum, value);
@@ -660,39 +624,33 @@ impl DataBus {
                             }
                         }
                     }
-                    return;
                 }
                 PortsCalleeId::Pic8259Write => {
                     self.pic8259.write(portnum, value);
-                    return;
                 }
                 PortsCalleeId::UartWritePort => {
-                    let idx: usize = if portnum >= 0x3F8 && portnum < 0x400 {
+                    let idx: usize = if (0x3F8..0x400).contains(&portnum) {
                         0
                     } else {
                         1
                     };
                     let (i8259_irq, uart_mcr) = self.uart[idx].write_port(portnum, value);
 
-                    if self.mouse_timer_id.is_some() && idx == self.mouse.uart_index().unwrap_or(99)
-                    {
-                        if portnum & 0x07 == 0x00
-                            || portnum & 0x07 == 0x01
-                            || portnum & 0x07 == 0x03
+                    if let Some(id) = self.mouse_timer_id {
+                        if idx == self.mouse.uart_index().unwrap_or(99)
+                            && (portnum & 0x07 == 0x00
+                                || portnum & 0x07 == 0x01
+                                || portnum & 0x07 == 0x03)
                         {
                             let bits_per_byte = 10.0;
                             let divisor = self.uart[idx].divisor().max(1);
                             let baudrate = INS8250_BASE_CLOCK / (16 * divisor as u32);
                             let hz = baudrate as f64 / bits_per_byte;
                             let period_cycles = (self.timing.freq() as f64 / hz) as u64;
-
                             self.uart[idx].set_receive_period(period_cycles);
-
-                            self.timing
-                                .update_interval_freq(self.mouse_timer_id.unwrap(), hz);
+                            self.timing.update_interval_freq(id, hz);
                         }
                     }
-
                     if let Some(irq) = i8259_irq {
                         self.pic8259.doirq(irq);
                     }
@@ -701,7 +659,6 @@ impl DataBus {
                         let new_msr = self.mouse.update_msr(value);
                         self.uart[idx].set_msr(new_msr);
                     }
-                    return;
                 }
                 PortsCalleeId::BlasterWrite1 | PortsCalleeId::BlasterWrite2 => {
                     let res = self.blaster.write(portnum, value, self.timing.cycles());
@@ -734,11 +691,10 @@ impl DataBus {
                         self.i8237_set_dreq(dma16_chan, self.blaster.dreq_16bit());
                     }
                     if let Some(dma_write_value) = res.dma_write_value {
-                        let cycles = self.timing_cycles();
                         let dma8_chan = self.blaster_dmachan();
                         let dma16_chan = self.blaster_dma16chan();
                         let is_16bit = self.is_blaster_dma16bit();
-                        let active_dmachan = res.active_dmachan.unwrap_or_else(|| {
+                        let active_dmachan = res.active_dmachan.unwrap_or({
                             if is_16bit {
                                 dma16_chan
                             } else {
@@ -750,7 +706,7 @@ impl DataBus {
                             let can_transfer = self.i8237_can_transfer(active_dmachan);
                             if can_transfer {
                                 let (addr, is_last) = self.i8237_next_address(active_dmachan);
-                                let is_16bit_transfer = active_dmachan >= 5 && active_dmachan <= 7;
+                                let is_16bit_transfer = (5..=7).contains(&active_dmachan);
                                 if is_16bit_transfer {
                                     self.write16(addr, dma_write_value);
                                     let dack_res = self.blaster_dack16_w(0, is_last);
@@ -768,26 +724,22 @@ impl DataBus {
                                 }
                                 let events = self.i8237_drain_events();
                                 for ev in events {
-                                    self.blaster_handle_dma_event(ev, cycles);
+                                    self.blaster_handle_dma_event(ev);
                                 }
                             }
                         }
                     }
-                    return;
                 }
                 PortsCalleeId::Mpu401Write => {
                     self.blaster.write_mpu401(portnum, value);
-                    return;
                 }
                 PortsCalleeId::AdlibWrite
                 | PortsCalleeId::SbOpl3Write
                 | PortsCalleeId::SbOpl2Write => {
                     self.blaster.opl3_write(portnum, value);
-                    return;
                 }
                 PortsCalleeId::VgaWritePort => {
-                    let timing_freq = self.timing.freq() as f64;
-                    if let Some(req) = self.vga.write_port(timing_freq, portnum, value) {
+                    if let Some(req) = self.vga.write_port(portnum, value) {
                         self.timing.update_interval(
                             req.interval_update_values[0].0,
                             req.interval_update_values[0].1,
@@ -796,12 +748,11 @@ impl DataBus {
                             req.interval_update_values[1].0,
                             req.interval_update_values[1].1,
                         );
-                        assert!(req.timer_requests[0].enabled == true);
+                        assert!(req.timer_requests[0].enabled);
                         self.timing.enable_timer(req.timer_requests[0].id);
-                        assert!(req.timer_requests[1].enabled == false);
+                        assert!(!req.timer_requests[1].enabled);
                         self.timing.disable_timer(req.timer_requests[1].id);
                     }
-                    return;
                 }
                 _ => {}
             };
@@ -823,36 +774,15 @@ impl DataBus {
         self.i8237.drain_events()
     }
 
-    pub fn blaster_handle_dma_event(&mut self, event: DmaEvent, cycles: u64) {
-        self.blaster.handle_dma_event(event, cycles);
+    pub fn blaster_handle_dma_event(&mut self, event: DmaEvent) {
+        self.blaster.handle_dma_event(event);
     }
-
-    // #[cfg(debug_assertions)]
-    // pub fn i8237_get_dreq(&self, ch: usize) -> u8 {
-    //     self.i8237.dreq(ch)
-    // }
-
-    // #[cfg(debug_assertions)]
-    // pub fn blaster_last_d1_cycle(&self) -> u64 {
-    //     self.blaster.last_d1_cycle()
-    // }
-
-    // #[cfg(debug_assertions)]
-    // pub fn blaster_d1_count(&self) -> u32 {
-    //     self.blaster.d1_count()
-    // }
-
-    // #[cfg(debug_assertions)]
-    // pub fn blaster_last_zero_dma_tc_cycle(&self) -> u64 {
-    //     self.blaster.last_zero_dma_tc_cycle()
-    // }
 
     fn scancode(&mut self) -> u8 {
         let code = self.scancode;
         if self.port_60_has_new_data {
             self.port_60_has_new_data = false;
             self.pending_key_was_read = true;
-            self.scancode_read = true;
             self.pic8259.clear_irq(1);
             self.last_key_read_cycle = self.timing.cycles();
         }
@@ -864,25 +794,25 @@ impl DataBus {
             let timing = &mut self.timing;
 
             let (rp, wp) = Self::post_port_ranges();
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.ports.register_ranges(rp, Some(wp));
 
             self.pic8259.init();
             let (rp, wp) = Pic8259A::port_ranges();
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.ports.register_ranges(rp, Some(wp));
 
             self.pit8253.init(timing);
             let (rp, wp) = Pit8253::port_ranges();
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.ports.register_ranges(rp, Some(wp));
 
             self.i8237.init();
             let (((rp1, wp1), (rp2, wp2)), (rp3, wp3)) = I8237A::port_ranges();
-            self.ports.reqister_ranges(rp1, Some(wp1));
-            self.ports.reqister_ranges(rp2, Some(wp2));
-            self.ports.reqister_ranges(rp3, Some(wp3));
+            self.ports.register_ranges(rp1, Some(wp1));
+            self.ports.register_ranges(rp2, Some(wp2));
+            self.ports.register_ranges(rp3, Some(wp3));
 
             self.i8255.init(timing);
             let (rp, wp) = I8255::port_ranges();
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.ports.register_ranges(rp, Some(wp));
 
             //check machine HW flags and init devices accordingly
             if config.attributes.contains(&MachineAttribute::HasBlaster) {
@@ -901,29 +831,29 @@ impl DataBus {
                 );
 
                 let ((rp1, wp1), (rp2, wp2)) = SbDevice::dsp_port_ranges(sb_base);
-                self.ports.reqister_ranges(rp1, Some(wp1));
-                self.ports.reqister_ranges(rp2, Some(wp2));
+                self.ports.register_ranges(rp1, Some(wp1));
+                self.ports.register_ranges(rp2, Some(wp2));
 
                 let (rp1, wp1) = Opl3::adlib_port_ranges();
-                self.ports.reqister_ranges(rp1, Some(wp1));
+                self.ports.register_ranges(rp1, Some(wp1));
                 let ((rp2, wp2), (rp3, wp3)) = Opl3::sb_port_ranges(sb_base);
-                self.ports.reqister_ranges(rp2, Some(wp2));
-                self.ports.reqister_ranges(rp3, Some(wp3));
+                self.ports.register_ranges(rp2, Some(wp2));
+                self.ports.register_ranges(rp3, Some(wp3));
 
                 let (rp, wp) = SbDevice::mpu_port_ranges(mpu_base);
-                self.ports.reqister_ranges(rp, Some(wp));
+                self.ports.register_ranges(rp, Some(wp));
             } else if config.attributes.contains(&MachineAttribute::HasOpl) {
                 // Adlib-only: DSP disabled, OPL enabled.
                 self.blaster.init(timing, 0, 0, 0, None, None, true, false);
                 let (rp, wp) = Opl3::adlib_port_ranges();
-                self.ports.reqister_ranges(rp, Some(wp));
+                self.ports.register_ranges(rp, Some(wp));
             } else {
                 // PC Speaker-only
                 self.blaster.init(timing, 0, 0, 0, None, None, false, false);
             }
             if config.attributes.contains(&MachineAttribute::HasRtc) {
                 let read8_pair = rtc_init();
-                self.ports.reqister_ranges(read8_pair, None);
+                self.ports.register_ranges(read8_pair, None);
             }
         }
         let mut has_mouse = false;
@@ -942,7 +872,7 @@ impl DataBus {
         let timing = &mut self.timing;
         self.vga.init(timing);
         let (rp, wp) = Vga::port_ranges();
-        self.ports.reqister_ranges(rp, Some(wp));
+        self.ports.register_ranges(rp, Some(wp));
         for mem_config in config.mem_configs.iter() {
             match mem_config.memtype {
                 MemoryType::VideoRam => {
@@ -966,7 +896,7 @@ impl DataBus {
         if !has_mouse {
             self.uart[mouse_uart_idx].init(irq, false);
             let (rp, wp) = Uart::port_ranges(port_base);
-            self.ports.reqister_ranges(rp, Some(wp));
+            self.ports.register_ranges(rp, Some(wp));
             return;
         }
 
@@ -976,7 +906,7 @@ impl DataBus {
         };
         self.uart[mouse_uart_idx].init(irq, true);
         let (rp, wp) = Uart::port_ranges(port_base);
-        self.ports.reqister_ranges(rp, Some(wp));
+        self.ports.register_ranges(rp, Some(wp));
 
         let bits_per_byte = 10.0;
         let divisor = self.uart[mouse_uart_idx].divisor().max(1);
@@ -1011,12 +941,13 @@ impl DataBus {
 }
 
 #[cfg(debug_assertions)]
+#[allow(unused)]
 impl DataBus {
     pub fn post_code(&self) -> u8 {
-        return self.post_code;
+        self.post_code
     }
 
     pub fn dump_memory(&self) -> &[u8] {
-        return self.mem_map.dump_memory();
+        self.mem_map.dump_memory()
     }
 }

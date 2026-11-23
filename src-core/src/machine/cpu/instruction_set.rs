@@ -1,8 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/cpu/cpu.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use super::cpu_state::{
     Cpu, REG_AH, REG_AL, REG_AX, REG_BH, REG_BL, REG_BP, REG_BX, REG_CH, REG_CL, REG_CS, REG_DH,
     REG_DI, REG_DL, REG_DX, REG_SI, REG_SP, REG_SS,
 };
-use crate::machine::{cpu::REG_ES, data_bus::DataBus, modules::disk::bios_disk::SECTOR_SIZE};
+use crate::machine::{
+    cpu::REG_ES,
+    data_bus::DataBus,
+    modules::disk::bios_disk::{DiskReadRequest, SECTOR_SIZE},
+};
 
 const BYTE_REG_TABLE: [u8; 8] = [
     REG_AL as u8,
@@ -61,7 +70,6 @@ impl Cpu {
                 }
             }
             _ => {
-                self.disp_8 = 0;
                 self.disp_16 = 0;
             }
         }
@@ -71,11 +79,11 @@ impl Cpu {
         self.add_cycles(INTCALL_CYCLES);
         match int_num {
             0x13 => {
-                self.int_13h(data_bus, int_num);
+                self.int_13h(data_bus);
                 return;
             }
             0x19 => {
-                self.int_19h(data_bus, int_num);
+                self.int_19h(data_bus);
                 return;
             }
             _ => {}
@@ -112,15 +120,12 @@ impl Cpu {
         }
     }
 
-    pub(super) fn int_13h(&mut self, data_bus: &mut DataBus, int_num: u8) {
-        if int_num != 0x13 {
-            return;
-        }
+    pub(super) fn int_13h(&mut self, data_bus: &mut DataBus) {
         let mut cur_disk: u8;
 
         cur_disk = self.register_8(REG_DL);
         if (cur_disk & 0x80) != 0 {
-            cur_disk = cur_disk - 126;
+            cur_disk -= 126;
         }
         if cur_disk > 3 {
             self.set_cf(1);
@@ -150,19 +155,26 @@ impl Cpu {
                     let head = self.register_8(REG_DH) as u16;
                     let sectcount = self.register_8(REG_AL) as u16;
 
-                    if let Ok((data, start_addr, cur_sect)) = data_bus.bios_disk_read(
-                        cur_disk,
-                        self.seg_regs(REG_ES),
-                        self.register_16(REG_BX),
+                    let req = DiskReadRequest {
+                        drive_num: cur_disk,
+                        dstseg: self.seg_regs(REG_ES),
+                        dstoff: self.register_16(REG_BX),
                         cyl,
                         sect,
                         head,
                         sectcount,
-                    ) {
-                        for (addr, val) in (start_addr..).zip(data) {
-                            data_bus.write8(addr, val);
+                    };
+                    let res = data_bus.bios_disk_read(req);
+                    match res {
+                        Ok((data, start_addr, cur_sect)) => {
+                            for (addr, val) in (start_addr..).zip(data) {
+                                data_bus.write8(addr, val);
+                            }
+                            self.set_register_8(REG_AL, cur_sect as u8);
                         }
-                        self.set_register_8(REG_AL, cur_sect as u8);
+                        Err(e) => {
+                            log::warn!("{:?}", e)
+                        }
                     }
                     self.set_cf(0);
                     self.set_register_8(REG_AH, 0);
@@ -188,14 +200,20 @@ impl Cpu {
                     let mut data: Vec<u8> = Vec::new();
                     for _ in 0..sectcount {
                         let mut buf = vec![0u8; SECTOR_SIZE as usize];
-                        for i in 0..SECTOR_SIZE as usize {
-                            buf[i] = data_bus.read8(dst_addr);
+                        for item in buf.iter_mut().take(SECTOR_SIZE as usize) {
+                            *item = data_bus.read8(dst_addr);
                             dst_addr += 1;
                         }
                         data.append(&mut buf);
                     }
-                    if let Ok(_) = data_bus.bios_disk_write(data, cur_disk, cyl, sect, head) {
-                        self.set_register_8(REG_AL, sectcount as u8);
+                    let res = data_bus.bios_disk_write(data, cur_disk, cyl, sect, head);
+                    match res {
+                        Ok(_) => {
+                            self.set_register_8(REG_AL, sectcount as u8);
+                        }
+                        Err(e) => {
+                            log::warn!("{:?}", e)
+                        }
                     }
                     self.set_cf(0);
                     self.set_register_8(REG_AH, 0);
@@ -247,10 +265,7 @@ impl Cpu {
         }
     }
 
-    pub(super) fn int_19h(&mut self, data_bus: &mut DataBus, int_num: u8) {
-        if int_num != 0x19 {
-            return;
-        }
+    pub(super) fn int_19h(&mut self, data_bus: &mut DataBus) {
         let count = data_bus.bios_disk_num_hdds();
         data_bus.write8(0x475, count);
 
@@ -266,15 +281,28 @@ impl Cpu {
             self.register_8(REG_DL)
         };
 
-        if let Ok((data, start_addr, cur_sect)) =
-            data_bus.bios_disk_read(drive_num, 0x0000, 0x7C00, 0, 1, 0, 1)
-        {
-            for (addr, val) in (start_addr..).zip(data) {
-                data_bus.write8(addr, val);
+        let req = DiskReadRequest {
+            drive_num,
+            dstseg: 0x0000,
+            dstoff: 0x7C00,
+            cyl: 0,
+            sect: 1,
+            head: 0,
+            sectcount: 1,
+        };
+        let res = data_bus.bios_disk_read(req);
+        match res {
+            Ok((data, start_addr, cur_sect)) => {
+                for (addr, val) in (start_addr..).zip(data) {
+                    data_bus.write8(addr, val);
+                }
+                self.set_register_8(REG_AL, cur_sect as u8);
+                self.set_register_8(REG_AH, 0);
+                self.set_cf(0);
             }
-            self.set_register_8(REG_AL, cur_sect as u8);
-            self.set_register_8(REG_AH, 0);
-            self.set_cf(0);
+            Err(e) => {
+                log::warn!("{:?}", e)
+            }
         }
         self.set_seg_regs(REG_CS, 0x0000);
         self.set_ip(0x7C00);
@@ -611,8 +639,8 @@ impl Cpu {
                 /* ROL r/m8 */
                 for _ in 1..=count as u32 {
                     self.cf = ((s & 0x8000) != 0) as u8;
-                    s = s << 1;
-                    s = s | self.cf as u32;
+                    s <<= 1;
+                    s |= self.cf as u32
                 }
                 if count == 1 {
                     self.of = (self.cf as u32 ^ ((s >> 15) & 1)) as u8;
@@ -633,8 +661,8 @@ impl Cpu {
                 for _ in 1..=count as u32 {
                     old_cf = self.cf as u32;
                     self.cf = ((s & 0x8000) != 0) as u8;
-                    s = s << 1;
-                    s = s | old_cf;
+                    s <<= 1;
+                    s |= old_cf;
                 }
                 if count == 1 {
                     self.of = (self.cf as u32 ^ ((s >> 15) & 1)) as u8;
@@ -673,7 +701,7 @@ impl Cpu {
                 };
                 for _ in 1..=count as u32 {
                     self.cf = (s & 1) as u8;
-                    s = s >> 1;
+                    s >>= 1;
                 }
                 self.flag_szp16(s as u16);
             }
@@ -705,8 +733,8 @@ impl Cpu {
                 /* ROL r/m8 */
                 for _ in 1..=count as u16 {
                     self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
-                    s = s << 1;
-                    s = s | (self.cf as u16);
+                    s <<= 1;
+                    s |= self.cf as u16;
                 }
                 self.of = if count == 1 {
                     if ((s & 0x80) != 0) ^ (self.cf != 0) {
@@ -733,8 +761,8 @@ impl Cpu {
                 for _ in 1..=count as u16 {
                     old_cf = self.cf as u16;
                     self.cf = if (s & 0x80) != 0 { 1 } else { 0 };
-                    s = s << 1;
-                    s = s | old_cf;
+                    s <<= 1;
+                    s |= old_cf;
                 }
                 if count == 1 {
                     self.of = (self.cf as u16 ^ ((s >> 7) & 1)) as u8;
@@ -773,7 +801,7 @@ impl Cpu {
                 };
                 for _ in 1..=count as u16 {
                     self.cf = (s & 1) as u8;
-                    s = s >> 1;
+                    s >>= 1;
                 }
                 self.flag_szp8(s as u8);
             }
@@ -795,32 +823,26 @@ impl Cpu {
 
     pub(super) fn op_idiv_8(&mut self, data_bus: &mut DataBus, val_div: u16, divisor: u8) {
         unsafe {
-            let s1: u16;
-            let s2: u16;
-            let d1: u16;
-            let d2: u16;
-            let sign: bool;
-
             if divisor == 0 {
                 self.int_call(data_bus, 0);
                 return;
             }
 
-            s1 = val_div;
-            s2 = divisor as u16;
-            sign = ((s1 ^ s2) & 0x8000) != 0;
+            let s1 = val_div;
+            let s2 = divisor as u16;
+            let sign = ((s1 ^ s2) & 0x8000) != 0;
             let s1 = if s1 < 0x8000 {
                 s1
             } else {
-                (!s1).wrapping_add(1) & 0xffff
+                (!s1).wrapping_add(1)
             };
             let s2 = if s2 < 0x8000 {
                 s2
             } else {
-                (!s2).wrapping_add(1) & 0xffff
+                (!s2).wrapping_add(1)
             };
-            d1 = s1 / s2;
-            d2 = s1 % s2;
+            let d1 = s1 / s2;
+            let d2 = s1 % s2;
             if (d1 & 0xFF00) != 0 {
                 self.int_call(data_bus, 0);
                 return;
@@ -867,7 +889,7 @@ impl Cpu {
             }
             let dvsr32 = divisor as i32;
             let quotient: i32 = val_div as i32 / dvsr32;
-            if quotient > 0x7FFF || quotient < -32768 {
+            if !(-32768..=0x7FFF).contains(&quotient) {
                 self.int_call(data_bus, 0);
                 return;
             }

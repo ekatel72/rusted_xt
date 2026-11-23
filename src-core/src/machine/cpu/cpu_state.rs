@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/cpu/cpu.c`, `cpu.h`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 /* these come from the Intel 80186 datasheet */
 pub(super) const CYCLES_80186: [u64; 189] = [
     45, 28, /* exception, IRET */
@@ -63,11 +68,9 @@ pub(super) const CYCLES_80186: [u64; 189] = [
 ];
 
 /* these come from the MAME Project */
-#[allow(unused)]
 #[repr(u8)]
 #[derive(Copy, Clone)]
 pub(super) enum TimingType {
-    Exception = 0,
     Iret = 1,
     Int3,
     IntImm,
@@ -197,52 +200,22 @@ pub(super) enum TimingType {
     RotRegBit,
     RotM8_1,
     RotM8Base,
-    RotM8Bit,
     RotM16_1,
     RotM16Base,
-    RotM16Bit,
     Cmps8,
-    RepCmps8Base,
-    RepCmps8Count,
     Cmps16,
-    RepCmps16Base,
-    RepCmps16Count,
     Scas8,
-    RepScas8Base,
-    RepScas8Count,
     Scas16,
-    RepScas16Base,
-    RepScas16Count,
     Lods8,
-    RepLods8Base,
-    RepLods8Count,
     Lods16,
-    RepLods16Base,
-    RepLods16Count,
     Stos8,
-    RepStos8Base,
-    RepStos8Count,
     Stos16,
-    RepStos16Base,
-    RepStos16Count,
     Movs8,
-    RepMovs8Base,
-    RepMovs8Count,
     Movs16,
-    RepMovs16Base,
-    RepMovs16Count,
     Ins8,
-    RepIns8Base,
-    RepIns8Count,
     Ins16,
-    RepIns16Base,
-    RepIns16Count,
     Outs8,
-    RepOuts8Base,
-    RepOuts8Count,
     Outs16,
-    RepOuts16Base,
-    RepOuts16Count,
     PushImm,
     Pusha,
     Popa,
@@ -285,21 +258,16 @@ pub(super) union ByteWordRegs {
     pub(super) byte_regs: [u8; 16usize],
 }
 
-#[allow(unused)]
 pub struct Cpu {
     pub(super) regs: ByteWordRegs,
-    pub(super) opcode: u8,
     pub(super) seg_override: bool,
     pub(super) rep_type: u8,
     pub(super) hlt_state: bool,
     pub(super) seg_regs: [u16; 4usize],
-    pub(super) save_cs: u16,
-    pub(super) save_ip: u16,
     pub(super) ip: u16,
     pub(super) use_seg: u16,
     pub(super) old_sp: u16,
     pub(super) temp_cf: u8,
-    pub(super) old_cf: u8,
     pub(super) cf: u8,
     pub(super) pf: u8,
     pub(super) af: u8,
@@ -317,27 +285,18 @@ pub struct Cpu {
     pub(super) res16: u16,
     pub(super) disp_16: u16,
     pub(super) temp_16: u16,
-    pub(super) dummy: u16,
     pub(super) stack_size: u16,
     pub(super) frame_temp: u16,
     pub(super) oper1b: u8,
     pub(super) oper2b: u8,
     pub(super) res8: u8,
-    pub(super) disp_8: u8,
-    pub(super) temp_8: u8,
     pub(super) nest_level: u8,
     pub(super) addr_byte: u8,
     pub(super) temp1: u32,
     pub(super) temp2: u32,
     pub(super) temp3: u32,
-    pub(super) temp4: u32,
-    pub(super) temp5: u32,
-    pub(super) temp32: u32,
-    pub(super) tempaddr32: u32,
     pub(super) ea: u32,
-    pub(super) result: i32,
     pub(super) trap_toggle: bool,
-    pub(super) total_exec: u64,
     pub(super) first_ip: u16,
     pub(super) cycles: u64,
     pub(super) skip_intr: bool,
@@ -349,18 +308,14 @@ impl Cpu {
             regs: ByteWordRegs {
                 word_regs: [0; 8usize],
             },
-            opcode: 0,
             seg_override: false,
             rep_type: 0,
             hlt_state: false,
             seg_regs: [0; 4usize],
-            save_cs: 0,
-            save_ip: 0,
             ip: 0,
             use_seg: 0,
             old_sp: 0,
             temp_cf: 0,
-            old_cf: 0,
             cf: 0,
             pf: 0,
             af: 0,
@@ -378,27 +333,18 @@ impl Cpu {
             res16: 0,
             disp_16: 0,
             temp_16: 0,
-            dummy: 0,
             stack_size: 0,
             frame_temp: 0,
             oper1b: 0,
             oper2b: 0,
             res8: 0,
-            disp_8: 0,
-            temp_8: 0,
             nest_level: 0,
             addr_byte: 0,
             temp1: 0,
             temp2: 0,
             temp3: 0,
-            temp4: 0,
-            temp5: 0,
-            temp32: 0,
-            tempaddr32: 0,
             ea: 0,
-            result: 0,
             trap_toggle: false,
-            total_exec: 0,
             first_ip: 0,
             cycles: 0,
             skip_intr: false,
@@ -421,12 +367,6 @@ impl Cpu {
 
     pub fn register_16(&self, reg: usize) -> u16 {
         unsafe { self.regs.word_regs[reg] }
-    }
-
-    pub fn set_register_16(&mut self, reg: usize, value: u16) {
-        unsafe {
-            self.regs.word_regs[reg] = value;
-        }
     }
 
     pub fn cf(&self) -> u8 {
@@ -497,18 +437,6 @@ impl Cpu {
         self.first_ip
     }
 
-    pub fn total_exec(&self) -> u64 {
-        self.total_exec
-    }
-
-    pub fn increase_total_exec(&mut self) {
-        self.total_exec += 1;
-    }
-
-    pub fn rep_type(&mut self) -> u8 {
-        self.rep_type
-    }
-
     pub fn set_rep_type(&mut self, value: u8) {
         self.rep_type = value
     }
@@ -523,22 +451,6 @@ impl Cpu {
 
     pub fn set_first_ip(&mut self, value: u16) {
         self.first_ip = value;
-    }
-
-    pub fn set_save_cs(&mut self, value: u16) {
-        self.save_cs = value;
-    }
-
-    pub fn set_save_ip(&mut self, value: u16) {
-        self.save_ip = value;
-    }
-
-    pub fn set_opcode(&mut self, value: u8) {
-        self.opcode = value;
-    }
-
-    pub fn set_df(&mut self, value: u8) {
-        self.df = value;
     }
 
     pub fn reset(&mut self) {

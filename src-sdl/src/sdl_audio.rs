@@ -1,7 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Derived from XTulator (`XTulator/modules/audio/sdlaudio.c`) and adapted for Rust / SDL3.
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use sdl3::audio::{
     AudioCallback, AudioDevice, AudioFormat, AudioSpec, AudioStream, AudioStreamWithCallback,
 };
-use sdl3::{AudioSubsystem, Sdl};
+use sdl3::Sdl;
 
 use rusted_xt_core::types::SAMPLE_RATE;
 use std::cell::OnceCell;
@@ -35,7 +40,6 @@ impl AudioRingBuffer {
         }
     }
 
-    #[allow(unused)]
     pub fn len(&self) -> usize {
         let w = self.write_idx.load(Ordering::Acquire);
         let r = self.read_idx.load(Ordering::Acquire);
@@ -44,11 +48,6 @@ impl AudioRingBuffer {
         } else {
             unsafe { (*self.data.get()).len() - (r - w) }
         }
-    }
-
-    #[allow(unused)]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     /// Called from the main thread (producer). Returns the number of samples written.
@@ -103,8 +102,8 @@ impl AudioCallback<f32> for SdlAudioCallback {
         // This prevents a DC discontinuity (click noise) when real data resumes.
         if read < requested {
             let fill_val = if read > 0 { buf[read - 1] } else { 0.0f32 };
-            for i in read..requested {
-                buf[i] = fill_val;
+            for item in buf.iter_mut().take(requested).skip(read) {
+                *item = fill_val;
             }
         }
         if let Err(e) = stream.put_data_f32(&buf) {
@@ -114,26 +113,20 @@ impl AudioCallback<f32> for SdlAudioCallback {
 }
 
 pub struct SdlAudio {
-    pub audio: OnceCell<AudioSubsystem>,
     pub stream: OnceCell<AudioStreamWithCallback<SdlAudioCallback>>,
     pub ring: Arc<AudioRingBuffer>,
-    pub rate_fast: f64,
 }
 
 impl SdlAudio {
     pub fn new() -> SdlAudio {
         SdlAudio {
-            audio: OnceCell::new(),
             stream: OnceCell::new(),
             ring: Arc::new(AudioRingBuffer::new(RING_BUFFER_SIZE)),
-            rate_fast: 0.0,
         }
     }
 
     pub fn init(&mut self, context: Sdl) {
         let audio = context.audio().unwrap();
-        let _ = self.audio.set(audio.clone());
-
         let spec = AudioSpec {
             freq: Some(SAMPLE_RATE as i32),
             channels: Some(2),
@@ -150,7 +143,5 @@ impl SdlAudio {
 
         let _ = stream.resume();
         let _ = self.stream.set(stream);
-
-        self.rate_fast = SAMPLE_RATE * 1.01;
     }
 }

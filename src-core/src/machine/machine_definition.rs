@@ -1,14 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/machine.c`, `machine.h`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use super::{cpu::Cpu, data_bus::DataBus};
 use crate::{
-    machine::{modules::disk::BiosDisk},
+    machine::modules::disk::BiosDisk,
     speed_control::SpeedControl,
-    types::{DEFAULT_SPEED, MACHINE_CONFIG_FILE, MOUSE_BAUDRATE},
+    types::{DEFAULT_SPEED, MOUSE_BAUDRATE},
 };
 use serde::{Deserialize, Serialize};
-use std::{cell::OnceCell, path::PathBuf, str::FromStr};
-
-#[cfg(debug_assertions)]
-use crate::machine::cpu_logger::CpuLogger; 
+use std::str::FromStr;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -18,7 +20,6 @@ pub enum MachineAttribute {
     HasMouseUart0,
     HasMouseUart1,
     HasRtc,
-    HasDiskHle,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -67,7 +68,6 @@ impl Default for SoundBlasterConfig {
 pub struct MachineConfig {
     pub speed: f64,
     pub baudrate: u32,
-    pub show_mips: bool,
     pub attributes: Vec<MachineAttribute>,
     #[serde(rename = "memory")]
     pub mem_configs: Vec<MemoryConfig>,
@@ -79,11 +79,12 @@ pub struct Machine {
     pub data_bus: DataBus,
     pub spd_ctrl: SpeedControl,
     pub cpu: Cpu,
-    pub speed: f64,
-    pub config: OnceCell<MachineConfig>,
-    pub config_path: PathBuf,
-    #[cfg(debug_assertions)]
-    pub cpu_logger: CpuLogger,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 unsafe impl Send for Machine {}
@@ -93,25 +94,17 @@ impl Machine {
             data_bus: DataBus::new(),
             spd_ctrl: SpeedControl::new(),
             cpu: Cpu::new(),
-            speed: 0.0,
-            config: OnceCell::new(),
-            config_path: PathBuf::from_str(MACHINE_CONFIG_FILE).unwrap(),
-            #[cfg(debug_assertions)]
-            cpu_logger: CpuLogger::new(),
         }
     }
 
     pub fn init(&mut self, config: MachineConfig, bios_disk: BiosDisk) {
-        self.speed = config.speed;
         self.spd_ctrl
-            .set_speed(self.speed, self.data_bus.timing_mut());
-        self.set_show_mips(config.show_mips);
+            .set_speed(config.speed, self.data_bus.timing_mut());
         if (300..=115200).contains(&config.baudrate) {
             self.set_baudrate(config.baudrate);
         }
         self.cpu.reset();
         self.data_bus.init(&config, bios_disk);
-        let _ = self.config.set(config);
     }
 }
 
@@ -157,13 +150,11 @@ impl Default for MachineConfig {
         MachineConfig {
             speed: DEFAULT_SPEED,
             baudrate: MOUSE_BAUDRATE,
-            show_mips: false,
             mem_configs,
             attributes: vec![
                 MachineAttribute::HasBlaster,
                 MachineAttribute::HasMouseUart1,
                 MachineAttribute::HasRtc,
-                MachineAttribute::HasDiskHle,
             ],
             sound_blaster: SoundBlasterConfig::default(),
         }

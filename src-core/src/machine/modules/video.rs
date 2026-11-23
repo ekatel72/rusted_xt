@@ -1,2 +1,2 @@
 pub mod vga;
-pub mod vga_core;
+mod vga_core;

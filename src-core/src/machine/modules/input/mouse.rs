@@ -1,6 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/modules/input/mouse.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::sync_state::{EmuInputEvent, EmuInputKind};
 
-pub const MOUSE_BUFFER_LEN: usize = 60;
+const MOUSE_BUFFER_LEN: usize = 60;
 
 pub struct MouseResponse {
     pub rxdata_uart_index: Option<usize>,
@@ -18,6 +23,12 @@ pub struct Mouse {
     lasttoggle: u8,
     delta_x: f32,
     delta_y: f32,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Mouse {
@@ -46,7 +57,7 @@ impl Mouse {
             self.bufpos = 0;
             self.delta_x = 0.0;
             self.delta_y = 0.0;
-            self.addbuf('M' as u8);
+            self.addbuf(b'M');
         }
         self.lasttoggle = value & 0x03;
     }

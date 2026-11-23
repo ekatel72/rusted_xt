@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from Bochs (`iodev/display/vgacore.cc`).
+// Original work: Copyright (C) 2001-2026 The Bochs Project (LGPL-2.0-or-later).
+// Integrated into Rusted XT under the GNU General Public License v2.0 or later.
+
 use std::ops::{Deref, DerefMut};
 
 #[cfg(debug_assertions)]
@@ -5,7 +11,7 @@ use std::ops::{Deref, DerefMut};
 use crate::types::LOGGING_ENABLED;
 #[cfg(debug_assertions)]
 #[allow(unused)]
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 pub const X_TILESIZE: u16 = 16;
 pub const Y_TILESIZE: u16 = 24;
@@ -163,7 +169,6 @@ struct Sequencer {
     extended_mem: bool,
     odd_even_dis: bool,
     chain_four: bool,
-    clear_screen: bool,
 }
 
 struct Tile(pub [u8; X_TILESIZE as usize * Y_TILESIZE as usize * 4]);
@@ -182,13 +187,6 @@ impl DerefMut for Tile {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct VgaCoreTimingParams {
-    pub update_interval_usec: u32,
-    pub update_mode_vsync: bool,
-    pub vsync_intervals: [u32; 2],
 }
 
 #[derive(Clone)]
@@ -238,8 +236,7 @@ struct StateInfo {
     memsize: u32,
     vgamem_mask: u32,
     text_buffer_update: bool,
-    text_buffer: Vec<u8>,   // active text memory in legacy format
-    text_snapshot: Vec<u8>, // current text snapshot
+    text_buffer: Vec<u8>, // active text memory in legacy format
     tile: Tile,
     charmap_address1: u16,
     charmap_address2: u16,
@@ -254,7 +251,6 @@ struct StateInfo {
     vblank_usec: u32,
     vrstart_usec: u32,
     vrend_usec: u32,
-    display_start_usec: u64,
     display_current_usec: u64,
     cpu_time_usec: u64,
     cpu_time_at_tick_usec: u64,
@@ -262,7 +258,6 @@ struct StateInfo {
     dac_shift: u8,
     last_xres: u16,
     last_yres: u16,
-    last_bpp: u8,
     last_fw: u8,
     last_fh: u8,
     max_xres: u16,
@@ -274,11 +269,8 @@ struct StateInfo {
 #[derive(Default)]
 pub struct VgaCore {
     s: StateInfo,
-    vga_update_interval: u32,
+    #[cfg(debug_assertions)]
     update_realtime: bool,
-    update_mode_vsync: bool,
-    vtimer_toggle: u8,
-    vtimer_interval: [u32; 2],
     cs_visible: bool,
     cs_counter: u32,
     pending_tile_updates: Vec<TileUpdate>,
@@ -299,10 +291,10 @@ impl VgaCore {
 
     pub fn init(&mut self) {
         self.init_standard_vga();
+        self.init_system_timer();
         self.s.vgamem_mask = 0x3ffff;
         self.s.memory = vec![0u8; VRAM_SIZE as usize];
         self.s.memsize = VRAM_SIZE;
-        self.init_gui();
         let max_xres = self.s.max_xres;
         let max_yres = self.s.max_yres;
         let num_x_tiles = max_xres / X_TILESIZE + ((max_xres % X_TILESIZE) > 0) as u16;
@@ -316,16 +308,6 @@ impl VgaCore {
         self.s.last_yres = 400;
         self.s.last_fw = 8;
         self.s.last_fh = 16;
-        self.s.last_bpp = 8;
-        let _ = self.init_system_timer();
-    }
-
-    pub fn after_restore_state(&mut self) {
-        self.calculate_retrace_timing();
-        self.s.text_buffer_update = true;
-        self.s.last_xres = self.s.max_xres;
-        self.s.last_yres = self.s.max_yres;
-        self.redraw_area(0, 0, self.s.max_xres, self.s.max_yres);
     }
 
     pub fn update(&mut self) {
@@ -356,11 +338,9 @@ impl VgaCore {
             // Graphics mode
             let start_addr: u32 = self.s.crtc.start_addr as u32 & self.s.vgamem_mask;
             let (i_width, i_height) = self.determine_screen_dimensions();
-            let dims_changed =
-                i_width != self.s.last_xres || i_height != self.s.last_yres || self.s.last_bpp > 8;
+            let dims_changed = i_width != self.s.last_xres || i_height != self.s.last_yres;
             self.s.last_xres = i_width;
             self.s.last_yres = i_height;
-            self.s.last_bpp = 8;
             if dims_changed {
                 self.redraw_area(0, 0, i_width, i_height);
             }
@@ -640,7 +620,6 @@ impl VgaCore {
                 }
             }
             self.s.vga_mem_updated = 0;
-            return;
         } else {
             // text mode
             if (self.s.crtc.reg[0x08] & 0x60) > 0 {
@@ -670,13 +649,11 @@ impl VgaCore {
                 || (i_height != self.s.last_yres as u32)
                 || (c_width != self.s.last_fw as u32)
                 || ((msl + 1) != self.s.last_fh)
-                || (self.s.last_bpp > 8)
             {
                 self.s.last_xres = i_width;
                 self.s.last_yres = i_height as u16;
                 self.s.last_fw = c_width as u8;
                 self.s.last_fh = msl.wrapping_add(1);
-                self.s.last_bpp = 8;
             }
             if self.skip_update() {
                 return;
@@ -694,29 +671,18 @@ impl VgaCore {
             }
             self.text_update_needed = true;
             if self.s.vga_mem_updated > 0 {
-                let size = TEXT_SNAP_SIZE[self.s.graphics_ctrl.memory_mapping as usize] as usize;
-                let snap_len = self.s.text_snapshot.len();
-                let copy_len = core::cmp::min(size, snap_len);
-                self.s.text_snapshot[..copy_len].copy_from_slice(&self.s.text_buffer[..copy_len]);
                 self.s.vga_mem_updated = 0;
             }
         }
     }
 
-    pub fn read16(&mut self, address: u32) -> u16 {
-        let ret = self.read(address) as u16;
-        let ret = ret | (self.read(address.wrapping_add(1)) as u16) << 8;
-        log::trace!("16-bit read from 0x{:04X} = 0x{:04X}", address, ret);
-        ret
-    }
-
     pub fn read(&mut self, address: u32) -> u8 {
-        if (address >= 0x03b0) && (address <= 0x03bf) && self.s.misc_output.color_emulation {
+        if (0x03b0..=0x03bf).contains(&address) && self.s.misc_output.color_emulation {
             let ret = 0xff;
             log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, ret);
             return ret;
         }
-        if (address >= 0x03d0) && (address <= 0x03df) && !self.s.misc_output.color_emulation {
+        if (0x03d0..=0x03df).contains(&address) && !self.s.misc_output.color_emulation {
             let ret = 0xff;
             log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, ret);
             return ret;
@@ -727,7 +693,7 @@ impl VgaCore {
                 /* Feature Control */
                 let ret = self.s.feature_control;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, ret);
-                return ret;
+                ret
             }
             0x03ba | 0x03da => {
                 /* Input Status 1 (monochrome) | (color) */
@@ -749,10 +715,10 @@ impl VgaCore {
                     }
                 }
                 self.s.attribute_ctrl.flip_flop = false;
-                return retval;
+                retval
             }
             0x03c0 => {
-                return if !self.s.attribute_ctrl.flip_flop {
+                if !self.s.attribute_ctrl.flip_flop {
                     let vid_enabled = self.s.attribute_ctrl.video_enabled as u8;
                     let retval = vid_enabled << 5 | self.s.attribute_ctrl.address;
                     log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
@@ -760,12 +726,11 @@ impl VgaCore {
                 } else {
                     log::error!("io read: 0x3c0: flip_flop != false");
                     0
-                };
+                }
             }
             0x03c1 => {
-                return match self.s.attribute_ctrl.address {
-                    0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x05 | 0x06 | 0x07 | 0x08 | 0x09 | 0x0a
-                    | 0x0b | 0x0c | 0x0d | 0x0e | 0x0f => {
+                match self.s.attribute_ctrl.address {
+                    0x00..=0x0f => {
                         let retval = self.s.attribute_ctrl.palette_reg
                             [self.s.attribute_ctrl.address as usize];
                         log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
@@ -773,7 +738,7 @@ impl VgaCore {
                     }
                     0x10 => {
                         /* mode control register */
-                        let retval = (self.s.attribute_ctrl.mode_ctrl.graphics_alpha as u8) << 0
+                        let retval = (self.s.attribute_ctrl.mode_ctrl.graphics_alpha as u8)
                             | (self.s.attribute_ctrl.mode_ctrl.display_type as u8) << 1
                             | (self.s.attribute_ctrl.mode_ctrl.enable_line_graphics as u8) << 2
                             | (self.s.attribute_ctrl.mode_ctrl.blink_intensity as u8) << 3
@@ -814,19 +779,19 @@ impl VgaCore {
                         );
                         0
                     }
-                };
+                }
             }
             0x03c3 => {
                 /* VGA Enable Register */
                 let retval = self.s.vga_enabled as u8;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03c4 => {
                 /* Sequencer Index Register */
                 let retval = self.s.sequencer.index;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03c5 => {
                 /* Sequencer Registers 00..04 */
@@ -862,25 +827,25 @@ impl VgaCore {
                     }
                 };
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03c6 => {
                 /* PEL mask ??? */
                 let retval = self.s.pel.mask;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03c7 => {
                 /* DAC state, read = 11b, write = 00b */
                 let retval = self.s.pel.dac_state;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03c8 => {
                 /* PEL address write mode */
                 let retval = self.s.pel.write_data_register;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03c9 => {
                 /* PEL Data Register, colors 00..FF */
@@ -902,24 +867,24 @@ impl VgaCore {
                     0x3f
                 };
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03cc => {
                 /* Miscellaneous Output / Graphics 1 Position ??? */
-                let retval = (self.s.misc_output.color_emulation as u8) << 0
+                let retval = (self.s.misc_output.color_emulation as u8)
                     | (self.s.misc_output.enable_ram as u8) << 1
                     | (self.s.misc_output.clock_select & 0x03) << 2
                     | (self.s.misc_output.select_high_bank as u8) << 5
                     | (self.s.misc_output.horiz_sync_pol as u8) << 6
                     | (self.s.misc_output.vert_sync_pol as u8) << 7;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03ce => {
                 /* Graphics Controller Index Register */
                 let retval = self.s.graphics_ctrl.index;
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03cf => {
                 /* Graphics Controller Registers 00..08 */
@@ -930,7 +895,7 @@ impl VgaCore {
                     3 => {
                         /* Data Rotate */
                         (self.s.graphics_ctrl.raster_op & 0x03) << 3
-                            | (self.s.graphics_ctrl.data_rotate & 0x07) << 0
+                            | (self.s.graphics_ctrl.data_rotate & 0x07)
                     }
                     4 => self.s.graphics_ctrl.read_map_select, /* Read Map Select */
                     5 => {
@@ -938,7 +903,7 @@ impl VgaCore {
                         let retval = (self.s.graphics_ctrl.shift_reg & 0x03) << 5
                             | (self.s.graphics_ctrl.odd_even as u8) << 4
                             | ((self.s.graphics_ctrl.read_mode & 0x01) as u8) << 3
-                            | (self.s.graphics_ctrl.write_mode & 0x03) << 0;
+                            | (self.s.graphics_ctrl.write_mode & 0x03);
 
                         #[cfg(debug_assertions)]
                         if self.s.graphics_ctrl.odd_even || self.s.graphics_ctrl.shift_reg != 0 {
@@ -950,7 +915,7 @@ impl VgaCore {
                         /* Miscellaneous */
                         (self.s.graphics_ctrl.memory_mapping & 0x03) << 2
                             | (self.s.graphics_ctrl.chain_odd_even as u8) << 1
-                            | (self.s.graphics_ctrl.graphics_alpha as u8) << 0
+                            | (self.s.graphics_ctrl.graphics_alpha as u8)
                     }
                     7 => {
                         /* Color Don't Care */
@@ -969,11 +934,11 @@ impl VgaCore {
                     }
                 };
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                return retval;
+                retval
             }
             0x03d4 => {
                 /* CRTC Index Register (color) */
-                return self.s.crtc.address;
+                self.s.crtc.address
             }
             0x03b5 | 0x03d5 => {
                 /* CRTC Registers (monochrome) | (color) */
@@ -988,27 +953,21 @@ impl VgaCore {
                     );
                     return 0;
                 }
-                return self.s.crtc.reg[self.s.crtc.address as usize];
+                self.s.crtc.reg[self.s.crtc.address as usize]
             }
             _ => {
                 log::info!("io read from vga port 0x{:04X}", address);
-                return 0;
+                0
             }
         }
-    }
-
-    pub fn write16(&mut self, address: u32, value: u16) {
-        log::trace!("16-bit write to 0x{:04X} = 0x{:04X}", address, value);
-        self.write(address, (value & 0xff) as u8);
-        self.write(address.wrapping_add(1), ((value >> 8) & 0xff) as u8);
     }
 
     pub fn write(&mut self, address: u32, value: u8) {
         log::trace!("8-bit write to 0x{:04X} = 0x{:02X}", address, value);
-        if address >= 0x03b0 && address <= 0x03bf && self.s.misc_output.color_emulation {
+        if (0x03b0..=0x03bf).contains(&address) && self.s.misc_output.color_emulation {
             return;
         }
-        if address >= 0x03d0 && address <= 0x03df && !self.s.misc_output.color_emulation {
+        if (0x03d0..=0x03df).contains(&address) && !self.s.misc_output.color_emulation {
             return;
         }
 
@@ -1029,8 +988,7 @@ impl VgaCore {
                     /* data-write mode */
                     let ctrl_addr = self.s.attribute_ctrl.address as usize;
                     match ctrl_addr {
-                        0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x05 | 0x06 | 0x07 | 0x08 | 0x09
-                        | 0x0a | 0x0b | 0x0c | 0x0d | 0x0e | 0x0f => {
+                        0x00..=0x0f => {
                             if value != self.s.attribute_ctrl.palette_reg[ctrl_addr] {
                                 self.s.attribute_ctrl.palette_reg[ctrl_addr] = value;
                                 self.palette_dirty = true;
@@ -1043,8 +1001,7 @@ impl VgaCore {
                                 self.s.attribute_ctrl.mode_ctrl.enable_line_graphics;
                             let prev_int_pal_size =
                                 self.s.attribute_ctrl.mode_ctrl.internal_palette_size;
-                            self.s.attribute_ctrl.mode_ctrl.graphics_alpha =
-                                ((value >> 0) & 0x01) != 0;
+                            self.s.attribute_ctrl.mode_ctrl.graphics_alpha = (value & 0x01) != 0;
                             self.s.attribute_ctrl.mode_ctrl.display_type =
                                 ((value >> 1) & 0x01) != 0;
                             self.s.attribute_ctrl.mode_ctrl.enable_line_graphics =
@@ -1097,9 +1054,9 @@ impl VgaCore {
             }
             0x03c2 => {
                 // Miscellaneous Output Register
-                self.s.misc_output.color_emulation = ((value >> 0) & 0x01) != 0;
+                self.s.misc_output.color_emulation = (value & 0x01) != 0;
                 self.s.misc_output.enable_ram = ((value >> 1) & 0x01) != 0;
-                self.s.misc_output.clock_select = ((value >> 2) & 0x03) as u8;
+                self.s.misc_output.clock_select = (value >> 2) & 0x03;
                 self.s.misc_output.select_high_bank = ((value >> 5) & 0x01) != 0;
                 self.s.misc_output.horiz_sync_pol = ((value >> 6) & 0x01) != 0;
                 self.s.misc_output.vert_sync_pol = ((value >> 7) & 0x01) != 0;
@@ -1129,14 +1086,13 @@ impl VgaCore {
                             self.s.charmap_address2 = 0;
                             self.s.vga_mem_updated |= 4;
                         }
-                        self.s.sequencer.reset1 = ((value >> 0) & 0x01) != 0;
+                        self.s.sequencer.reset1 = (value & 0x01) != 0;
                         self.s.sequencer.reset2 = ((value >> 1) & 0x01) != 0;
                     }
                     1 => {
                         /* sequencer: clocking mode */
                         if ((value ^ self.s.sequencer.reg1) & 0x29) != 0 {
                             self.s.x_dotclockdiv2 = (value & 0x08) > 0;
-                            self.s.sequencer.clear_screen = (value & 0x20) > 0;
                             self.calculate_retrace_timing();
                             needs_update = true;
                         }
@@ -1206,9 +1162,6 @@ impl VgaCore {
                     2 => {
                         self.s.pel.data[idx].blue = value;
                         self.palette_dirty = true;
-                        let _red = self.s.pel.data[idx].red << self.s.dac_shift;
-                        let _green = self.s.pel.data[idx].green << self.s.dac_shift;
-                        let _blue = self.s.pel.data[idx].blue << self.s.dac_shift;
                     }
                     _ => {}
                 }
@@ -1437,7 +1390,7 @@ impl VgaCore {
                 }
                 2 => {
                     // 0xB0000 .. 0xB7FFF
-                    if (addr < 0xB0000) || (addr > 0xB7FFF) {
+                    if !(0xB0000..=0xB7FFF).contains(&addr) {
                         return 0xff;
                     }
                     addr & 0x7FFF
@@ -1480,7 +1433,7 @@ impl VgaCore {
                     self.s.graphics_ctrl.latch[2] = self.s.memory[base.wrapping_add(2)];
                     self.s.graphics_ctrl.latch[3] = self.s.memory[base.wrapping_add(3)];
                 }
-                return self.s.graphics_ctrl.latch[read_map_select as usize];
+                self.s.graphics_ctrl.latch[read_map_select as usize]
             }
             1 => {
                 /* read mode 1 */
@@ -1505,11 +1458,9 @@ impl VgaCore {
                 latch2 &= CC_DATA[color_dont_care][2];
                 latch3 &= CC_DATA[color_dont_care][3];
 
-                return !(latch0 | latch1 | latch2 | latch3);
+                !(latch0 | latch1 | latch2 | latch3)
             }
-            _ => {
-                return 0;
-            }
+            _ => 0,
         }
     }
 
@@ -1523,28 +1474,28 @@ impl VgaCore {
             match self.s.graphics_ctrl.memory_mapping {
                 1 => {
                     // 0xA0000 .. 0xAFFFF
-                    if (addr < 0xA0000) || (addr > 0xAFFFF) {
+                    if !(0xA0000..=0xAFFFF).contains(&addr) {
                         return;
                     }
                     addr & 0xFFFF
                 }
                 2 => {
                     // 0xB0000 .. 0xB7FFF
-                    if (addr < 0xB0000) || (addr > 0xB7FFF) {
+                    if !(0xB0000..=0xB7FFF).contains(&addr) {
                         return;
                     }
                     addr & 0x7FFF
                 }
                 3 => {
                     // 0xB8000 .. 0xBFFFF
-                    if (addr < 0xB8000) || (addr > 0xBFFFF) {
+                    if !(0xB8000..=0xBFFFF).contains(&addr) {
                         return;
                     }
                     addr & 0x7FFF
                 }
                 _ => {
                     // 0xA0000 .. 0xBFFFF
-                    if (addr < 0xA0000) || (addr > 0xBFFFF) {
+                    if !(0xA0000..=0xBFFFF).contains(&addr) {
                         return;
                     }
                     addr & 0x1FFFF
@@ -1555,7 +1506,7 @@ impl VgaCore {
         };
 
         let mut start_addr = self.s.crtc.start_addr;
-        let offset = (offset & self.s.vgamem_mask) as u32;
+        let offset = offset & self.s.vgamem_mask;
 
         if self.s.sequencer.chain_four {
             // 320 x 200 256 color mode: chained pixel representation
@@ -1603,8 +1554,7 @@ impl VgaCore {
                 let enable_set_reset = self.s.graphics_ctrl.enable_set_reset;
                 /* perform rotate on CPU data in case its needed */
                 let value = if self.s.graphics_ctrl.data_rotate != 0 {
-                    (value >> self.s.graphics_ctrl.data_rotate)
-                        | (value << (8 - self.s.graphics_ctrl.data_rotate))
+                    value.rotate_right(self.s.graphics_ctrl.data_rotate as u32)
                 } else {
                     value
                 };
@@ -1795,9 +1745,7 @@ impl VgaCore {
             }
             1 => {
                 /* write mode 1 */
-                for i in 0..4 {
-                    new_val[i] = self.s.graphics_ctrl.latch[i];
-                }
+                new_val.copy_from_slice(&self.s.graphics_ctrl.latch);
             }
             2 => {
                 /* write mode 2 */
@@ -1889,8 +1837,7 @@ impl VgaCore {
             3 => {
                 /* write mode 3 */
                 let value = if self.s.graphics_ctrl.data_rotate != 0 {
-                    value >> self.s.graphics_ctrl.data_rotate
-                        | value << (8 - self.s.graphics_ctrl.data_rotate)
+                    value.rotate_right(self.s.graphics_ctrl.data_rotate as u32)
                 } else {
                     value
                 };
@@ -2142,10 +2089,6 @@ impl VgaCore {
         }
     }
 
-    pub fn reset_display_start(&mut self) {
-        self.s.display_start_usec = self.s.display_current_usec;
-    }
-
     pub fn text_cursor_address(&self) -> u16 {
         let cursor_loc = ((self.s.crtc.reg[0x0E] as u16) << 8) | (self.s.crtc.reg[0x0F] as u16);
         let mut cursor_address = cursor_loc.wrapping_mul(2);
@@ -2225,88 +2168,6 @@ impl VgaCore {
         self.cs_counter = self.s.blink_counter;
     }
 
-    pub fn crtc_reg(&self, index: u8) -> u8 {
-        if index <= 0x18 {
-            self.s.crtc.reg[index as usize]
-        } else {
-            0
-        }
-    }
-
-    pub fn crtc_address(&self) -> u8 {
-        self.s.crtc.address
-    }
-
-    pub fn sequencer_reg(&self, index: u8) -> u8 {
-        match index {
-            0 => self.s.sequencer.reset1 as u8 | (self.s.sequencer.reset2 as u8) << 1,
-            1 => self.s.sequencer.reg1,
-            2 => self.s.sequencer.map_mask,
-            3 => self.s.sequencer.char_map_select,
-            4 => {
-                ((self.s.sequencer.extended_mem as u16) << 1
-                    | (self.s.sequencer.odd_even_dis as u16) << 2
-                    | (self.s.sequencer.chain_four as u16) << 3) as u8
-            }
-            _ => 0,
-        }
-    }
-
-    pub fn sequencer_clocking_mode(&self) -> u8 {
-        self.s.sequencer.reg1
-    }
-
-    pub fn misc_output_clock_select(&self) -> u8 {
-        self.s.misc_output.clock_select
-    }
-
-    pub fn misc_output_color_emulation(&self) -> bool {
-        self.s.misc_output.color_emulation
-    }
-
-    pub fn attribute_address(&self) -> u8 {
-        self.s.attribute_ctrl.address
-    }
-
-    pub fn graphics_ctrl_reg(&mut self, index: u8) -> u8 {
-        match index {
-            0 => self.s.graphics_ctrl.set_reset,
-            1 => self.s.graphics_ctrl.enable_set_reset,
-            2 => self.s.graphics_ctrl.color_compare,
-            3 => {
-                (self.s.graphics_ctrl.raster_op & 0x03) << 3
-                    | (self.s.graphics_ctrl.data_rotate & 0x07)
-            }
-            4 => self.s.graphics_ctrl.read_map_select,
-            5 => {
-                (self.s.graphics_ctrl.shift_reg & 0x03) << 5
-                    | (self.s.graphics_ctrl.odd_even as u8) << 4
-                    | ((self.s.graphics_ctrl.read_mode & 0x01) as u8) << 3
-                    | (self.s.graphics_ctrl.write_mode & 0x03)
-            }
-            6 => {
-                (self.s.graphics_ctrl.memory_mapping & 0x03) << 2
-                    | (self.s.graphics_ctrl.chain_odd_even as u8) << 1
-                    | (self.s.graphics_ctrl.graphics_alpha as u8)
-            }
-            7 => self.s.graphics_ctrl.color_dont_care,
-            8 => self.s.graphics_ctrl.bitmask,
-            _ => 0,
-        }
-    }
-
-    pub fn graphics_ctrl_index(&self) -> u8 {
-        self.s.graphics_ctrl.index
-    }
-
-    pub fn feature_control(&self) -> u8 {
-        self.s.feature_control
-    }
-
-    pub fn vga_enabled(&self) -> bool {
-        self.s.vga_enabled
-    }
-
     /// Returns whether the VGA output is currently enabled for rendering.
     /// Port 0x3C3 (`vga_enabled`) is intentionally not gated here because ISA
     /// cards such as ET4000 use 0x46E8 and clear 0x3C3 during POST (matching
@@ -2316,43 +2177,6 @@ impl VgaCore {
             && self.s.sequencer.reset1
             && self.s.sequencer.reset2
             && (self.s.sequencer.reg1 & 0x20) == 0
-    }
-
-    pub fn pel_mask(&self) -> u8 {
-        self.s.pel.mask
-    }
-
-    pub fn pel_state(&self) -> u8 {
-        self.s.pel.dac_state
-    }
-
-    pub fn pel_write_address(&self) -> u8 {
-        self.s.pel.write_data_register
-    }
-
-    pub fn pel_read_address(&self) -> u8 {
-        self.s.pel.read_data_register
-    }
-
-    pub fn pel_data(&self, index: u8, component: u8) -> u8 {
-        let idx = index as usize;
-        if idx >= self.s.pel.data.len() {
-            return 0;
-        }
-        match component {
-            0 => self.s.pel.data[idx].red,
-            1 => self.s.pel.data[idx].green,
-            2 => self.s.pel.data[idx].blue,
-            _ => 0,
-        }
-    }
-
-    pub fn timing_params_usec(&self) -> VgaCoreTimingParams {
-        VgaCoreTimingParams {
-            update_interval_usec: self.vga_update_interval,
-            update_mode_vsync: self.update_mode_vsync,
-            vsync_intervals: self.vtimer_interval,
-        }
     }
 
     pub fn update_start_addr(&mut self) {
@@ -2372,14 +2196,6 @@ impl VgaCore {
         self.s.hbend_usec.saturating_sub(self.s.hbstart_usec)
     }
 
-    pub fn refresh_rate_hz(&self) -> f64 {
-        if self.s.vtotal_usec == 0 {
-            60.0
-        } else {
-            1_000_000.0 / self.s.vtotal_usec as f64
-        }
-    }
-
     pub fn vblank_start_scanline(&self) -> u16 {
         self.s.crtc.reg[0x10] as u16
             | ((self.s.crtc.reg[0x07] as u16 & 0x04) << 6)
@@ -2392,20 +2208,8 @@ impl VgaCore {
             | ((self.s.crtc.reg[0x07] as u16 & 0x20) << 4)
     }
 
-    pub fn hblank_start_char(&self) -> u16 {
-        self.s.crtc.reg[0x02] as u16
-    }
-
-    pub fn hblank_end_char(&self) -> u16 {
-        (self.s.crtc.reg[0x03] as u16 & 0x1f) | ((self.s.crtc.reg[0x05] as u16 & 0x80) >> 2)
-    }
-
     pub fn htotal_usec(&self) -> u32 {
         self.s.htotal_usec
-    }
-
-    pub fn vtotal_usec(&self) -> u32 {
-        self.s.vtotal_usec
     }
 
     pub fn take_palette_dirty(&mut self) -> bool {
@@ -2436,10 +2240,6 @@ impl VgaCore {
         &self.s.text_buffer
     }
 
-    pub fn text_snapshot(&self) -> &[u8] {
-        &self.s.text_snapshot
-    }
-
     pub fn request_redraw(&mut self, x0: u16, y0: u16, width: u16, height: u16) {
         self.redraw_area(x0, y0, width, height);
     }
@@ -2450,10 +2250,6 @@ impl VgaCore {
 
     pub fn blink_enabled(&self) -> bool {
         self.s.attribute_ctrl.mode_ctrl.blink_intensity
-    }
-
-    pub fn latch(&self) -> [u8; 4] {
-        self.s.graphics_ctrl.latch
     }
 
     pub fn start_addr(&self) -> u16 {
@@ -2498,12 +2294,6 @@ impl VgaCore {
             }
         } else {
             // text mode
-            let size = TEXT_SNAP_SIZE[self.s.graphics_ctrl.memory_mapping as usize] as usize;
-            if self.s.text_snapshot.len() < size {
-                self.s.text_snapshot.resize(size, 0);
-            } else {
-                self.s.text_snapshot[..size].fill(0);
-            }
             self.s.text_buffer_update = true;
         }
     }
@@ -2530,7 +2320,6 @@ impl VgaCore {
         self.s.sequencer.odd_even_dis = true; // use sequential addressing mode
         self.s.crtc.max_reg = 0x18;
         self.s.dac_shift = 2;
-        self.s.last_bpp = 8;
         self.s.vclk[0] = 25175000;
         self.s.vclk[1] = 28322000;
         self.s.vclk[2] = 25175000;
@@ -2543,18 +2332,11 @@ impl VgaCore {
         if self.s.text_buffer.is_empty() {
             self.s.text_buffer = vec![0; 0x20000];
         }
-        if self.s.text_snapshot.is_empty() {
-            self.s.text_snapshot = vec![0; 0x20000];
-        }
-        let _timing_params = self.init_system_timer();
     }
 
-    fn init_gui(&mut self) {}
-
-    fn init_system_timer(&mut self) -> VgaCoreTimingParams {
-        self.update_mode_vsync = true;
+    fn init_system_timer(&mut self) {
         let mut update_interval = self.s.vtotal_usec;
-        if update_interval < 8000 || update_interval > 200000 {
+        if !(8000..=200000).contains(&update_interval) {
             update_interval = 100000;
         }
         // VGA text mode cursor blink frequency 1.875 Hz
@@ -2563,12 +2345,6 @@ impl VgaCore {
         } else {
             self.s.blink_counter = 1;
         }
-        self.vga_update_interval = update_interval;
-
-        self.vtimer_toggle = 0;
-        self.vtimer_interval[0] = self.s.vrend_usec;
-        self.vtimer_interval[1] = self.s.vtotal_usec.saturating_sub(self.s.vrend_usec);
-
         #[cfg(debug_assertions)]
         {
             let mode = if self.update_realtime {
@@ -2577,11 +2353,6 @@ impl VgaCore {
                 "standard"
             };
             log::debug!("VSYNC using {} mode", mode);
-        }
-        VgaCoreTimingParams {
-            update_interval_usec: update_interval,
-            update_mode_vsync: self.update_mode_vsync,
-            vsync_intervals: self.vtimer_interval,
         }
     }
 
@@ -2638,17 +2409,6 @@ impl VgaCore {
         // Fallback for completely bogus values.
         if self.s.vrend_usec < 7000 {
             self.s.vrend_usec = vtotal.saturating_sub(1113);
-        }
-
-        self.vtimer_toggle = 0;
-        self.vtimer_interval[0] = self.s.vrend_usec;
-        self.vtimer_interval[1] = vtotal.saturating_sub(self.s.vrend_usec);
-        if self.update_mode_vsync {
-            let mut usec = self.s.vtotal_usec;
-            if usec < 8000 || usec > 200000 {
-                usec = 100000;
-            }
-            self.vga_update_interval = usec;
         }
     }
 
@@ -2717,27 +2477,9 @@ impl VgaCore {
     }
 
     fn skip_update(&mut self) -> bool {
-        if self.s.sequencer.clear_screen {
-            self.s.sequencer.clear_screen = false;
-        }
-        if !self.s.attribute_ctrl.video_enabled
+        !self.s.attribute_ctrl.video_enabled
             || (!self.s.sequencer.reset2 || !self.s.sequencer.reset1)
             || ((self.s.sequencer.reg1 & 0x20) != 0)
-        {
-            return true;
-        }
-        if !self.update_mode_vsync {
-            let display_usec = self
-                .s
-                .display_current_usec
-                .wrapping_sub(self.s.display_start_usec)
-                % self.s.vtotal_usec as u64;
-            if display_usec > self.s.vrstart_usec as u64 && display_usec < self.s.vrend_usec as u64
-            {
-                return true;
-            }
-        }
-        false
     }
 
     fn get_vga_pixel(&mut self, mut x: u16, y: u16, raddr: u32, lc: u16, bs: bool) -> u8 {
@@ -2753,7 +2495,7 @@ impl VgaCore {
             .wrapping_shl(2)
             & self.s.vgamem_mask as usize;
         let vga_mem = &self.s.memory;
-        let mut attribute = (((vga_mem[byte_offset] >> bit_no) & 0x01) << 0)
+        let mut attribute = ((vga_mem[byte_offset] >> bit_no) & 0x01)
             | (((vga_mem[byte_offset + 1] >> bit_no) & 0x01) << 1)
             | (((vga_mem[byte_offset + 2] >> bit_no) & 0x01) << 2)
             | (((vga_mem[byte_offset + 3] >> bit_no) & 0x01) << 3);

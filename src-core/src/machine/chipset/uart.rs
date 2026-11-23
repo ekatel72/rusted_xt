@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/chipset/uart.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::machine::{PortsCalleeId, PortsPair};
-use core::option::Option;
 use std::collections::VecDeque;
 
 const UART_PENDING_TX: u8 = 2;
@@ -8,14 +12,11 @@ const UART_PENDING_RX: u8 = 1;
 const UART_PENDING_MSR: u8 = 4;
 const UART_IRQ_RX_ENABLE: u8 = 1;
 const UART_IRQ_MSR_ENABLE: u8 = 0x08;
-#[allow(unused)]
-const UART_IRQ_TX_ENABLE: u8 = 0x02;
 const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 const NUM_PORTS: usize = 8;
 
 pub struct Ins8250 {
     rx: u8,
-    tx: u8,
     lsr: u8,
     dlab: u8,
     ien: u8,
@@ -23,7 +24,6 @@ pub struct Ins8250 {
     mcr: u8,
     msr: u8,
     last_msr: u8,
-    scratch: u8,
     divisor: u16,
     irq: u8,
     pend_irq: u8,
@@ -38,7 +38,6 @@ impl Ins8250 {
     pub fn new() -> Uart {
         Uart {
             rx: 0,
-            tx: 0,
             lsr: 0x60,
             dlab: 0,
             ien: 0,
@@ -46,7 +45,6 @@ impl Ins8250 {
             mcr: 0,
             msr: 0,
             last_msr: 0,
-            scratch: 0,
             divisor: 96,
             irq: 0,
             pend_irq: 0,
@@ -106,10 +104,6 @@ impl Ins8250 {
         self.receive_period = period_cycles;
     }
 
-    pub fn rcvr_fifo_len(&self) -> usize {
-        self.rcvr_fifo.len()
-    }
-
     pub fn divisor(&self) -> u16 {
         self.divisor
     }
@@ -125,28 +119,14 @@ impl Ins8250 {
     }
 
     pub fn write_port(&mut self, portnum: u16, value: u8) -> (Option<u8>, Option<u8>) {
-        let mut reqests: (Option<u8>, Option<u8>) = (None, None);
+        let mut requests: (Option<u8>, Option<u8>) = (None, None);
         match portnum & 0x07 {
             0x00 => {
                 if self.dlab == 0 {
-                    self.tx = value & UART_WORDMASK[(self.lcr & 0x03) as usize];
+                    let tx = value & UART_WORDMASK[(self.lcr & 0x03) as usize];
                     if self.mcr & 0x10 != 0 {
                         //loopback mode
-                        self.rxfifo_push(self.tx);
-                    } else {
-                        // if let Some(func) = self.txCb {
-                        //     func(self.udata, self.tx);
-                        //     if self.ien & UART_IRQ_TX_ENABLE != 0 {
-                        //         self.pendirq |= UART_PENDING_TX;
-                        //         let irq = self.irq;
-                        //         reqests.0 = Some(irq);
-                        //     }
-                        //     if self.ien & UART_IRQ_LSR_ENABLE != 0 {
-                        //         self.pendirq |= UART_PENDING_LSR;
-                        //         let irq = self.irq;
-                        //         reqests.0 = Some(irq);
-                        //     }
-                        // }
+                        self.rxfifo_push(tx);
                     }
                 } else {
                     self.divisor = self.divisor & 0xFF00 | value as u16;
@@ -169,15 +149,12 @@ impl Ins8250 {
                 //MCR
                 self.mcr = value;
                 if self.is_for_mouse {
-                    reqests.1 = Some(value);
+                    requests.1 = Some(value);
                 }
-            }
-            0x07 => {
-                self.scratch = value;
             }
             _ => {}
         }
-        reqests
+        requests
     }
 
     pub fn read_port(&mut self, portnum: u16) -> (u8, Option<u8>) {

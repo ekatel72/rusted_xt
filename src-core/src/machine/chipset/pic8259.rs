@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/chipset/i8259.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::machine::{PortsCalleeId, PortsPair};
 #[allow(unused)]
 #[cfg(debug_assertions)]
@@ -15,7 +20,6 @@ pub struct Pic8259A {
     isr: u8,
     icw_step: u8,
     icw: [u8; 5usize],
-    ocw: [u8; 5usize],
     int_offset: u8,
     read_mode: u8,
 }
@@ -84,7 +88,6 @@ impl Pic8259A {
                 self.read_mode = 0;
             } else if (value & 0x08) == 0 {
                 //OCW2
-                self.ocw[2] = value;
                 match value & 0xE0 {
                     0x60 => {
                         //specific EOI
@@ -96,11 +99,10 @@ impl Pic8259A {
                         self.irr &= !self.isr;
                         self.isr = 0x00;
                     }
-                    0x40 | _ => {} //other
+                    _ => {}
                 }
             } else {
                 //OCW3
-                self.ocw[3] = value;
                 if value & 0x02 != 0 {
                     self.read_mode = value & 1;
                 }

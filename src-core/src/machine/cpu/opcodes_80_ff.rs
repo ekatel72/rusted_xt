@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/cpu/cpu.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use super::cpu_state::{
     Cpu, REG_AH, REG_AL, REG_AX, REG_BH, REG_BL, REG_BP, REG_BX, REG_CH, REG_CL, REG_CS, REG_CX,
     REG_DH, REG_DI, REG_DL, REG_DS, REG_DX, REG_ES, REG_SI, REG_SP,
@@ -430,7 +435,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::MovMa16 as usize]);
         }
     }
-    pub fn xA4(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xA4(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A4 MOVSB */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -448,7 +453,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -456,7 +460,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Movs8 as usize]);
         }
     }
-    pub fn xA5(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xA5(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A5 MOVSW */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -474,7 +478,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -482,7 +485,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Movs16 as usize]);
         }
     }
-    pub fn xA6(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xA6(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A6 CMPSB */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -504,10 +507,10 @@ impl Cpu {
             }
             if self.rep_type == 1 && self.zf == 0 {
                 return;
-            } else if self.rep_type == 2 && self.zf != 0 {
+            }
+            if self.rep_type == 2 && self.zf != 0 {
                 return;
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -515,7 +518,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Cmps8 as usize]);
         }
     }
-    pub fn xA7(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xA7(&mut self, databus: &mut DataBus) {
         unsafe {
             /* A7 CMPSW */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -541,7 +544,6 @@ impl Cpu {
             if self.rep_type == 2 && self.zf != 0 {
                 return;
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -571,7 +573,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::AluRi16 as usize]);
         }
     }
-    pub fn xAA(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xAA(&mut self, databus: &mut DataBus) {
         unsafe {
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
                 return;
@@ -589,7 +591,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -597,7 +598,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Stos8 as usize]);
         }
     }
-    pub fn xAB(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xAB(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AB STOSW */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -616,7 +617,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -624,7 +624,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Stos16 as usize]);
         }
     }
-    pub fn xAC(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xAC(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AC LODSB */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -640,7 +640,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -648,7 +647,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Lods8 as usize]);
         }
     }
-    pub fn xAD(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xAD(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AD LODSW */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -664,7 +663,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -672,7 +670,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Lods16 as usize]);
         }
     }
-    pub fn xAE(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xAE(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AE SCASB */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -692,10 +690,10 @@ impl Cpu {
             }
             if self.rep_type == 1 && self.zf == 0 {
                 return;
-            } else if self.rep_type == 2 && self.zf != 0 {
+            }
+            if self.rep_type == 2 && self.zf != 0 {
                 return;
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -703,7 +701,7 @@ impl Cpu {
             self.add_cycles(CYCLES_80186[TimingType::Scas8 as usize]);
         }
     }
-    pub fn xAF(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn xAF(&mut self, databus: &mut DataBus) {
         unsafe {
             /* AF SCASW */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -723,10 +721,10 @@ impl Cpu {
             }
             if self.rep_type == 1 && self.zf == 0 {
                 return;
-            } else if self.rep_type == 2 && self.zf != 0 {
+            }
+            if self.rep_type == 2 && self.zf != 0 {
                 return;
             }
-            *loopcount = loopcount.wrapping_add(1);
             if self.rep_type == 0 {
                 return;
             }
@@ -1028,9 +1026,8 @@ impl Cpu {
             /* RETF Iw */
             self.oper1 = databus.read_segment_u16(self.seg_regs[REG_CS], self.ip);
             self.ip = self.pop(databus);
-            self.seg_regs[REG_CS] = self.pop(databus) as u16;
-            self.regs.word_regs[REG_SP] =
-                self.regs.word_regs[REG_SP].wrapping_add(self.oper1 as u16);
+            self.seg_regs[REG_CS] = self.pop(databus);
+            self.regs.word_regs[REG_SP] = self.regs.word_regs[REG_SP].wrapping_add(self.oper1);
         }
         self.add_cycles(CYCLES_80186[TimingType::RetFarImm as usize]);
     }
@@ -1038,7 +1035,7 @@ impl Cpu {
     pub fn xCB(&mut self, databus: &mut DataBus) {
         /* RETF */
         self.ip = self.pop(databus);
-        self.seg_regs[REG_CS] = self.pop(databus) as u16;
+        self.seg_regs[REG_CS] = self.pop(databus);
         self.add_cycles(CYCLES_80186[TimingType::RetFar as usize]);
     }
     #[inline]
@@ -1069,7 +1066,7 @@ impl Cpu {
     pub fn xCF(&mut self, databus: &mut DataBus) {
         /* IRET */
         self.ip = self.pop(databus);
-        self.seg_regs[REG_CS] = self.pop(databus) as u16;
+        self.seg_regs[REG_CS] = self.pop(databus);
         let v = self.pop(databus);
         self.parse_flags_word(v);
         self.add_cycles(CYCLES_80186[TimingType::Iret as usize]);
@@ -1212,7 +1209,7 @@ impl Cpu {
             self.step_ip(1);
             self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             if (self.regs.word_regs[REG_CX] != 0) && (self.zf == 0) {
-                self.ip = self.ip.wrapping_add(self.temp_16 as u16);
+                self.ip = self.ip.wrapping_add(self.temp_16);
                 self.add_cycles(CYCLES_80186[TimingType::LoopT as usize]);
             } else {
                 self.add_cycles(CYCLES_80186[TimingType::LoopNt as usize]);
@@ -1228,7 +1225,7 @@ impl Cpu {
             self.step_ip(1);
             self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             if (self.regs.word_regs[REG_CX] != 0) && (self.zf != 0) {
-                self.ip = self.ip.wrapping_add(self.temp_16 as u16);
+                self.ip = self.ip.wrapping_add(self.temp_16);
                 self.add_cycles(CYCLES_80186[TimingType::LoopeT as usize]);
             } else {
                 self.add_cycles(CYCLES_80186[TimingType::LoopeNt as usize]);
@@ -1244,7 +1241,7 @@ impl Cpu {
             self.step_ip(1);
             self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             if self.regs.word_regs[REG_CX] != 0 {
-                self.ip = self.ip.wrapping_add(self.temp_16 as u16);
+                self.ip = self.ip.wrapping_add(self.temp_16);
                 self.add_cycles(CYCLES_80186[TimingType::LoopT as usize]);
             } else {
                 self.add_cycles(CYCLES_80186[TimingType::LoopNt as usize]);
@@ -1259,7 +1256,7 @@ impl Cpu {
                 Self::sign_ext(databus.read_segment_u8(self.seg_regs[REG_CS], self.ip)) as u16;
             self.step_ip(1);
             if self.regs.word_regs[REG_CX] == 0 {
-                self.ip = self.ip.wrapping_add(self.temp_16 as u16);
+                self.ip = self.ip.wrapping_add(self.temp_16);
                 self.add_cycles(CYCLES_80186[TimingType::JcxzT as usize]);
             } else {
                 self.add_cycles(CYCLES_80186[TimingType::JcxzNt as usize]);

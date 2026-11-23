@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from Nuked OPL3 (`opl3.c`).
+// Original work: Copyright (C) 2013-2020 Nuke.YKT (LGPL-2.1-or-later).
+// Integrated into Rusted XT under the GNU General Public License v2.0 or later.
+
 use std::cmp::min;
 
 const LOGSINROM: [u16; 256] = [
@@ -51,8 +57,8 @@ impl Envelope {
     pub fn calc_exp(level: u32) -> i16 {
         let shift = ((min(level, 0x1fff)) >> 8) as u8;
         let idx = (level & 0xff) as usize;
-        let l_trimed = (EXPROM[idx] << 1) as u32;
-        (l_trimed >> shift) as i16
+        let l_trimmed = (EXPROM[idx] << 1) as u32;
+        (l_trimmed >> shift) as i16
     }
 
     pub fn calc_sin0(phase: u16, envelope: u16) -> i16 {

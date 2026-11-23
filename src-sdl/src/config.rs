@@ -1,15 +1,16 @@
 use anyhow::{bail, Context, Result};
+use rusted_xt_core::machine::modules::disk::BiosDisk;
+use rusted_xt_core::machine::{BootDrive, MachineConfig, SoundBlasterConfig};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
-#[cfg(debug_assertions)]
-use std::sync::atomic::Ordering;
 
-use rusted_xt_core::machine::modules::disk::BiosDisk;
-use rusted_xt_core::machine::{BootDrive, MachineConfig, SoundBlasterConfig};
 #[cfg(debug_assertions)]
+#[allow(unused)]
 use rusted_xt_core::types::LOGGING_ENABLED;
+#[cfg(debug_assertions)]
+#[allow(unused)]
+use std::sync::atomic::Ordering;
 
 const CONFIG_TOML: &str = "../config.toml";
 
@@ -33,14 +34,6 @@ struct AppConfig {
 struct SdlConfig {
     #[serde(default = "default_mouse_sensitivity")]
     mouse_sensitivity: f32,
-}
-
-impl Default for SdlConfig {
-    fn default() -> Self {
-        SdlConfig {
-            mouse_sensitivity: 0.55,
-        }
-    }
 }
 
 fn default_mouse_sensitivity() -> f32 {
@@ -75,32 +68,6 @@ impl ConfigLoader {
 
     pub fn mouse_sensitivity(&self) -> f32 {
         self.sdl_config.mouse_sensitivity
-    }
-
-    #[allow(unused)]
-    pub fn write_config_toml(dest_path: &str) {
-        let config = MachineConfig::default();
-        let toml = toml::to_string(&config).unwrap();
-        let mut modified = String::new();
-        for line in toml.lines() {
-            if line.contains("start = ") {
-                let trimed = line.trim_end();
-                let v = u32::from_str(&trimed[8..trimed.len()]);
-                modified += format!("start = {:#X}\n", v.unwrap()).as_str();
-            } else if line.contains("size = ") {
-                let trimed = line.trim_end();
-                let v = u32::from_str(&trimed[7..trimed.len()]);
-                modified += format!("size = {:#X}\n", v.unwrap()).as_str();
-            } else {
-                modified += format!("{}\n", line).as_str();
-            }
-        }
-        if let Err(_) = fs::write(dest_path, modified) {
-            #[cfg(debug_assertions)]
-            if LOGGING_ENABLED.load(Ordering::Relaxed) {
-                log::warn!("Cannot open {}", dest_path);
-            }
-        }
     }
 
     fn build(config_path: &PathBuf) -> Result<ConfigLoader> {
@@ -219,7 +186,7 @@ impl ConfigLoader {
                 cfg.dma
             );
         }
-        if !matches!(cfg.dma16, 5 | 6 | 7) {
+        if !matches!(cfg.dma16, 5..=7) {
             bail!(
                 "Invalid sound_blaster.dma16: {}. Must be 5, 6, or 7.",
                 cfg.dma16

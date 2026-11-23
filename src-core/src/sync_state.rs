@@ -38,6 +38,12 @@ pub struct FrameSync {
     pub state: Mutex<FrameSyncState>,
 }
 
+impl Default for FrameSync {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FrameSync {
     pub fn new() -> Self {
         Self {

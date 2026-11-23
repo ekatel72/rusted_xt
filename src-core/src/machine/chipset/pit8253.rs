@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/chipset/i8253.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::machine::{PortsCalleeId, PortsPair, Timing};
 use crate::types::{Timer, TimerCalleeId};
 
@@ -8,8 +13,7 @@ use crate::types::LOGGING_ENABLED;
 #[allow(unused)]
 use std::sync::atomic::Ordering;
 
-pub const MINIMUM_COUNTER_F: f32 = 50.0;
-
+const MINIMUM_COUNTER_F: f32 = 50.0;
 const NUM_PORTS: usize = 4;
 const PIT_BASE_FREQUENCY: f64 = 1_193_182.0;
 const MS_PER_PIT_TICK: f32 = 1000.0 / 1_193_182.0;
@@ -21,7 +25,7 @@ pub struct Transition {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PitMode {
+enum PitMode {
     InterruptOnTerminalCount,
     OneShot,
     RateGenerator,
@@ -45,7 +49,7 @@ impl PitMode {
 }
 
 #[derive(Debug)]
-pub struct PitCounter {
+struct PitCounter {
     mode: PitMode,
     output_state: bool,
     gate: bool,
@@ -283,7 +287,7 @@ impl PitCounter {
                     return out;
                 }
                 self.new_period_ms = duration_ms;
-                self.new_half_ms = MS_PER_PIT_TICK * ((effective_count + 1) / 2) as f32;
+                self.new_half_ms = MS_PER_PIT_TICK * effective_count.div_ceil(2) as f32;
                 if !self.mode3_active {
                     self.period_ms = self.new_period_ms;
                     self.half_ms = self.new_half_ms;
@@ -384,7 +388,6 @@ pub struct Pit8253 {
     reload: [i32; 3usize],
     mode: [u8; 3usize],
     dataflipflop: [u8; 3usize],
-    bcd: [u8; 3usize],
     rlmode: [u8; 3usize],
     latch: [u16; 3usize],
     out: [u8; 3usize],
@@ -620,7 +623,7 @@ impl Pit8253 {
         let mut transitions = Vec::new();
         let portnum = portnum as usize & 3;
         match portnum {
-            0 | 1 | 2 => {
+            0..=2 => {
                 //load counters
                 let mut loaded = false;
                 match self.rlmode[portnum] {
@@ -704,21 +707,20 @@ impl Pit8253 {
                     return transitions;
                 }
 
-                let rl: u8 = (value >> 4) & 3 as u8; //read/load mode
+                let rl: u8 = (value >> 4) & 3u8; //read/load mode
                 if rl == 0 {
                     //counter latching operation
                     self.latch[sel] = self.counter[sel] as u16;
                 } else {
                     //set mode
                     self.rlmode[sel] = rl;
-                    self.mode[sel] = (value >> 1) & 7 as u8;
+                    self.mode[sel] = (value >> 1) & 7u8;
                     if self.mode[sel] & 0x02 != 0 {
                         self.mode[sel] &= 3; //MSB is "don't care" if bit 1 is set
                     }
-                    self.bcd[sel] = value & 1;
                     match self.mode[sel] {
                         0 => self.out[sel] = 0,
-                        1 | 2 | 3 | 4 | 5 => self.out[sel] = 1,
+                        1..=5 => self.out[sel] = 1,
                         _ => {}
                     }
                     if sel == 2 {
@@ -784,7 +786,7 @@ mod tests {
 
     /// Helper: write control word then reload value for a channel.
     fn setup_channel(pit: &mut Pit8253, channel: u16, mode: u8, reload: u16) {
-        // control word: sel=channel, rl=3 (LSB then MSB), mode=mode, bcd=0 (binary)
+        // control word: sel=channel, rl=3 (LSB then MSB), mode=mode
         let sel = ((channel as u8) & 3) << 6;
         let rl = 3u8 << 4;
         let m = (mode & 7) << 1;
@@ -915,7 +917,7 @@ mod tests {
         pit.cpu_freq = PIT_BASE_FREQUENCY as u64;
         pit.last_cpu_cycles = 0;
 
-        let _ = pit.write(3, 0xB6, 0); // sel=2, rl=3, mode=3, bcd=0
+        let _ = pit.write(3, 0xB6, 0); // sel=2, rl=3, mode=3
         let trans = pit.write(2, 0x0A, 0);
 
         let mut spk = PcSpeaker::new();

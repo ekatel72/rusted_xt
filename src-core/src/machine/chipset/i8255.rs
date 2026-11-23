@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/chipset/i8255.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::machine::{PortsCalleeId, PortsPair, Timing};
 use crate::types::{Timer, TimerCalleeId};
 
@@ -16,11 +21,8 @@ pub(crate) struct PcSpeakerGateRequest {
 #[derive(Debug, Default)]
 pub struct I8255 {
     sw2: u8,
-    #[allow(unused)]
-    port_a: u8,
     port_b: u8,
     port_c: u8,
-    control: u8,
 }
 
 impl I8255 {
@@ -103,9 +105,7 @@ impl I8255 {
                 vec![]
             }
             3 => {
-                if (value & 0x80) != 0 {
-                    self.control = value;
-                } else {
+                if (value & 0x80) == 0 {
                     // BSR command (bit set/reset)
                     let bit_num = (value >> 1) & 0x07;
                     let mask = 1u8 << bit_num;

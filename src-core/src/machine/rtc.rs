@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/rtc.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::machine::{PortsCalleeId, PortsPair};

@@ -23,12 +23,10 @@ pub enum TimerCalleeId {
     I8253,
     I8255,
     Blaster,
-    PCSpeaker,
     Mouse,
-    SdlAudio,
     VgaBlink,
-    VgaHBlink,
-    VgaHBlinkEnd,
+    VgaHBlank,
+    VgaHBlankEnd,
     VgaDraw,
 }
 pub struct Timer {
@@ -45,25 +43,6 @@ pub struct TimerRequest {
     pub id: u32,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum ConsoleEventType {
-    EventKey,
-    None,
-    Debug1,
-    Debug2,
-    Quit,
-    MouseMove,
-    MouseLeft,
-    MouseRight,
-}
-pub struct ConsoleEvent {
-    pub type_: ConsoleEventType,
-    pub emu_scan_code: u8,
-    pub timestamp: u64,
-    pub pressed: bool,
-    pub x_rel: f32,
-    pub y_rel: f32,
-}
 use std::env;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};

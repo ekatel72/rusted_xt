@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/timing.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::types::{Timer, TimerCalleeId, DEFAULT_FREQUENCY, FPS};
 use std::mem;
 
@@ -15,6 +20,12 @@ pub struct Timing {
     remaining_cpu_cycles: u64,
     next_fire_cycle: u64,
     pending_callees: Vec<TimerCalleeId>,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Timing {
@@ -76,7 +87,7 @@ impl Timing {
                 continue;
             }
             while cur >= timer.previous + timer.interval {
-                self.pending_callees.push(timer.callee_id.clone());
+                self.pending_callees.push(timer.callee_id);
                 timer.previous += timer.interval;
             }
             if cur > timer.previous && (cur - timer.previous) >= timer.interval * 100 {

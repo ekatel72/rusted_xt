@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from Nuked OPL3 (`opl3.c`).
+// Original work: Copyright (C) 2013-2020 Nuke.YKT (LGPL-2.1-or-later).
+// Integrated into Rusted XT under the GNU General Public License v2.0 or later.
+
 use crate::types::SAMPLE_RATE;
 use crate::{
     machine::{
@@ -20,12 +26,12 @@ pub const OPL2_NUM_PORTS: usize = 2;
 pub const SB_OPL2_BASE_OFFSET: u16 = 0x8;
 const ADLIB_BASE_PORT: u16 = 0x388;
 const NUM_SLOTS: usize = 36;
-pub(crate) const NUM_CHANNELS: usize = 18;
+const NUM_CHANNELS: usize = 18;
 const OPL_CYCLES_PER_SAMPLE: u64 = 288;
 
 #[repr(u8)]
 #[derive(Copy, Default, Clone, Debug, PartialEq)]
-pub enum EnvelopeGenNum {
+enum EnvelopeGenNum {
     #[default]
     Attack = 0,
     Decay = 1,
@@ -35,7 +41,7 @@ pub enum EnvelopeGenNum {
 
 #[repr(u8)]
 #[derive(Default, Copy, Clone, Debug, PartialEq)]
-pub enum ChType {
+enum ChType {
     #[default]
     Op2 = 0,
     Op4 = 1,
@@ -245,7 +251,6 @@ pub struct Opl3 {
     writebuf_last: u32,
     writebuf_lasttime: u64,
     writebuf: [_Opl3Writebuf; OPL_WRITEBUF_SIZE as usize],
-    data4: u8,
     port: u16,
     sb_base_port: u16,
     // Timer state
@@ -265,6 +270,12 @@ pub struct Opl3 {
     opl_cycle_rem: u64,
     io_wait_cycles: u64,
     cpu_freq_hz_cache: u64,
+}
+
+impl Default for Opl3 {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Opl3 {
@@ -303,7 +314,6 @@ impl Opl3 {
             writebuf_last: 0,
             writebuf_lasttime: 0,
             writebuf: std::array::from_fn(|_| _Opl3Writebuf::default()),
-            data4: 0,
             port: 0,
             sb_base_port: ADLIB_BASE_PORT,
             timer1_preset: 0,
@@ -373,9 +383,6 @@ impl Opl3 {
             }
             1 | 3 => {
                 let port = self.port;
-                if port == 0x04 {
-                    self.data4 = value;
-                }
                 // Timer  control registers should take effect immediately for detection routines
                 if port == 0x02 || port == 0x03 || port == 0x04 {
                     self.write_reg(port, value);
@@ -578,10 +585,8 @@ impl Opl3 {
                     }
                 }
             }
-            0xc0 => {
-                if low < 9 {
-                    self.write_channel_c0((9 * high + low) as usize, v);
-                }
+            0xc0 if low < 9 => {
+                self.write_channel_c0((9 * high + low) as usize, v);
             }
             _ => {}
         }
@@ -1059,8 +1064,8 @@ impl Opl3 {
                 slot_index,
                 field: TargetField::SlotOut,
             };
-            for chnum in 6..9 {
-                self.channel[chnum].chtype = ChType::Drum;
+            for item in self.channel.iter_mut().take(9).skip(6) {
+                item.chtype = ChType::Drum;
             }
             self.set_channel_alg(6, false);
             self.set_channel_alg(7, false);
@@ -1166,7 +1171,7 @@ impl Opl3 {
             self.channel[ch_idx].chc = if (data >> 6) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chd = if (data >> 7) & 0x01 != 0 { !0 } else { 0 };
         } else {
-            let v = !0 as u16;
+            let v = !0u16;
             self.channel[ch_idx].cha = v;
             self.channel[ch_idx].chb = v;
             self.channel[ch_idx].chc = 0;
@@ -1176,7 +1181,7 @@ impl Opl3 {
 
     fn clip_sample(&mut self, idx: usize) -> i16 {
         let sample = self.mixbuff[idx];
-        max(-32768, min(sample, 32767)) as i16
+        sample.clamp(-32768, 32767) as i16
     }
 
     fn calc_slot_fb(&mut self, slot_idx: usize) {
@@ -1342,7 +1347,7 @@ impl Opl3 {
         }
         self.slot[slot_idx].pg_phase = self.slot[slot_idx]
             .pg_phase
-            .wrapping_add(((basefreq.wrapping_mul(MT[idx] as u32)) >> 1) as u32);
+            .wrapping_add((basefreq.wrapping_mul(MT[idx] as u32)) >> 1);
         // Rhythm mode
         let noise = self.noise;
         self.slot[slot_idx].pg_phase_out = phase;
@@ -1398,7 +1403,7 @@ impl Opl3 {
             let target = self.slot[slot_idx].mod_;
             let val = self.target_to_value(target) as u16;
             let pg_phase_out = self.slot[slot_idx].pg_phase_out;
-            let eg_out = self.slot[slot_idx].eg_out as u16;
+            let eg_out = self.slot[slot_idx].eg_out;
             self.slot[slot_idx].out = func(pg_phase_out.wrapping_add(val), eg_out);
         }
     }
@@ -1564,13 +1569,14 @@ impl Opl3 {
     }
 
     fn reset(&mut self, samplerate: u32) {
-        for slotnum in 0..NUM_SLOTS {
-            self.slot[slotnum].mod_ = AudioSource::default();
-            self.slot[slotnum].eg_rout = 0x1ff;
-            self.slot[slotnum].eg_out = 0x1ff;
-            self.slot[slotnum].eg_gen = EnvelopeGenNum::Release;
-            self.slot[slotnum].trem = AudioSource::default();
-            self.slot[slotnum].slot_num = slotnum as u8;
+        // for slotnum in 0..NUM_SLOTS {
+        for (slotnum, item) in self.slot.iter_mut().enumerate().take(NUM_SLOTS) {
+            item.mod_ = AudioSource::default();
+            item.eg_rout = 0x1ff;
+            item.eg_out = 0x1ff;
+            item.eg_gen = EnvelopeGenNum::Release;
+            item.trem = AudioSource::default();
+            item.slot_num = slotnum as u8;
         }
         for channum in 0..NUM_CHANNELS {
             let idx = CH_SLOT[channum] as usize;

@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// VGA device wrapper integrating Bochs VGA core with Rusted XT (derived from XTulator).
+// Original works: Copyright (C) 2020 Mike Chambers (XTulator, GPL-2.0-or-later);
+// Copyright (C) 2001-2026 The Bochs Project (LGPL-2.0-or-later).
+
 use crate::machine::modules::video::vga_core::{TileUpdate, VgaCore, X_TILESIZE, Y_TILESIZE};
 use crate::types::{Timer, TimerCalleeId, TimerRequest};
 use crate::types::{WIN_HEIGHT, WIN_WIDTH};
@@ -17,11 +23,6 @@ use crate::types::LOGGING_ENABLED;
 #[allow(unused)]
 use std::sync::atomic::Ordering;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum VgaError {
-    NotInitialized,
-}
-
 const BUFFER_SIZE_X: usize = WIN_WIDTH as usize;
 const BUFFER_SIZE_Y: usize = WIN_HEIGHT as usize;
 const NUM_PORTS: usize = 39;
@@ -38,19 +39,21 @@ pub struct Vga {
     should_blit: bool,
     cursor_blink_state: u8,
     timing_freq_hz: u64,
-    target_fps: f64,
     hblank_timer: u32,
     hblank_end_timer: u32,
-    draw_timer: u32,
     curr_scan_line: u16,
-    display_enabled: bool,
     disp_interval: u64,
     hblank_interval: u64,
     vblank_start: u64,
     vblank_end: u64,
-    frame_interval: u64,
     rendered_width: u32,
     rendered_height: u32,
+}
+
+impl Default for Vga {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Vga {
@@ -64,17 +67,13 @@ impl Vga {
             should_blit: false,
             cursor_blink_state: 0,
             timing_freq_hz: 0,
-            target_fps: FPS as f64,
             hblank_timer: 0,
             hblank_end_timer: 0,
-            draw_timer: 0,
             curr_scan_line: 0,
-            display_enabled: true,
             disp_interval: 0,
             hblank_interval: 0,
             vblank_start: 0,
             vblank_end: 0,
-            frame_interval: 0,
             rendered_width: 0,
             rendered_height: 0,
         }
@@ -104,7 +103,6 @@ impl Vga {
         self.rendered_height = 400;
         self.core.request_redraw(0, 0, 640, 400);
 
-        let target_fps = self.target_fps;
         let timer = Timer {
             interval: 4,
             previous: 0,
@@ -114,17 +112,17 @@ impl Vga {
         };
         timing.add_timer(timer);
         let timer = Timer {
-            interval: target_fps as u64,
+            interval: FPS,
             previous: 0,
             callee_id: TimerCalleeId::VgaDraw,
             enabled: true,
             hz: 0,
         };
-        let draw_timer = timing.add_timer(timer);
+        timing.add_timer(timer);
         let timer = Timer {
             interval: 10000,
             previous: 0,
-            callee_id: TimerCalleeId::VgaHBlink,
+            callee_id: TimerCalleeId::VgaHBlank,
             enabled: true,
             hz: 0,
         };
@@ -132,13 +130,12 @@ impl Vga {
         let timer = Timer {
             interval: 100,
             previous: 0,
-            callee_id: TimerCalleeId::VgaHBlinkEnd,
+            callee_id: TimerCalleeId::VgaHBlankEnd,
             enabled: true,
             hz: 0,
         };
         let hblank_end_timer = timing.add_timer(timer);
         {
-            self.draw_timer = draw_timer;
             self.hblank_timer = hblank_timer;
             self.hblank_end_timer = hblank_end_timer;
             self.curr_scan_line = 0;
@@ -214,17 +211,12 @@ impl Vga {
         None
     }
 
-    pub fn write_port(
-        &mut self,
-        timing_freq: f64,
-        portnum: u16,
-        value: u8,
-    ) -> Option<VgaTimingRequest> {
+    pub fn write_port(&mut self, portnum: u16, value: u8) -> Option<VgaTimingRequest> {
         self.core.write(portnum as u32, value);
         let mut req: Option<VgaTimingRequest> = None;
         match portnum {
             0x3C2 | 0x3C5 | 0x3CF | 0x3B5 | 0x3D5 => {
-                req = Some(self.update_scanline_timing(timing_freq));
+                req = Some(self.update_scanline_timing());
             }
             _ => {}
         }
@@ -237,9 +229,8 @@ impl Vga {
         self.core.read(portnum as u32)
     }
 
-    pub fn write_memory(&mut self, addr: u32, value: u8) -> Result<(), VgaError> {
+    pub fn write_memory(&mut self, addr: u32, value: u8) {
         self.core.mem_write(addr, value);
-        Ok(())
     }
 
     pub fn read_memory(&mut self, addr: u32) -> u8 {
@@ -254,25 +245,16 @@ impl Vga {
         let curr_scan_line_next = self.curr_scan_line.wrapping_add(1);
         self.curr_scan_line = curr_scan_line_next;
         let curr_scan_line = self.curr_scan_line as u64;
-        let vblank_start = self.vblank_start;
         let vblank_end = self.vblank_end;
 
-        let now_usec = if self.timing_freq_hz == 0 {
-            0
-        } else {
-            curr_scan_line
-                .saturating_mul(self.disp_interval)
-                .saturating_mul(1_000_000)
-                / self.timing_freq_hz
-        };
-        if curr_scan_line == vblank_start {
-            self.display_enabled = false;
-            self.core.reset_display_start();
-        } else if curr_scan_line == vblank_end {
+        let now_usec = curr_scan_line
+            .saturating_mul(self.disp_interval)
+            .saturating_mul(1_000_000)
+            .checked_div(self.timing_freq_hz)
+            .unwrap_or(0);
+        if curr_scan_line == vblank_end {
             self.curr_scan_line = 0;
-            self.display_enabled = true;
             self.core.update_start_addr();
-            self.core.reset_display_start();
         }
         self.core
             .tick(now_usec, Some(self.cycles_to_usec(cpu_cycles)));
@@ -285,15 +267,12 @@ impl Vga {
     }
 
     pub fn hblank_end_callback(&mut self, cpu_cycles: u64) -> Option<TimerRequest> {
-        let now_usec = if self.timing_freq_hz == 0 {
-            0
-        } else {
-            (self.curr_scan_line as u64)
-                .saturating_mul(self.disp_interval)
-                .saturating_add(self.hblank_interval)
-                .saturating_mul(1_000_000)
-                / self.timing_freq_hz
-        };
+        let now_usec = (self.curr_scan_line as u64)
+            .saturating_mul(self.disp_interval)
+            .saturating_add(self.hblank_interval)
+            .saturating_mul(1_000_000)
+            .checked_div(self.timing_freq_hz)
+            .unwrap_or(0);
         self.core
             .tick(now_usec, Some(self.cycles_to_usec(cpu_cycles)));
         let hblank_end_timer = self.hblank_end_timer;
@@ -308,12 +287,8 @@ impl Vga {
         self.should_blit = true;
     }
 
-    fn update_scanline_timing(&mut self, _timing_freq: f64) -> VgaTimingRequest {
-        let target_fps = self.core.refresh_rate_hz();
-        self.target_fps = target_fps;
-
+    fn update_scanline_timing(&mut self) -> VgaTimingRequest {
         let htotal_usec = self.core.htotal_usec() as u64;
-        let vtotal_usec = self.core.vtotal_usec() as u64;
         let vblank_start_line = self.core.vblank_start_scanline() as u64;
         let vblank_end_line = self.core.vblank_end_scanline() as u64;
         let usec_to_cycles = |usec: u64| -> u64 {
@@ -327,7 +302,6 @@ impl Vga {
         self.vblank_end = vblank_end_line;
         self.disp_interval = usec_to_cycles(htotal_usec);
         self.hblank_interval = usec_to_cycles(self.core.hblank_interval_usec() as u64);
-        self.frame_interval = usec_to_cycles(vtotal_usec);
 
         VgaTimingRequest {
             interval_update_values: [
@@ -403,7 +377,7 @@ impl Vga {
         } else {
             usize::MAX
         };
-        let mem_cells_mask = if text_buf.len() > 0 {
+        let mem_cells_mask = if !text_buf.is_empty() {
             (text_buf.len() / 2).saturating_sub(1)
         } else {
             0x3FFF

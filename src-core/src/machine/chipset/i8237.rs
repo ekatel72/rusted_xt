@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/chipset/i8237.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use crate::machine::{PortsCalleeId, PortsPair};
 
 #[cfg(debug_assertions)]
@@ -15,6 +20,12 @@ pub enum DmaEvent {
     Masked(u8),
     Unmasked(u8),
 }
+
+pub type I8237PortRanges = (
+    ((PortsPair, PortsPair), (PortsPair, PortsPair)),
+    (PortsPair, PortsPair),
+);
+
 #[derive(Debug, Default, Copy, Clone)]
 struct I8237Channel {
     page: u32,
@@ -24,11 +35,9 @@ struct I8237Channel {
     count: u16,
     reloadcount: u16,
     autoinit: u8,
-    mode: u8,
     masked: u8,
     dreq: u8,
     terminal: u8,
-    operation: u8,
     is_16bit: u8,
 }
 
@@ -47,7 +56,6 @@ impl I8237Channel {
 pub struct I8237A {
     chan: [I8237Channel; 8usize],
     flipflop: u8,
-    memtomem: u8,
     pending_events: Vec<DmaEvent>,
 }
 
@@ -65,20 +73,16 @@ impl I8237A {
                 I8237Channel::new(0),
             ],
             flipflop: 0,
-            memtomem: 0,
             pending_events: Vec::new(),
         };
-        for ch in 5..=7 {
-            i.chan[ch].is_16bit = 1;
-            i.chan[ch].addrinc = 1;
+        for item in i.chan.iter_mut().skip(5) {
+            item.is_16bit = 1;
+            item.addrinc = 1;
         }
         i
     }
 
-    pub fn port_ranges() -> (
-        ((PortsPair, PortsPair), (PortsPair, PortsPair)),
-        (PortsPair, PortsPair),
-    ) {
+    pub fn port_ranges() -> I8237PortRanges {
         let start1: u16 = 0x00;
         let range1 = start1..(start1 + NUM_PORTS as u16);
         let read8_pair1: PortsPair = (range1.clone(), PortsCalleeId::I8237ReadPort);
@@ -112,7 +116,7 @@ impl I8237A {
     pub fn next_address(&mut self, ch: u8) -> (u32, bool) {
         let ch = ch as usize;
         if ch >= self.chan.len() {
-            panic!("Illigal channel feeded");
+            panic!("Illegal channel");
         }
         let shift = self.byte_shift(ch);
         let byte_addr = self.chan[ch].page + (self.chan[ch].addr << shift);
@@ -151,14 +155,6 @@ impl I8237A {
         }
         let c = &self.chan[ch];
         c.dreq != 0 && c.masked == 0
-    }
-
-    pub fn is_terminal_count(&self, ch: u8) -> bool {
-        let ch = ch as usize;
-        if ch >= self.chan.len() {
-            return false;
-        }
-        self.chan[ch].terminal != 0
     }
 
     fn reset(&mut self) {
@@ -229,29 +225,26 @@ impl I8237A {
                 self.flipflop ^= 1;
             }
             0x08 => {
-                //DMA channel 0-3 command register
-                self.memtomem = value & 1;
+                log::debug!("write_port() 0x08: DMA channel 0-3 command register");
             }
             0x09 => {
                 // DMA request register
                 let ch = (value & 3) as usize + ch_offset;
-                self.chan[ch].dreq = (value >> 2) & 1 as u8;
+                self.chan[ch].dreq = (value >> 2) & 1u8;
             }
             0x0A => {
                 let ch = (value & 3) as usize + ch_offset;
                 let old_masked = self.chan[ch].masked;
-                self.chan[ch].masked = (value >> 2) & 1 as u8;
+                self.chan[ch].masked = (value >> 2) & 1u8;
                 if self.chan[ch].masked == 0 {
                     self.pending_events.push(DmaEvent::Unmasked(ch as u8));
                 } else if old_masked == 0 {
                     self.pending_events.push(DmaEvent::Masked(ch as u8));
                 }
             }
-            0x0B | 0xD6 => {
+            0x0B => {
                 let idx = (value & 3) as usize + ch_offset;
-                self.chan[idx].operation = (value >> 2) & 3 as u8;
-                self.chan[idx].mode = (value >> 6) & 3 as u8;
-                self.chan[idx].autoinit = (value >> 4) & 1 as u8;
+                self.chan[idx].autoinit = (value >> 4) & 1u8;
                 let base_inc: i32 = if value & 0x20 != 0 { -1 } else { 1 };
                 self.chan[idx].addrinc = base_inc as u32;
             }
@@ -269,10 +262,10 @@ impl I8237A {
             0x0E | 0x0F => {
                 // DMA write mask register
                 let base = ch_offset;
-                self.chan[base + 0].masked = value & 1;
-                self.chan[base + 1].masked = (value >> 1) & 1 as u8;
-                self.chan[base + 2].masked = (value >> 2) & 1 as u8;
-                self.chan[base + 3].masked = (value >> 3) & 1 as u8;
+                self.chan[base].masked = value & 1;
+                self.chan[base + 1].masked = (value >> 1) & 1u8;
+                self.chan[base + 2].masked = (value >> 2) & 1u8;
+                self.chan[base + 3].masked = (value >> 3) & 1u8;
             }
             _ => {}
         }

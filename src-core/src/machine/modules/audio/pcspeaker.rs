@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/modules/audio/pcspeaker.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use std::collections::VecDeque;
 
 use crate::machine::chipset::pit8253::Transition;
@@ -12,15 +17,15 @@ use std::sync::atomic::Ordering;
 
 pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
-pub const PC_SPEAKER_GATE_DIRECT: u8 = 0;
 pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
+const PC_SPEAKER_GATE_DIRECT: u8 = 0;
 const POSITIVE_AMPLITUDE: f32 = 0.4f32;
 const NEGATIVE_AMPLITUDE: f32 = -0.4f32;
 const NEUTRAL_AMPLITUDE: f32 = 0.0f32;
 const SINC_OVERSAMPLING_FACTOR: usize = 32;
 const SINC_FILTER_DURATION_US: usize = 3125; // 3.125 ms
 const SINC_FILTER_QUALITY: usize =
-    (SAMPLE_RATE as usize * SINC_FILTER_DURATION_US + 1_000_000 - 1) / 1_000_000; // =150
+    (SAMPLE_RATE as usize * SINC_FILTER_DURATION_US).div_ceil(1_000_000); // =150
 const SINC_LUT_SIZE: usize = SINC_FILTER_QUALITY * SINC_OVERSAMPLING_FACTOR; // =4800
 const WAVEFORM_SIZE: usize = ((SAMPLE_RATE as usize) / (FPS as usize)) + SINC_FILTER_QUALITY; // =800+150=950
 const SINC_AMPLITUDE_FADE: f32 = 0.999f32;
@@ -44,6 +49,12 @@ pub struct PcSpeaker {
     pending_output_samples: usize,
     timer2_output_state: bool,
     pit_tick_samples_accumulated: f64,
+}
+
+impl Default for PcSpeaker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PcSpeaker {
@@ -85,10 +96,6 @@ impl PcSpeaker {
 
     pub fn select_gate(&mut self, value: u8) {
         self.gate_select = value;
-    }
-
-    pub fn set_speaker_enabled(&mut self, enabled: bool) {
-        self.speaker_enabled = enabled;
     }
 
     pub fn tick(&mut self, cpu_cycles: u64, cpu_freq_hz: u64) {
@@ -217,8 +224,8 @@ impl PcSpeaker {
         let mut lut = vec![0.0f32; SINC_LUT_SIZE];
 
         let mut sample_time = 0.0f64;
-        for i in 0..SINC_LUT_SIZE {
-            lut[i] = Self::calc_impulse(sample_time, fs, fc, q, gain) as f32;
+        for item in lut.iter_mut().take(SINC_LUT_SIZE) {
+            *item = Self::calc_impulse(sample_time, fs, fc, q, gain) as f32;
             sample_time += sample_step;
         }
         lut
@@ -230,9 +237,7 @@ impl PcSpeaker {
         }
         let midpoint = q / (2.0 * fs);
         let window = 1.0 + (2.0 * fs * std::f64::consts::PI * (midpoint - t) / q).cos();
-        let amplitude =
-            gain * window * Self::sinc(2.0 * fc * std::f64::consts::PI * (t - midpoint)) / 2.0;
-        amplitude
+        gain * window * Self::sinc(2.0 * fc * std::f64::consts::PI * (t - midpoint)) / 2.0
     }
 
     fn cutoff_margin() -> f64 {

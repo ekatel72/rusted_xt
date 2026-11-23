@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/machine.c`, `cpu/cpu.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use super::{
     cpu::{REG_CS, REG_DS},
     BootDrive, Machine,
@@ -10,8 +15,6 @@ use crate::{
 use anyhow::Result;
 use std::{collections::VecDeque, path::PathBuf};
 
-#[cfg(debug_assertions)]
-use crate::types::DEBUG2_FIRED;
 #[cfg(debug_assertions)]
 #[allow(unused)]
 use crate::types::LOGGING_ENABLED;
@@ -44,15 +47,6 @@ impl Machine {
             self.tick_machine(callees);
         }
         self.data_bus.pcspeaker_tick();
-        #[cfg(debug_assertions)]
-        {
-            if DEBUG2_FIRED.load(Ordering::Relaxed) {
-                DEBUG2_FIRED.store(false, Ordering::Relaxed);
-                // self.cpu_logger.write_to_file("cpu_log_rust.log");
-                // let mem = self.data_bus.dump_memory();
-                // self.cpu_logger.dump_memory(mem);
-            }
-        }
     }
 
     pub fn do_irq_i8259(&mut self, val: u8) {
@@ -75,10 +69,6 @@ impl Machine {
         self.data_bus.drain_audio_samples()
     }
 
-    pub fn set_show_mips(&mut self, b: bool) {
-        self.spd_ctrl.set_show_mips(b);
-    }
-
     fn execute_cpu(&mut self, input_events: &mut VecDeque<EmuInputEvent>) {
         let mut loop_count: u32 = 0;
         let mut key_injected_this_frame = false;
@@ -87,10 +77,8 @@ impl Machine {
                 self.cpu.int_call(&mut self.data_bus, 1);
                 self.data_bus.update_timing(self.cpu.cycles());
             }
-            if !self.cpu.skip_intr() {
-                if self.check_interruption() {
-                    self.data_bus.update_timing(self.cpu.cycles());
-                }
+            if !self.cpu.skip_intr() && self.check_interruption() {
+                self.data_bus.update_timing(self.cpu.cycles());
             }
             if loop_count % 2 == 0 {
                 while let Some(evt) = input_events.front() {
@@ -152,13 +140,10 @@ impl Machine {
             let mut opcode = 0;
             let mut do_continue = false;
             while !do_continue {
-                self.cpu.set_save_cs(self.cpu.seg_regs(REG_CS));
-                self.cpu.set_save_ip(self.cpu.ip());
                 opcode = self
                     .data_bus
                     .read_segment_u8(self.cpu.seg_regs(REG_CS), self.cpu.ip());
 
-                self.cpu.set_opcode(opcode);
                 self.cpu.step_ip(1);
 
                 match opcode {
@@ -176,24 +161,6 @@ impl Machine {
                 }
             }
             {
-                #[cfg(debug_assertions)]
-                {
-                    let ip = self.cpu.ip();
-                    if !DEBUG2_FIRED.load(Ordering::Relaxed) && ip == 0x0F && opcode == 0x06 {
-                        // let cs = self.cpu.seg_regs(REG_CS);
-                        // let mem = self.data_bus.dump_memory();
-                        // self.cpu_logger
-                        //     .dump_memory_debug_style(mem, cs, ip - 1, "MEM_DUMP.txt");
-                        // self.cpu_logger.dump_memory(mem);
-                        DEBUG2_FIRED.store(true, Ordering::Relaxed);
-                    }
-                }
-                // if LOGGING_ENABLED.load(Ordering::Relaxed) {
-                //     let cs32 = (self.cpu.seg_regs(REG_CS) as u32) << 4;
-                //     let addr = cs32 + ip as u32 - 1;
-                //     self.cpu_logger.write_state(ip-1, addr, opcode);
-                // }
-                self.cpu.increase_total_exec(); // += 1;
                 match opcode {
                     0x0 => self.cpu.x00(&mut self.data_bus),
                     0x1 => self.cpu.x01(&mut self.data_bus),
@@ -326,10 +293,10 @@ impl Machine {
                     0x69 => self.cpu.x69(&mut self.data_bus),
                     0x6A => self.cpu.x6A(&mut self.data_bus),
                     0x6B => self.cpu.x6B(&mut self.data_bus),
-                    0x6C => self.cpu.x6C(&mut self.data_bus, &mut loop_count),
-                    0x6D => self.cpu.x6D(&mut self.data_bus, &mut loop_count),
-                    0x6E => self.cpu.x6E(&mut self.data_bus, &mut loop_count),
-                    0x6F => self.cpu.x6F(&mut self.data_bus, &mut loop_count),
+                    0x6C => self.cpu.x6C(&mut self.data_bus),
+                    0x6D => self.cpu.x6D(&mut self.data_bus),
+                    0x6E => self.cpu.x6E(&mut self.data_bus),
+                    0x6F => self.cpu.x6F(&mut self.data_bus),
                     0x70 => self.cpu.x70(&mut self.data_bus),
                     0x71 => self.cpu.x71(&mut self.data_bus),
                     0x72 => self.cpu.x72(&mut self.data_bus),
@@ -381,18 +348,18 @@ impl Machine {
                     0xA1 => self.cpu.xA1(&mut self.data_bus),
                     0xA2 => self.cpu.xA2(&mut self.data_bus),
                     0xA3 => self.cpu.xA3(&mut self.data_bus),
-                    0xA4 => self.cpu.xA4(&mut self.data_bus, &mut loop_count),
-                    0xA5 => self.cpu.xA5(&mut self.data_bus, &mut loop_count),
-                    0xA6 => self.cpu.xA6(&mut self.data_bus, &mut loop_count),
-                    0xA7 => self.cpu.xA7(&mut self.data_bus, &mut loop_count),
+                    0xA4 => self.cpu.xA4(&mut self.data_bus),
+                    0xA5 => self.cpu.xA5(&mut self.data_bus),
+                    0xA6 => self.cpu.xA6(&mut self.data_bus),
+                    0xA7 => self.cpu.xA7(&mut self.data_bus),
                     0xA8 => self.cpu.xA8(&mut self.data_bus),
                     0xA9 => self.cpu.xA9(&mut self.data_bus),
-                    0xAA => self.cpu.xAA(&mut self.data_bus, &mut loop_count),
-                    0xAB => self.cpu.xAB(&mut self.data_bus, &mut loop_count),
-                    0xAC => self.cpu.xAC(&mut self.data_bus, &mut loop_count),
-                    0xAD => self.cpu.xAD(&mut self.data_bus, &mut loop_count),
-                    0xAE => self.cpu.xAE(&mut self.data_bus, &mut loop_count),
-                    0xAF => self.cpu.xAF(&mut self.data_bus, &mut loop_count),
+                    0xAA => self.cpu.xAA(&mut self.data_bus),
+                    0xAB => self.cpu.xAB(&mut self.data_bus),
+                    0xAC => self.cpu.xAC(&mut self.data_bus),
+                    0xAD => self.cpu.xAD(&mut self.data_bus),
+                    0xAE => self.cpu.xAE(&mut self.data_bus),
+                    0xAF => self.cpu.xAF(&mut self.data_bus),
                     0xB0 => self.cpu.xB0(&mut self.data_bus),
                     0xB1 => self.cpu.xB1(&mut self.data_bus),
                     0xB2 => self.cpu.xB2(&mut self.data_bus),
@@ -433,9 +400,7 @@ impl Machine {
                     0xD5 => self.cpu.xD5(&mut self.data_bus),
                     0xD6 => self.cpu.xD6(),
                     0xD7 => self.cpu.xD7(&mut self.data_bus),
-                    0xD8 | 0xD9 | 0xDA | 0xDB | 0xDC | 0xDE | 0xDD | 0xDF => {
-                        self.cpu.xD8_DF(&mut self.data_bus)
-                    }
+                    0xD8..=0xDF => self.cpu.xD8_DF(&mut self.data_bus),
                     0xE0 => self.cpu.xE0(&mut self.data_bus),
                     0xE1 => self.cpu.xE1(&mut self.data_bus),
                     0xE2 => self.cpu.xE2(&mut self.data_bus),
@@ -549,9 +514,8 @@ impl Machine {
                     }
 
                     let events = self.data_bus.i8237_drain_events();
-                    let cycles = self.cpu.cycles();
                     for ev in events {
-                        self.data_bus.blaster_handle_dma_event(ev, cycles);
+                        self.data_bus.blaster_handle_dma_event(ev);
                     }
                     let tick_res = self.data_bus.blaster_tick();
                     self.data_bus
@@ -580,7 +544,6 @@ impl Machine {
                     self.data_bus.i8255_tick();
                     None
                 }
-                TimerCalleeId::PCSpeaker => None,
                 TimerCalleeId::Mouse => {
                     let res = self.data_bus.mouse_tick();
                     let cycles = self.data_bus.timing_cycles();
@@ -602,9 +565,8 @@ impl Machine {
                     self.data_bus.vga_draw_callback();
                     None
                 }
-                TimerCalleeId::VgaHBlink => self.data_bus.vga_hblank_callback(),
-                TimerCalleeId::VgaHBlinkEnd => self.data_bus.vga_hblank_end_callback(),
-                _ => None,
+                TimerCalleeId::VgaHBlank => self.data_bus.vga_hblank_callback(),
+                TimerCalleeId::VgaHBlankEnd => self.data_bus.vga_hblank_end_callback(),
             };
             if let Some(req) = req {
                 if req.enabled {
@@ -634,6 +596,7 @@ impl Machine {
         (MIN_KEY_SPACING_MS / 1000.0 * freq as f64) as u64
     }
 
+    #[cfg(debug_assertions)]
     fn describe_0f_opcode(second: u8) -> &'static str {
         match second {
             0x00 => "SLDT/STR/LLDT/LTR/VERR/VERW (286 protected)",

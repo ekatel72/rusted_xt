@@ -1,6 +1,9 @@
-use std::ops::Range;
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/ports.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
 
-// const PORTS_COUNT: usize = 4096;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug)]
 pub enum PortsCalleeId {
@@ -49,7 +52,7 @@ impl Ports {
         }
     }
 
-    pub fn reqister_ranges(&mut self, read8_pair: PortsPair, write8_pair: Option<PortsPair>) {
+    pub fn register_ranges(&mut self, read8_pair: PortsPair, write8_pair: Option<PortsPair>) {
         self.read8_ranges.push(read8_pair);
         if let Some(pair) = write8_pair {
             self.write8_ranges.push(pair);
@@ -59,7 +62,7 @@ impl Ports {
     pub fn callee_id_r8(&self, portnum: u16) -> Option<PortsCalleeId> {
         for (range, id) in self.read8_ranges.iter() {
             if range.contains(&portnum) {
-                return Some(id.clone());
+                return Some(*id);
             }
         }
         None
@@ -68,7 +71,7 @@ impl Ports {
     pub fn callee_id_w8(&self, portnum: u16) -> Option<PortsCalleeId> {
         for (range, id) in self.write8_ranges.iter() {
             if range.contains(&portnum) {
-                return Some(id.clone());
+                return Some(*id);
             }
         }
         None

@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/cpu/cpu.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use super::cpu_state::{
     Cpu, REG_AH, REG_AL, REG_AX, REG_BP, REG_BX, REG_CS, REG_CX, REG_DI, REG_DS, REG_DX, REG_ES,
     REG_SI, REG_SP, REG_SS,
@@ -69,7 +74,7 @@ impl Cpu {
         self.oper1 = self.read_rm_16(databus, self.rm);
         self.oper2 = self.modrm_reg_16(self.reg);
         self.op_add16();
-        self.write_rm_16(databus, self.rm, self.res16 as u16);
+        self.write_rm_16(databus, self.rm, self.res16);
         self.add_cycles_m(
             CYCLES_80186[TimingType::AluRr16 as usize],
             CYCLES_80186[TimingType::AluMr16 as usize],
@@ -480,8 +485,7 @@ impl Cpu {
     pub fn x27(&mut self) {
         unsafe {
             /* 27 DAA */
-            let old_al: u8;
-            old_al = self.regs.byte_regs[REG_AL];
+            let old_al = self.regs.byte_regs[REG_AL];
             if ((self.regs.byte_regs[REG_AL] & 0x0F) > 9) || self.af != 0 {
                 self.oper1 = self.regs.byte_regs[REG_AL] as u16 + 0x06;
                 self.regs.byte_regs[REG_AL] = (self.oper1 & 0xFF) as u8;
@@ -693,7 +697,7 @@ impl Cpu {
                 self.af = 0;
                 self.cf = 0;
             }
-            self.regs.byte_regs[REG_AL] = self.regs.byte_regs[REG_AL] & 0xF;
+            self.regs.byte_regs[REG_AL] &= 0xF;
             self.flag_szp8(self.regs.byte_regs[REG_AL]);
             self.add_cycles(CYCLES_80186[TimingType::Aaa as usize]);
         }
@@ -780,7 +784,7 @@ impl Cpu {
                 self.af = 0;
                 self.cf = 0;
             }
-            self.regs.byte_regs[REG_AL] = self.regs.byte_regs[REG_AL] & 0xF;
+            self.regs.byte_regs[REG_AL] &= 0xF;
             self.add_cycles(CYCLES_80186[TimingType::Aas as usize]);
         }
     }
@@ -1194,10 +1198,10 @@ impl Cpu {
         self.temp2 = databus.read_segment_u16(self.seg_regs[REG_CS], self.ip) as u32;
         self.step_ip(2);
         if (self.temp1 & 0x8000) == 0x8000 {
-            self.temp1 = self.temp1 | 0xFFFF0000;
+            self.temp1 |= 0xFFFF0000;
         }
         if (self.temp2 & 0x8000) == 0x8000 {
-            self.temp2 = self.temp2 | 0xFFFF0000;
+            self.temp2 |= 0xFFFF0000;
         }
         self.temp3 = self.temp1.wrapping_mul(self.temp2);
         self.set_modrm_reg_16(self.reg, (self.temp3 & 0xFFFF) as u16);
@@ -1225,14 +1229,13 @@ impl Cpu {
         /* 6B IMUL Gv Eb Ib (80186+) */
         self.mod_reg_rm(databus);
         self.temp1 = self.read_rm_16(databus, self.rm) as u32;
-        self.temp2 =
-            Self::sign_ext(databus.read_segment_u8(self.seg_regs[REG_CS], self.ip)) as i32 as u32;
+        self.temp2 = databus.read_segment_u8(self.seg_regs[REG_CS], self.ip) as u32;
         self.step_ip(1);
         if (self.temp1 & 0x8000) == 0x8000 {
-            self.temp1 = self.temp1 | 0xFFFF0000;
+            self.temp1 |= 0xFFFF0000;
         }
         if (self.temp2 & 0x8000) == 0x8000 {
-            self.temp2 = self.temp2 | 0xFFFF0000;
+            self.temp2 |= 0xFFFF0000;
         }
 
         self.temp3 = self.temp1.wrapping_mul(self.temp2);
@@ -1249,7 +1252,7 @@ impl Cpu {
             CYCLES_80186[TimingType::ImulRmi8 as usize],
         );
     }
-    pub fn x6C(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn x6C(&mut self, databus: &mut DataBus) {
         unsafe {
             /* 6C INSB */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -1267,7 +1270,6 @@ impl Cpu {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
 
-            *loopcount = loopcount.wrapping_add(1);
             self.add_cycles(CYCLES_80186[TimingType::Ins8 as usize]);
             if self.rep_type == 0 {
                 return;
@@ -1275,7 +1277,7 @@ impl Cpu {
             self.ip = self.first_ip;
         }
     }
-    pub fn x6D(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn x6D(&mut self, databus: &mut DataBus) {
         unsafe {
             /* 6D INSW */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -1292,7 +1294,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             self.add_cycles(CYCLES_80186[TimingType::Ins16 as usize]);
             if self.rep_type == 0 {
                 return;
@@ -1300,7 +1301,7 @@ impl Cpu {
             self.ip = self.first_ip;
         }
     }
-    pub fn x6E(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn x6E(&mut self, databus: &mut DataBus) {
         unsafe {
             /* 6E OUTSB */
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -1317,7 +1318,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             self.add_cycles(CYCLES_80186[TimingType::Outs8 as usize]);
             if self.rep_type == 0 {
                 return;
@@ -1325,7 +1325,7 @@ impl Cpu {
             self.ip = self.first_ip;
         }
     }
-    pub fn x6F(&mut self, databus: &mut DataBus, loopcount: &mut u32) {
+    pub fn x6F(&mut self, databus: &mut DataBus) {
         /* 6F OUTSW */
         unsafe {
             if self.rep_type != 0 && (self.regs.word_regs[REG_CX] == 0) {
@@ -1342,7 +1342,6 @@ impl Cpu {
             if self.rep_type != 0 {
                 self.regs.word_regs[REG_CX] = self.regs.word_regs[REG_CX].wrapping_sub(1);
             }
-            *loopcount = loopcount.wrapping_add(1);
             self.add_cycles(CYCLES_80186[TimingType::Outs16 as usize]);
             if self.rep_type == 0 {
                 return;

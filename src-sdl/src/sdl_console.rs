@@ -1,10 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Derived from XTulator (`XTulator/modules/video/sdlconsole.c`) and adapted for Rust / SDL3.
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use rusted_xt_core::sync_state::FrameBuffer;
 use sdl3::mouse::MouseButton;
 use sdl3::render::{Canvas, Texture, TextureAccess};
 use sdl3::video::Window;
 use sdl3::Sdl;
 
-use bytemuck;
 use core::cmp::{max, min};
 use sdl3::event::Event;
 use sdl3::keyboard::{Keycode, Scancode};
@@ -28,15 +32,19 @@ pub struct SdlConsole {
     grabbed: bool,
     ctrl_pressed: bool,
     alt_pressed: bool,
-    #[cfg(debug_assertions)]
-    cursor_tex: Texture<'static>,
-    cursor_x: f32,
-    cursor_y: f32,
-    cursor_w: u32,
-    cursor_h: u32,
     last_fb_width: u32,
     last_fb_height: u32,
     mouse_sensitivity: f32,
+    #[cfg(debug_assertions)]
+    cursor_tex: Texture<'static>,
+    #[cfg(debug_assertions)]
+    cursor_x: f32,
+    #[cfg(debug_assertions)]
+    cursor_y: f32,
+    #[cfg(debug_assertions)]
+    cursor_w: u32,
+    #[cfg(debug_assertions)]
+    cursor_h: u32,
 }
 
 impl SdlConsole {
@@ -90,15 +98,19 @@ impl SdlConsole {
             grabbed: false,
             ctrl_pressed: false,
             alt_pressed: false,
-            #[cfg(debug_assertions)]
-            cursor_tex,
-            cursor_x: 0.0,
-            cursor_y: 0.0,
-            cursor_w: cw,
-            cursor_h: ch,
             last_fb_width: WIN_WIDTH,
             last_fb_height: WIN_HEIGHT,
             mouse_sensitivity,
+            #[cfg(debug_assertions)]
+            cursor_tex,
+            #[cfg(debug_assertions)]
+            cursor_x: 0.0,
+            #[cfg(debug_assertions)]
+            cursor_y: 0.0,
+            #[cfg(debug_assertions)]
+            cursor_w: cw,
+            #[cfg(debug_assertions)]
+            cursor_h: ch,
         }
     }
 
@@ -106,18 +118,21 @@ impl SdlConsole {
         let curtime = now_us_from_epoch();
         let v8 = bytemuck::cast_slice(&fb.pixels);
         let update_rect = sdl3::rect::Rect::new(0, 0, fb.width, fb.height);
-        if let Err(_) = self.texture.update(Some(update_rect), v8, fb.stride) {
+        if self
+            .texture
+            .update(Some(update_rect), v8, fb.stride)
+            .is_err()
+        {
             panic!("texture.update() failed");
         }
         self.last_fb_width = fb.width;
         self.last_fb_height = fb.height;
-        let _ = self
-            .texture
+        self.texture
             .set_scale_mode(sdl3::render::ScaleMode::Nearest);
         self.canvas.clear();
         let src_rect = sdl3::rect::Rect::new(0, 0, fb.width, fb.height);
         let dst_rect = self.canvas.viewport();
-        if let Err(_) = self.canvas.copy(&self.texture, src_rect, dst_rect) {
+        if self.canvas.copy(&self.texture, src_rect, dst_rect).is_err() {
             panic!("canvas.copy() failed")
         }
         // --- software cursor (debug-only: guest OS/app renders its own cursor in release) ---
@@ -144,9 +159,9 @@ impl SdlConsole {
                     self.frame_idx = 0;
                     let mut avgcount: u64 = 0;
                     let mut curavg = 0;
-                    for i in 0..30 {
-                        if self.frame_time[i] != 0 {
-                            curavg += self.frame_time[i];
+                    for item in &self.frame_time {
+                        if *item != 0 {
+                            curavg += item;
                             avgcount += 1;
                         }
                     }
@@ -309,10 +324,11 @@ impl SdlConsole {
                         let scale_y = self.last_fb_height as f32 / WIN_HEIGHT as f32;
                         let scaled_xrel = xrel * scale_x * self.mouse_sensitivity;
                         let scaled_yrel = yrel * scale_y * self.mouse_sensitivity;
-
-                        self.cursor_x += scaled_xrel;
-                        self.cursor_y += scaled_yrel;
-
+                        #[cfg(debug_assertions)]
+                        {
+                            self.cursor_x += scaled_xrel;
+                            self.cursor_y += scaled_yrel;
+                        }
                         events.push(EmuInputEvent {
                             kind: EmuInputKind::MouseMove,
                             timestamp_ms: ts_ms(timestamp),
@@ -340,11 +356,9 @@ impl SdlConsole {
                                 handled = true;
                             }
                         }
-                        MouseButton::Middle => {
-                            if self.grabbed {
-                                self.mousegrab(false);
-                                handled = true;
-                            }
+                        MouseButton::Middle if self.grabbed => {
+                            self.mousegrab(false);
+                            handled = true;
                         }
                         _ => {}
                     }
@@ -374,24 +388,23 @@ impl SdlConsole {
                     mouse_btn,
                     timestamp,
                     ..
-                } => {
-                    if self.grabbed {
-                        let kind = match mouse_btn {
-                            MouseButton::Left => EmuInputKind::MouseLeft,
-                            MouseButton::Right => EmuInputKind::MouseRight,
-                            _ => EmuInputKind::None,
-                        };
-                        events.push(EmuInputEvent {
-                            kind,
-                            timestamp_ms: ts_ms(timestamp),
-                            fire_cycle: 0,
-                            scan_code: 0,
-                            pressed: false,
-                            x_rel: 0,
-                            y_rel: 0,
-                        });
-                    }
+                } if self.grabbed => {
+                    let kind = match mouse_btn {
+                        MouseButton::Left => EmuInputKind::MouseLeft,
+                        MouseButton::Right => EmuInputKind::MouseRight,
+                        _ => EmuInputKind::None,
+                    };
+                    events.push(EmuInputEvent {
+                        kind,
+                        timestamp_ms: ts_ms(timestamp),
+                        fire_cycle: 0,
+                        scan_code: 0,
+                        pressed: false,
+                        x_rel: 0,
+                        y_rel: 0,
+                    });
                 }
+
                 _ => {}
             }
         }
@@ -404,7 +417,7 @@ impl SdlConsole {
 
     pub fn set_title(&mut self, title: &str) {
         let title = { format!("{} - {}", self.title, title) };
-        if let Err(_) = self.canvas.window_mut().set_title(&title) {
+        if self.canvas.window_mut().set_title(&title).is_err() {
             panic!("window.set_title() failed");
         }
     }
@@ -415,6 +428,7 @@ impl SdlConsole {
         let window = self.canvas.window();
         mouse.set_relative_mouse_mode(window, enable);
         mouse.show_cursor(!enable);
+        #[cfg(debug_assertions)]
         if enable {
             let (ww, wh) = window.size();
             self.cursor_x = ((ww as f32) - (self.cursor_w as f32)) / 2.0;

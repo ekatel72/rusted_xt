@@ -1,9 +1,6 @@
-use crate::{
-    machine::modules::audio::sb16::DEFAULT_SAMPLE_RATE,
-    types::{AUDIO_FRAMES_PER_VIDEO_FRAME, AUDIO_SAMPLES_PER_VIDEO_FRAME, SAMPLE_RATE},
-};
+use crate::types::{AUDIO_FRAMES_PER_VIDEO_FRAME, AUDIO_SAMPLES_PER_VIDEO_FRAME, SAMPLE_RATE};
 
-pub const MIXER_VOLUME_SCALE: f32 = 248.0;
+const MIXER_VOLUME_SCALE: f32 = 248.0;
 const PC_SPEAKER_HPF_CUTOFF_HZ: f64 = 120.0;
 const PC_SPEAKER_LPF_CUTOFF_HZ: f64 = 4300.0;
 const OUTPUT_SPK_BIT: u8 = 0x01;
@@ -13,22 +10,22 @@ const BASS_CUTOFF_HZ: f64 = 200.0;
 const TREBLE_CUTOFF_HZ: f64 = 4000.0;
 
 const BASS_TREBLE_GAINS: [f32; 16] = [
-    0.199526231,
+    0.199_526_24,
     0.25,
-    0.316227766,
-    0.398107170,
+    0.316_227_76,
+    0.398_107_17,
     0.5,
     0.63095734,
-    0.794328234,
+    0.794_328_2,
     1.0,
     0.0,
-    0.25892541,
-    0.584893192,
+    0.258_925_4,
+    0.584_893_17,
     1.0,
-    1.511886431,
-    2.16227766,
+    1.511_886_5,
+    2.162_277_7,
     3.0,
-    4.011872336,
+    4.011_872_3,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,15 +89,6 @@ impl Sb16Mixer {
         self.bass[0] = 0x80;
         self.bass[1] = 0x80;
     }
-
-    #[allow(unused)]
-    pub fn get_gain(&mut self) -> (f32, f32) {
-        let lmain: f32 = self.main_vol[0] as f32 / MIXER_VOLUME_SCALE;
-        let rmain: f32 = self.main_vol[1] as f32 / MIXER_VOLUME_SCALE;
-        let gain_l = lmain * (self.dac_vol[0] as f32 / MIXER_VOLUME_SCALE);
-        let gain_r = rmain * (self.dac_vol[1] as f32 / MIXER_VOLUME_SCALE);
-        (gain_l, gain_r)
-    }
 }
 
 pub struct AudioProcessor {
@@ -118,8 +106,6 @@ pub struct AudioProcessor {
     treble_r: ShelvingFilter,
     mixer: Sb16Mixer,
     last_filter_mode: FilterMode,
-    filter_enabled: bool,
-    dma_sample_rate: f32,
     has_dsp: bool,
     has_opl: bool,
     has_pc_speaker: bool,
@@ -148,8 +134,6 @@ impl AudioProcessor {
             treble_r: ShelvingFilter::new_high_shelf(TREBLE_CUTOFF_HZ, sr as f64),
             mixer: Sb16Mixer::new(),
             last_filter_mode: FilterMode::None,
-            filter_enabled: true,
-            dma_sample_rate: DEFAULT_SAMPLE_RATE as f32,
             has_dsp: false,
             has_opl: false,
             has_pc_speaker: true,
@@ -168,15 +152,9 @@ impl AudioProcessor {
     pub fn has_dsp(&self) -> bool {
         self.has_dsp
     }
+
     pub fn has_opl(&self) -> bool {
         self.has_opl
-    }
-    pub fn has_pc_speaker(&self) -> bool {
-        self.has_pc_speaker
-    }
-
-    pub fn set_dma_sample_rate(&mut self, value: f32) {
-        self.dma_sample_rate = value;
     }
 
     pub fn set_irq_setup(&mut self, value: u8) {
@@ -458,10 +436,6 @@ impl AudioProcessor {
     }
 
     fn apply_lowhigh_filters(&mut self, l: f32, r: f32) -> (f32, f32) {
-        if !self.filter_enabled {
-            return (l, r);
-        }
-
         let mut l = l;
         let mut r = r;
         l = self.out_hpf1_l.process(l);

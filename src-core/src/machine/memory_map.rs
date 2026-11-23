@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Ported to Rust and modified from XTulator (`XTulator/memory.c`).
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use std::cmp::min;
 
 pub const MEMORY_RANGE: usize = 0x100000;
@@ -71,7 +76,7 @@ impl MemoryMap {
     pub fn register_memory(&mut self, memory: Vec<u8>, start: u32, is_rom: bool) {
         let start = start as usize;
         let end = start + memory.len();
-        for (i, v) in (start..end).zip(memory.into_iter()) {
+        for (i, v) in (start..end).zip(memory) {
             self.memory[i] = v;
             self.memory_types[i] = if is_rom {
                 MemoryType::Rom
@@ -84,8 +89,8 @@ impl MemoryMap {
     pub fn register_vram_range(&mut self, start: u32, len: u32) {
         let start = start as usize;
         let end = min(start + len as usize, MEMORY_RANGE);
-        for i in start..end {
-            self.memory_types[i] = MemoryType::Vram;
+        for item in self.memory_types.iter_mut().take(end).skip(start) {
+            *item = MemoryType::Vram;
         }
     }
 

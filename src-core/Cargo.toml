@@ -3,6 +3,7 @@ name = "rusted-xt-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [lib]
 name = "rusted_xt_core"
@@ -12,9 +13,6 @@ serde = { version = "1.0", features = ["derive"] }
 anyhow = "1.0"
 log = { version = "0.4", features = ["release_max_level_warn"] }
 chrono = "0.4"
-clap = { version = "4.5", features = ["derive"] }
-bytemuck = { version = "1.25", features = ["derive"] }
-
 
 [features]
 default = []

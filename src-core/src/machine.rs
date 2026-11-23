@@ -8,8 +8,6 @@ pub mod modules;
 mod ports;
 mod rtc;
 mod timing;
-#[cfg(debug_assertions)]
-mod cpu_logger;
 
 pub use machine_definition::{
     Machine, MachineAttribute, MachineConfig, MemoryConfig, MemoryType, SoundBlasterConfig,

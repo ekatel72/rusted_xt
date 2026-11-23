@@ -23,6 +23,12 @@ pub struct InputProcessor {
     debug2_pressed: bool,
 }
 
+impl Default for InputProcessor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl InputProcessor {
     pub fn new() -> InputProcessor {
         InputProcessor {
@@ -110,7 +116,7 @@ impl InputProcessor {
             }
             if let Some(fire_tick) = state {
                 while *fire_tick < end_ticks {
-                    let cycle_offset = ((*fire_tick).saturating_sub(self.start_ticks)) as u64
+                    let cycle_offset = ((*fire_tick).saturating_sub(self.start_ticks))
                         * self.max_cycles_per_sec
                         / 1000;
                     self.pending_events.push(EmuInputEvent {

@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Derived from XTulator (`XTulator/main.c`) and adapted for Rust / SDL3.
+// Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
+
 use anyhow::Result;
 use rusted_xt_core::emu_api::EmuCore;
 use rusted_xt_core::input_adapter::InputProcessor;
@@ -53,7 +58,7 @@ pub fn emulator_main() -> Result<()> {
     let mut machine = EmuCore::new();
     const APP_NAME: &str = "Rusted XT";
     let title = format!("{} v{}", APP_NAME, env!("CARGO_PKG_VERSION"));
-    println!("{}", &title);
+    println!("{}", title);
     println!("A portable, open source 80186 PC emulator\n");
 
     let config_loader = ConfigLoader::load()?;
