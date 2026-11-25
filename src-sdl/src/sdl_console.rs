@@ -16,15 +16,17 @@ use sdl3::pixels::PixelFormat;
 
 use rusted_xt_core::machine::now_us_from_epoch;
 use rusted_xt_core::sync_state::{EmuInputEvent, EmuInputKind};
-use rusted_xt_core::types::{WIN_HEIGHT, WIN_WIDTH};
+use rusted_xt_core::types::{MAX_FB_HEIGHT, MAX_FB_WIDTH, WIN_HEIGHT, WIN_WIDTH};
 
 #[cfg(debug_assertions)]
 const CURSOR_IMAGE_FILE: &str = "assets/mouse_cursor.png";
 
 pub struct SdlConsole {
-    context: Sdl,
-    canvas: Canvas<Window>,
+    #[cfg(debug_assertions)]
+    cursor_tex: Texture<'static>,
     texture: Texture<'static>,
+    canvas: Canvas<Window>,
+    context: Sdl,
     frame_time: [u64; 30],
     frame_idx: u8,
     title: String,
@@ -35,8 +37,6 @@ pub struct SdlConsole {
     last_fb_width: u32,
     last_fb_height: u32,
     mouse_sensitivity: f32,
-    #[cfg(debug_assertions)]
-    cursor_tex: Texture<'static>,
     #[cfg(debug_assertions)]
     cursor_x: f32,
     #[cfg(debug_assertions)]
@@ -61,8 +61,8 @@ impl SdlConsole {
             .create_texture(
                 PixelFormat::ARGB8888,
                 TextureAccess::Streaming,
-                WIN_WIDTH,
-                WIN_HEIGHT,
+                MAX_FB_WIDTH,
+                MAX_FB_HEIGHT,
             )
             .unwrap();
         let texture = unsafe { std::mem::transmute::<Texture<'_>, Texture<'static>>(tex) };
@@ -87,13 +87,16 @@ impl SdlConsole {
         };
         #[cfg(not(debug_assertions))]
         let (cw, ch) = (16u32, 16u32);
-        SdlConsole {
-            title,
-            context,
-            canvas,
+
+        Self {
+            #[cfg(debug_assertions)]
+            cursor_tex,
             texture,
+            canvas,
+            context,
             frame_time: [0; 30],
             frame_idx: 0,
+            title,
             lasttime: 0,
             grabbed: false,
             ctrl_pressed: false,
@@ -101,8 +104,6 @@ impl SdlConsole {
             last_fb_width: WIN_WIDTH,
             last_fb_height: WIN_HEIGHT,
             mouse_sensitivity,
-            #[cfg(debug_assertions)]
-            cursor_tex,
             #[cfg(debug_assertions)]
             cursor_x: 0.0,
             #[cfg(debug_assertions)]
@@ -127,11 +128,22 @@ impl SdlConsole {
         }
         self.last_fb_width = fb.width;
         self.last_fb_height = fb.height;
-        self.texture
-            .set_scale_mode(sdl3::render::ScaleMode::Nearest);
+        let dst_rect = self.canvas.viewport();
+        let dst_w = dst_rect.width();
+        let dst_h = dst_rect.height();
+        let exact_or_integer = fb.width > 0
+            && fb.height > 0
+            && dst_w >= fb.width
+            && dst_h >= fb.height
+            && (dst_w % fb.width == 0)
+            && (dst_h % fb.height == 0);
+        self.texture.set_scale_mode(if exact_or_integer {
+            sdl3::render::ScaleMode::Nearest
+        } else {
+            sdl3::render::ScaleMode::Linear
+        });
         self.canvas.clear();
         let src_rect = sdl3::rect::Rect::new(0, 0, fb.width, fb.height);
-        let dst_rect = self.canvas.viewport();
         if self.canvas.copy(&self.texture, src_rect, dst_rect).is_err() {
             panic!("canvas.copy() failed")
         }
@@ -320,14 +332,15 @@ impl SdlConsole {
                     ..
                 } => {
                     if self.grabbed {
-                        let scale_x = self.last_fb_width as f32 / WIN_WIDTH as f32;
-                        let scale_y = self.last_fb_height as f32 / WIN_HEIGHT as f32;
+                        let (win_w, win_h) = self.canvas.window().size();
+                        let scale_x = self.last_fb_width as f32 / win_w.max(1) as f32;
+                        let scale_y = self.last_fb_height as f32 / win_h.max(1) as f32;
                         let scaled_xrel = xrel * scale_x * self.mouse_sensitivity;
                         let scaled_yrel = yrel * scale_y * self.mouse_sensitivity;
                         #[cfg(debug_assertions)]
                         {
-                            self.cursor_x += scaled_xrel;
-                            self.cursor_y += scaled_yrel;
+                            self.cursor_x += xrel * self.mouse_sensitivity;
+                            self.cursor_y += yrel * self.mouse_sensitivity;
                         }
                         events.push(EmuInputEvent {
                             kind: EmuInputKind::MouseMove,

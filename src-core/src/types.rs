@@ -7,8 +7,10 @@ pub const AUDIO_FRAMES_PER_VIDEO_FRAME: usize = (SAMPLE_RATE / FPS as f64) as us
 pub const AUDIO_SAMPLES_PER_VIDEO_FRAME: usize = AUDIO_FRAMES_PER_VIDEO_FRAME * 2; // 1600
 pub const DEFAULT_FREQUENCY: u64 = 14_310_000;
 pub const DEFAULT_CPU_FREQUENCY_HZ: f64 = DEFAULT_FREQUENCY as f64; // 14_310_000.0
-pub const WIN_WIDTH: u32 = 640;
-pub const WIN_HEIGHT: u32 = 480;
+pub const WIN_WIDTH: u32 = 720;
+pub const WIN_HEIGHT: u32 = 540;
+pub const MAX_FB_WIDTH: u32 = 720;
+pub const MAX_FB_HEIGHT: u32 = 480;
 pub const MOUSE_BAUDRATE: u32 = 1200;
 
 #[cfg(debug_assertions)]
@@ -17,6 +19,8 @@ use std::sync::atomic::AtomicBool;
 pub static LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
 #[cfg(debug_assertions)]
 pub static DEBUG2_FIRED: AtomicBool = AtomicBool::new(false);
+
+static TEMP_PATH_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug)]
 pub enum TimerCalleeId {
@@ -43,19 +47,16 @@ pub struct TimerRequest {
     pub id: u32,
 }
 
-use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub fn generate_temp_path(prefix: &str) -> PathBuf {
-    let mut dir = env::temp_dir();
-
+pub fn generate_temp_path_in(dir: &Path, prefix: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .subsec_nanos();
-
-    let file_name = format!("{}_{}_{}.tmp", prefix, std::process::id(), nanos);
-    dir.push(file_name);
-    dir
+    let seq = TEMP_PATH_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = format!("{}_{}_{}_{}.tmp", prefix, std::process::id(), nanos, seq);
+    dir.join(file_name)
 }

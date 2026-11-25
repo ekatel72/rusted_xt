@@ -399,6 +399,7 @@ pub struct Pit8253 {
     waiting_trigger: [bool; 3usize],
     pit_counter: PitCounter,
     last_pit2_event_cpu_cycles: u64,
+    pit_clock_frac: f64,
 }
 
 impl Pit8253 {
@@ -448,40 +449,6 @@ impl Pit8253 {
         timing.add_timer(timer);
     }
 
-    fn advance_pit2_if_needed(&mut self, cpu_cycles: u64) -> Vec<Transition> {
-        let mut transitions = Vec::new();
-        if self.cpu_freq != 0 {
-            let elapsed = cpu_cycles.saturating_sub(self.last_pit2_event_cpu_cycles);
-            self.last_pit2_event_cpu_cycles = cpu_cycles;
-            if elapsed > 0 {
-                let elapsed_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
-                if elapsed_ms > 0.0 {
-                    transitions.extend(self.pit_counter.advance(elapsed_ms));
-                }
-            }
-        } else {
-            self.last_pit2_event_cpu_cycles = cpu_cycles;
-        }
-        transitions
-    }
-
-    fn sync_pit2<F>(&mut self, cpu_cycles: u64, action: F) -> Vec<Transition>
-    where
-        F: FnOnce(&mut PitCounter) -> Vec<Transition>,
-    {
-        let mut transitions = self.advance_pit2_if_needed(cpu_cycles);
-        let mut action_trans = action(&mut self.pit_counter);
-        if self.cpu_freq != 0 {
-            let elapsed = cpu_cycles.saturating_sub(self.last_cpu_cycles);
-            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
-            for t in &mut action_trans {
-                t.offset_ms += offset_ms;
-            }
-        }
-        transitions.extend(action_trans);
-        transitions
-    }
-
     pub fn tick(&mut self, cpu_cycles: u64) -> Pit8253Response {
         let elapsed_cpu = cpu_cycles.saturating_sub(self.last_cpu_cycles);
         self.last_cpu_cycles = cpu_cycles;
@@ -495,12 +462,9 @@ impl Pit8253 {
         }
 
         let pit_per_cpu = PIT_BASE_FREQUENCY / self.cpu_freq as f64;
-        let pit_clocks = (elapsed_cpu as f64 * pit_per_cpu) as i32;
-
-        if pit_clocks <= 0 {
-            return response;
-        }
-
+        let exact_clocks = elapsed_cpu as f64 * pit_per_cpu + self.pit_clock_frac;
+        let pit_clocks = exact_clocks.floor() as i32;
+        self.pit_clock_frac = exact_clocks - pit_clocks as f64;
         for i in 0..3 {
             if self.active[i] != 0 {
                 let gated_mode = matches!(self.mode[i], 0 | 2 | 3 | 4);
@@ -594,13 +558,9 @@ impl Pit8253 {
                 }
             }
         }
-
-        let elapsed_ms = (elapsed_cpu as f64 / self.cpu_freq as f64 * 1000.0) as f32;
-        if elapsed_ms > 0.0 {
-            let trans = self.pit_counter.advance(elapsed_ms);
-            response.transitions.extend(trans);
-            self.last_pit2_event_cpu_cycles = cpu_cycles;
-        }
+        response
+            .transitions
+            .extend(self.advance_pit2_if_needed(cpu_cycles));
 
         for i in 0..3 {
             if matches!(self.mode[i], 1 | 5)
@@ -628,8 +588,8 @@ impl Pit8253 {
                 let mut loaded = false;
                 match self.rlmode[portnum] {
                     1 => {
-                        //MSB only
-                        self.reload[portnum] = (value as i32) << 8;
+                        //LSB only
+                        self.reload[portnum] = value as i32;
                         if self.reload[portnum] == 0 {
                             self.reload[portnum] = 65536;
                         }
@@ -638,8 +598,8 @@ impl Pit8253 {
                         loaded = true;
                     }
                     2 => {
-                        //LSB only
-                        self.reload[portnum] = value as i32;
+                        //MSB only
+                        self.reload[portnum] = (value as i32) << 8;
                         if self.reload[portnum] == 0 {
                             self.reload[portnum] = 65536;
                         }
@@ -745,12 +705,12 @@ impl Pit8253 {
 
         match self.rlmode[portnum] {
             1 => {
-                //MSB only
-                (self.latch[portnum] >> 8) as u8
-            }
-            2 => {
                 //LSB only
                 self.latch[portnum] as u8
+            }
+            2 => {
+                //MSB only
+                (self.latch[portnum] >> 8) as u8
             }
             _ => {
                 //LSB, then MSB (case 3, but say default so MSVC stops warning me about control paths not all returning a value)
@@ -770,6 +730,45 @@ impl Pit8253 {
     pub fn reset_cpu_cycles(&mut self, cpu_cycles: u64) {
         self.last_cpu_cycles = cpu_cycles;
         self.last_pit2_event_cpu_cycles = cpu_cycles;
+    }
+
+    pub fn sync_pit2_to(&mut self, cpu_cycles: u64) -> Vec<Transition> {
+        self.advance_pit2_if_needed(cpu_cycles)
+    }
+
+    fn advance_pit2_if_needed(&mut self, cpu_cycles: u64) -> Vec<Transition> {
+        let mut transitions = Vec::new();
+        if self.cpu_freq != 0 {
+            let elapsed = cpu_cycles.saturating_sub(self.last_pit2_event_cpu_cycles);
+            self.last_pit2_event_cpu_cycles = cpu_cycles;
+            if elapsed > 0 {
+                let elapsed_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+                if elapsed_ms > 0.0 {
+                    transitions.extend(self.pit_counter.advance(elapsed_ms));
+                }
+            }
+        } else {
+            self.last_pit2_event_cpu_cycles = cpu_cycles;
+        }
+        transitions
+    }
+
+    fn sync_pit2<F>(&mut self, cpu_cycles: u64, action: F) -> Vec<Transition>
+    where
+        F: FnOnce(&mut PitCounter) -> Vec<Transition>,
+    {
+        let window_start = self.last_pit2_event_cpu_cycles;
+        let mut transitions = self.advance_pit2_if_needed(cpu_cycles);
+        let mut action_trans = action(&mut self.pit_counter);
+        if self.cpu_freq != 0 {
+            let elapsed = cpu_cycles.saturating_sub(window_start);
+            let offset_ms = (elapsed as f64 / self.cpu_freq as f64 * 1000.0) as f32;
+            for t in &mut action_trans {
+                t.offset_ms += offset_ms;
+            }
+        }
+        transitions.extend(action_trans);
+        transitions
     }
 }
 

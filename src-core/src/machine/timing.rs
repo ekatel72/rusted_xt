@@ -69,7 +69,7 @@ impl Timing {
     fn calculate_next_fire_cycles(&mut self) {
         let mut next_fire = u64::MAX;
         for timer in self.timers.iter_mut() {
-            if !timer.enabled {
+            if !timer.enabled || timer.interval == 0 {
                 continue;
             }
             let nc = timer.previous + timer.interval;
@@ -86,12 +86,13 @@ impl Timing {
             if !timer.enabled || timer.interval == 0 {
                 continue;
             }
-            while cur >= timer.previous + timer.interval {
+            if cur > timer.previous && (cur - timer.previous) >= timer.interval.saturating_mul(100)
+            {
+                timer.previous = cur - timer.interval;
+            }
+            while cur >= timer.previous.saturating_add(timer.interval) {
                 self.pending_callees.push(timer.callee_id);
                 timer.previous += timer.interval;
-            }
-            if cur > timer.previous && (cur - timer.previous) >= timer.interval * 100 {
-                timer.previous = cur;
             }
         }
     }

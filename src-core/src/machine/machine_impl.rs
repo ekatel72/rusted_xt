@@ -124,11 +124,9 @@ impl Machine {
                     .data_bus
                     .next_fire_cycle()
                     .saturating_sub(self.cpu.cycles());
-                let skip_cycles = remaining.min(next_fire_diff);
-                if skip_cycles > 0 {
-                    self.cpu.add_cycles(skip_cycles);
-                    self.data_bus.update_timing(self.cpu.cycles());
-                }
+                let skip_cycles = remaining.min(next_fire_diff).max(1);
+                self.cpu.add_cycles(skip_cycles);
+                self.data_bus.update_timing(self.cpu.cycles());
                 loop_count += 1;
                 continue;
             }
@@ -178,7 +176,6 @@ impl Machine {
                     0xD => self.cpu.x0D(&mut self.data_bus),
                     0xE => self.cpu.x0E(&mut self.data_bus),
                     0x0F => {
-                        self.cpu.step_ip(1);
                         #[cfg(debug_assertions)]
                         {
                             let second = self
@@ -192,7 +189,7 @@ impl Machine {
                                 self.cpu.first_ip()
                             );
                         }
-                        self.cpu.int_call(&mut self.data_bus, 6);
+                        self.cpu.raise_fault(&mut self.data_bus, 6);
                     }
                     0x10 => self.cpu.x10(&mut self.data_bus),
                     0x11 => self.cpu.x11(&mut self.data_bus),
@@ -280,6 +277,7 @@ impl Machine {
                             self.cpu.seg_regs(REG_CS),
                             self.cpu.first_ip()
                         );
+                        self.cpu.raise_fault(&mut self.data_bus, 6);
                     }
                     0x67 => {
                         #[cfg(debug_assertions)]
@@ -288,6 +286,7 @@ impl Machine {
                             self.cpu.seg_regs(REG_CS),
                             self.cpu.first_ip()
                         );
+                        self.cpu.raise_fault(&mut self.data_bus, 6);
                     }
                     0x68 => self.cpu.x68(&mut self.data_bus),
                     0x69 => self.cpu.x69(&mut self.data_bus),
@@ -431,7 +430,7 @@ impl Machine {
                     0xFE => self.cpu.xFE(&mut self.data_bus),
                     0xFF => self.cpu.xFF(&mut self.data_bus),
                     _ => {
-                        self.cpu.int_call(&mut self.data_bus, 6); /* trip invalid opcode exception. this occurs on the 80186+, 8086/8088 CPUs treat them as NOPs. */
+                        self.cpu.raise_fault(&mut self.data_bus, 6); /* trip invalid opcode exception (#UD). */
                         /* technically they aren't exactly like NOPs in most cases, but for our pursoses, that's accurate enough. */
                         #[cfg(debug_assertions)]
                         if LOGGING_ENABLED.load(Ordering::Relaxed) {
@@ -580,14 +579,12 @@ impl Machine {
 
     fn check_interruption(&mut self) -> bool {
         /* get next interrupt from the i8259, if any */
-        if !self.cpu.trap_toggle()
-            && (self.cpu.ifl() != 0
-                && (self.data_bus.pic8259_irr() & !self.data_bus.pic8259_imr()) != 0)
-        {
-            self.cpu.set_hlt_state(false);
-            let nextintr = self.data_bus.pic8259_nextintr();
-            self.cpu.int_call(&mut self.data_bus, nextintr);
-            return true;
+        if !self.cpu.trap_toggle() && self.cpu.ifl() != 0 {
+            if let Some(nextintr) = self.data_bus.pic8259_nextintr() {
+                self.cpu.set_hlt_state(false);
+                self.cpu.int_call(&mut self.data_bus, nextintr);
+                return true;
+            }
         }
         false
     }

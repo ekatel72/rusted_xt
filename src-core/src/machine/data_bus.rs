@@ -227,6 +227,7 @@ impl DataBus {
         let cpu_cycles = self.timing.cycles();
         let cpu_freq = self.timing.freq();
         let res = self.pit8253.tick(cpu_cycles);
+        self.pcspeaker.add_transitions(&res.transitions);
         let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
         self.last_pit_cpu_cycles = cpu_cycles;
         let pit_elapsed_samples = if cpu_freq == 0 {
@@ -236,7 +237,6 @@ impl DataBus {
         };
         self.pcspeaker
             .accumulate_pit_tick_samples(pit_elapsed_samples);
-        self.pcspeaker.add_transitions(&res.transitions);
         res
     }
 
@@ -248,7 +248,7 @@ impl DataBus {
         self.pic8259.imr()
     }
 
-    pub fn pic8259_nextintr(&mut self) -> u8 {
+    pub fn pic8259_nextintr(&mut self) -> Option<u8> {
         self.pic8259.nextintr()
     }
 
@@ -549,11 +549,12 @@ impl DataBus {
                 }
                 PortsCalleeId::I8237WritePort => {
                     self.i8237.write_port(portnum, value);
-                    let port_lo = portnum & 0x0F;
-                    let is_secondary = portnum >= 0xC0;
-                    let is_mask_reg = (!is_secondary && (port_lo == 0x0A || port_lo == 0x0F))
-                        || (is_secondary && (port_lo == 0x04 || port_lo == 0x0E));
-                    if is_mask_reg {
+                    let dma_reg = if portnum >= 0xC0 {
+                        ((portnum - 0xC0) >> 1) & 0x0F
+                    } else {
+                        portnum & 0x0F
+                    };
+                    if matches!(dma_reg, 0x0A | 0x0D | 0x0E | 0x0F) {
                         let dma8_chan = self.blaster_dmachan();
                         let masked8 = self.i8237.is_channel_masked(dma8_chan);
                         self.blaster.set_dma_masked(dma8_chan, masked8);
@@ -570,6 +571,8 @@ impl DataBus {
                 PortsCalleeId::Pit8253Write => {
                     let cpu_cycles = self.timing.cycles();
                     let cpu_freq = self.timing.freq();
+                    let transitions = self.pit8253.write(portnum, value, cpu_cycles);
+                    self.pcspeaker.add_transitions(&transitions);
                     let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
                     let pit_elapsed_samples = if cpu_freq == 0 {
                         0.0
@@ -579,9 +582,6 @@ impl DataBus {
                     self.pcspeaker
                         .accumulate_pit_tick_samples(pit_elapsed_samples);
                     self.last_pit_cpu_cycles = cpu_cycles;
-
-                    let transitions = self.pit8253.write(portnum, value, cpu_cycles);
-                    self.pcspeaker.add_transitions(&transitions);
                 }
                 PortsCalleeId::I8255WritePort => {
                     let responses = self.i8255.write_port(portnum, value);
@@ -593,6 +593,8 @@ impl DataBus {
                             I8255Response::PcSpeakerGate(req) => {
                                 let cycles = self.timing.cycles();
                                 let cpu_freq = self.timing.freq();
+                                let pre_transitions = self.pit8253.sync_pit2_to(cycles);
+                                self.pcspeaker.add_transitions(&pre_transitions);
                                 let pit_elapsed_cpu =
                                     cycles.saturating_sub(self.last_pit_cpu_cycles);
                                 let pit_elapsed_samples = if cpu_freq == 0 {
@@ -609,18 +611,18 @@ impl DataBus {
                                 } else {
                                     PC_SPEAKER_USE_DIRECT
                                 });
+                                let timer2_gate = if req.use_timer2 { 1 } else { 0 };
+                                self.pcspeaker
+                                    .set_gate_state(PC_SPEAKER_GATE_TIMER2, timer2_gate);
                                 self.pcspeaker.record_direct_event(
                                     cycles,
                                     req.direct_gate,
                                     req.direct_gate != 0,
                                 );
 
-                                let timer2_gate = if req.use_timer2 { 1 } else { 0 };
-                                self.pcspeaker
-                                    .set_gate_state(PC_SPEAKER_GATE_TIMER2, timer2_gate);
-
-                                let transitions = self.pit8253.set_gate(2, req.use_timer2, cycles);
-                                self.pcspeaker.add_transitions(&transitions);
+                                let post_transitions =
+                                    self.pit8253.set_gate(2, req.use_timer2, cycles);
+                                self.pcspeaker.add_transitions(&post_transitions);
                             }
                         }
                     }
@@ -634,7 +636,7 @@ impl DataBus {
                     } else {
                         1
                     };
-                    let (i8259_irq, uart_mcr) = self.uart[idx].write_port(portnum, value);
+                    let response = self.uart[idx].write_port(portnum, value);
 
                     if let Some(id) = self.mouse_timer_id {
                         if idx == self.mouse.uart_index().unwrap_or(99)
@@ -651,13 +653,12 @@ impl DataBus {
                             self.timing.update_interval_freq(id, hz);
                         }
                     }
-                    if let Some(irq) = i8259_irq {
-                        self.pic8259.doirq(irq);
-                    }
-                    if let Some(value) = uart_mcr {
-                        self.mouse.toggle_reset(value);
-                        let new_msr = self.mouse.update_msr(value);
-                        self.uart[idx].set_msr(new_msr);
+                    if let Some(mcr) = response.mouse_mcr {
+                        if self.mouse.uart_index() == Some(idx) {
+                            self.mouse.toggle_reset(mcr);
+                            let new_msr = self.mouse.update_msr(mcr);
+                            self.uart[idx].set_msr(new_msr);
+                        }
                     }
                 }
                 PortsCalleeId::BlasterWrite1 | PortsCalleeId::BlasterWrite2 => {

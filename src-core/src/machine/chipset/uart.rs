@@ -15,6 +15,10 @@ const UART_IRQ_MSR_ENABLE: u8 = 0x08;
 const UART_WORDMASK: [u8; 4] = [0x1F, 0x3F, 0x7F, 0xFF];
 const NUM_PORTS: usize = 8;
 
+pub struct UartWriteResponse {
+    pub mouse_mcr: Option<u8>,
+}
+
 pub struct Ins8250 {
     rx: u8,
     lsr: u8,
@@ -85,8 +89,7 @@ impl Ins8250 {
             return None;
         }
         // Allow small jitter by processing one byte if we're near the target cycle.
-        // This prevents drift between timer interval and receive_period.
-        if current_cycles + 10 < self.next_receive_cycle {
+        if current_cycles.saturating_add(10) < self.next_receive_cycle {
             return None;
         }
         self.rx = self.rcvr_fifo.pop_front().unwrap();
@@ -96,7 +99,11 @@ impl Ins8250 {
             self.pend_irq |= UART_PENDING_RX;
             result = Some(self.irq);
         }
-        self.next_receive_cycle += self.receive_period;
+        if current_cycles >= self.next_receive_cycle.saturating_add(self.receive_period) {
+            self.next_receive_cycle = current_cycles.saturating_add(self.receive_period);
+        } else {
+            self.next_receive_cycle = self.next_receive_cycle.saturating_add(self.receive_period);
+        }
         result
     }
 
@@ -118,8 +125,8 @@ impl Ins8250 {
         }
     }
 
-    pub fn write_port(&mut self, portnum: u16, value: u8) -> (Option<u8>, Option<u8>) {
-        let mut requests: (Option<u8>, Option<u8>) = (None, None);
+    pub fn write_port(&mut self, portnum: u16, value: u8) -> UartWriteResponse {
+        let mut response = UartWriteResponse { mouse_mcr: None };
         match portnum & 0x07 {
             0x00 => {
                 if self.dlab == 0 {
@@ -149,12 +156,12 @@ impl Ins8250 {
                 //MCR
                 self.mcr = value;
                 if self.is_for_mouse {
-                    requests.1 = Some(value);
+                    response.mouse_mcr = Some(value);
                 }
             }
             _ => {}
         }
-        requests
+        response
     }
 
     pub fn read_port(&mut self, portnum: u16) -> (u8, Option<u8>) {
@@ -178,29 +185,26 @@ impl Ins8250 {
                 };
             }
             0x02 => {
-                //IIR
+                // IIR
                 ret.0 = if self.pend_irq != 0 { 0x00 } else { 0x01 };
                 match self.pend_irq {
                     v if v & UART_PENDING_LSR != 0 => {
                         ret.0 |= 0x06;
-                        self.pend_irq &= !UART_PENDING_LSR;
                     }
                     v if v & UART_PENDING_RX != 0 => {
                         ret.0 |= 0x04;
-                        self.pend_irq &= !UART_PENDING_RX;
                     }
                     v if v & UART_PENDING_TX != 0 => {
                         ret.0 |= 0x02;
                         self.pend_irq &= !UART_PENDING_TX;
+                        if self.mcr & 0x08 != 0 && self.pend_irq != 0 {
+                            ret.1 = Some(self.irq);
+                        }
                     }
                     v if v & UART_PENDING_MSR != 0 => {
-                        self.pend_irq &= !UART_PENDING_MSR;
+                        // Modem Status interrupt ID = 0x00
                     }
                     _ => {}
-                }
-                if self.mcr & 0x08 != 0 && self.pend_irq != 0 {
-                    let irq = self.irq;
-                    ret.1 = Some(irq);
                 }
             }
             0x03 => {
@@ -212,14 +216,8 @@ impl Ins8250 {
                 ret.0 = self.mcr;
             }
             0x05 => {
-                //LSR
-                ret.0 = self.lsr
-                    | 0x60
-                    | (if !self.rcvr_fifo.is_empty() || (self.lsr & 0x01) != 0 {
-                        0x01
-                    } else {
-                        0x00
-                    });
+                // LSR
+                ret.0 = self.lsr | 0x60;
                 self.pend_irq &= !UART_PENDING_LSR;
                 // Clear error bits on read (real UART behavior)
                 self.lsr &= 0x61; // Keep DR(0x01), THRE(0x20), TEMT(0x40)

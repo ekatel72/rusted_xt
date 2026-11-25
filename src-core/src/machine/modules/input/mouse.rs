@@ -52,8 +52,9 @@ impl Mouse {
     }
 
     pub fn toggle_reset(&mut self, value: u8) {
-        let rts_rising = (self.lasttoggle & 0x02) == 0 && (value & 0x02) != 0;
-        if rts_rising {
+        let prev_powered = (self.lasttoggle & 0x03) == 0x03;
+        let now_powered = (value & 0x03) == 0x03;
+        if !prev_powered && now_powered {
             self.bufpos = 0;
             self.delta_x = 0.0;
             self.delta_y = 0.0;
@@ -126,18 +127,9 @@ impl Mouse {
         // Clamp delta to i8 range (-128..127) to match reference behavior.
         let ix = self.delta_x.clamp(-127.0, 127.0) as i8;
         let iy = self.delta_y.clamp(-127.0, 127.0) as i8;
-
         let buttons_changed = self.left_pressed != self.last_left_pressed
             || self.right_pressed != self.last_right_pressed;
-
         if ix == 0 && iy == 0 && !buttons_changed {
-            const RESIDUAL_THRESHOLD: f32 = 0.5;
-            if self.delta_x.abs() < RESIDUAL_THRESHOLD {
-                self.delta_x = 0.0;
-            }
-            if self.delta_y.abs() < RESIDUAL_THRESHOLD {
-                self.delta_y = 0.0;
-            }
             return;
         }
 

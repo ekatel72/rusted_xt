@@ -23,7 +23,7 @@ const RING_BUFFER_SIZE: usize = 8192;
 /// Lock-free audio ring buffer with single producer and single consumer.
 /// The main thread calls write(), and the SDL callback thread calls read().
 pub struct AudioRingBuffer {
-    data: UnsafeCell<Vec<f32>>,
+    data: Box<[UnsafeCell<f32>]>,
     write_idx: AtomicUsize,
     read_idx: AtomicUsize,
 }
@@ -33,8 +33,9 @@ unsafe impl Sync for AudioRingBuffer {}
 
 impl AudioRingBuffer {
     pub fn new(capacity: usize) -> Self {
+        let data: Vec<UnsafeCell<f32>> = (0..capacity).map(|_| UnsafeCell::new(0.0f32)).collect();
         Self {
-            data: UnsafeCell::new(vec![0.0f32; capacity]),
+            data: data.into_boxed_slice(),
             write_idx: AtomicUsize::new(0),
             read_idx: AtomicUsize::new(0),
         }
@@ -43,10 +44,11 @@ impl AudioRingBuffer {
     pub fn len(&self) -> usize {
         let w = self.write_idx.load(Ordering::Acquire);
         let r = self.read_idx.load(Ordering::Acquire);
+        let cap = self.data.len();
         if w >= r {
             w - r
         } else {
-            unsafe { (*self.data.get()).len() - (r - w) }
+            cap - (r - w)
         }
     }
 
@@ -54,15 +56,16 @@ impl AudioRingBuffer {
     pub fn write(&self, samples: &[f32]) -> usize {
         let w = self.write_idx.load(Ordering::Relaxed);
         let r = self.read_idx.load(Ordering::Acquire);
-        let data = unsafe { &mut *self.data.get() };
-        let cap = data.len();
+        let cap = self.data.len();
         // Leave one element empty to distinguish full vs empty
         let available = if w >= r { cap - (w - r) - 1 } else { r - w - 1 };
         let to_write = samples.len().min(available);
-        for i in 0..to_write {
-            data[(w + i) % cap] = samples[i];
-        }
         if to_write > 0 {
+            for i in 0..to_write {
+                unsafe {
+                    *self.data[(w + i) % cap].get() = samples[i];
+                }
+            }
             self.write_idx
                 .store((w + to_write) % cap, Ordering::Release);
         }
@@ -73,15 +76,13 @@ impl AudioRingBuffer {
     pub fn read(&self, out: &mut [f32]) -> usize {
         let r = self.read_idx.load(Ordering::Relaxed);
         let w = self.write_idx.load(Ordering::Acquire);
-        let data = unsafe { &*self.data.get() };
-        let cap = data.len();
+        let cap = self.data.len();
         let available = if w >= r { w - r } else { cap - (r - w) };
         let to_read = out.len().min(available);
-
-        for i in 0..to_read {
-            out[i] = data[(r + i) % cap];
-        }
         if to_read > 0 {
+            for i in 0..to_read {
+                out[i] = unsafe { *self.data[(r + i) % cap].get() };
+            }
             self.read_idx.store((r + to_read) % cap, Ordering::Release);
         }
         to_read

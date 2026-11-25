@@ -3,9 +3,6 @@ use crate::types::{AUDIO_FRAMES_PER_VIDEO_FRAME, AUDIO_SAMPLES_PER_VIDEO_FRAME, 
 const MIXER_VOLUME_SCALE: f32 = 248.0;
 const PC_SPEAKER_HPF_CUTOFF_HZ: f64 = 120.0;
 const PC_SPEAKER_LPF_CUTOFF_HZ: f64 = 4300.0;
-const OUTPUT_SPK_BIT: u8 = 0x01;
-const OUTPUT_FM_BIT: u8 = 0x02;
-const OUTPUT_DAC_BIT: u8 = 0x04;
 const BASS_CUTOFF_HZ: f64 = 200.0;
 const TREBLE_CUTOFF_HZ: f64 = 4000.0;
 
@@ -376,27 +373,24 @@ impl AudioProcessor {
         let bass_r_val = self.bass_value(1);
         let treble_l_val = self.treble_value(0);
         let treble_r_val = self.treble_value(1);
-        let spk_enabled = (self.mixer.output_ctl & OUTPUT_SPK_BIT) != 0;
-        let fm_enabled = (self.mixer.output_ctl & OUTPUT_FM_BIT) != 0;
-        let dac_enabled = (self.mixer.output_ctl & OUTPUT_DAC_BIT) != 0;
 
         let mut out = Vec::with_capacity(AUDIO_SAMPLES_PER_VIDEO_FRAME);
         for i in 0..AUDIO_FRAMES_PER_VIDEO_FRAME {
             let mut l = 0.0f32;
             let mut r = 0.0f32;
 
-            if self.has_pc_speaker && spk_enabled {
-                l += pc_speaker_samples.get(i * 2).unwrap() * lmain * lspk;
-                r += pc_speaker_samples.get(i * 2 + 1).unwrap() * rmain * rspk;
+            if self.has_pc_speaker {
+                l += pc_speaker_samples[i * 2] * lmain * lspk;
+                r += pc_speaker_samples[i * 2 + 1] * rmain * rspk;
                 (l, r) = self.apply_lowhigh_filters(l, r);
             }
-            if self.has_opl && fm_enabled {
-                l += fm_samples.get(i * 2).unwrap() * lmain * lfm;
-                r += fm_samples.get(i * 2 + 1).unwrap() * rmain * rfm;
+            if self.has_opl {
+                l += fm_samples[i * 2] * lmain * lfm;
+                r += fm_samples[i * 2 + 1] * rmain * rfm;
             }
-            if self.has_dsp && dac_enabled {
-                l += dsp_samples.get(i * 2).unwrap() * lmain * ldac;
-                r += dsp_samples.get(i * 2 + 1).unwrap() * rmain * rdac;
+            if self.has_dsp {
+                l += dsp_samples[i * 2] * lmain * ldac;
+                r += dsp_samples[i * 2 + 1] * rmain * rdac;
             }
 
             if self.has_dsp {
@@ -710,7 +704,7 @@ impl ShelvingFilter {
         } else if idx > 8 {
             x + filtered * gain
         } else {
-            x * gain + filtered * (1.0 - gain)
+            x - filtered * (1.0 - gain)
         }
     }
 }

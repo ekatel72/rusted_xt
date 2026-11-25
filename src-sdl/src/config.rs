@@ -174,9 +174,10 @@ impl ConfigLoader {
             cfg.mpu_base_port
         );
         }
-        if !matches!(cfg.irq, 2 | 5 | 7 | 10) {
+        if !matches!(cfg.irq, 2 | 5 | 7) {
             bail!(
-                "Invalid sound_blaster.irq: {}. Must be 2, 5, 7, or 10.",
+                "Invalid sound_blaster.irq: {}. Must be 2, 5, or 7. \
+                 IRQ >= 8 is unsupported because no slave PIC is emulated.",
                 cfg.irq
             );
         }

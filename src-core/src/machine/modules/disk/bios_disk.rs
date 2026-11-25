@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{Cursor, Read, Seek, SeekFrom, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
-use crate::types::generate_temp_path;
+use crate::types::generate_temp_path_in;
 
 pub const SECTOR_SIZE: u16 = 512;
 const NUM_DISKS: usize = 4;
@@ -151,10 +151,21 @@ impl BiosDisk {
                     continue;
                 }
                 let data = disk.disk_file.clone().into_inner();
-                let temp_path = generate_temp_path("tmp");
+                let dir = path.parent().unwrap_or_else(|| Path::new("."));
+                let temp_path = generate_temp_path_in(dir, "tmp");
                 fs::write(&temp_path, &data)
                     .with_context(|| format!("Failed to write disk image: {}", path.display()))?;
-                let _ = fs::rename(temp_path, path);
+                fs::rename(&temp_path, path)
+                    .with_context(|| {
+                        format!(
+                            "Failed to replace disk image: {} (temp file: {})",
+                            path.display(),
+                            temp_path.display()
+                        )
+                    })
+                    .inspect_err(|_| {
+                        let _ = fs::remove_file(&temp_path);
+                    })?;
             }
         }
         Ok(())

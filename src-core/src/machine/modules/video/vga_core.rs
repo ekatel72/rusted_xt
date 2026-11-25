@@ -15,9 +15,9 @@ use std::sync::atomic::Ordering;
 
 pub const X_TILESIZE: u16 = 16;
 pub const Y_TILESIZE: u16 = 24;
+pub const CHARMAP_SIZE: usize = 0x2000;
 
 const VRAM_SIZE: u32 = 0x40000;
-const CHARMAP_SIZE: usize = 0x2000;
 
 const CHARMAP_OFFSET: [u16; 8] = [
     0x0000, 0x4000, 0x8000, 0xc000, 0x2000, 0x6000, 0xa000, 0xe000,
@@ -198,10 +198,10 @@ pub struct TileUpdate {
     pub data: [u8; X_TILESIZE as usize * Y_TILESIZE as usize * 4],
 }
 
-pub struct CharMap(pub [u8; CHARMAP_SIZE]);
+pub struct CharMap(pub [u8; CHARMAP_SIZE * 2]);
 impl Default for CharMap {
     fn default() -> Self {
-        Self([0u8; CHARMAP_SIZE])
+        Self([0u8; CHARMAP_SIZE * 2])
     }
 }
 impl Deref for CharMap {
@@ -276,6 +276,7 @@ pub struct VgaCore {
     pending_tile_updates: Vec<TileUpdate>,
     text_update_needed: bool,
     palette_dirty: bool,
+    timing_dirty: bool,
 }
 
 impl VgaCore {
@@ -285,6 +286,7 @@ impl VgaCore {
             pending_tile_updates: Vec::new(),
             text_update_needed: false,
             palette_dirty: false,
+            timing_dirty: false,
             ..Default::default()
         }
     }
@@ -491,7 +493,7 @@ impl VgaCore {
                     let v_repeat = self.y_scan_repeat();
                     if (self.s.crtc.reg[0x14] & 0x40) != 0 {
                         if !self.s.misc_output.select_high_bank {
-                            panic!("update: select_high_bank != 1");
+                            log::warn!("vga update: select_high_bank is false in chain4 mode");
                         }
                         let line_offset = self.s.line_offset as u32;
                         let start_addr = start_addr.wrapping_shl(2);
@@ -663,9 +665,10 @@ impl VgaCore {
             }
             if self.s.text_buffer_update {
                 let size = TEXT_SNAP_SIZE[self.s.graphics_ctrl.memory_mapping as usize] as usize;
-                for i in (0..size).step_by(2) {
-                    self.s.text_buffer[i] = self.s.memory[i * 4];
-                    self.s.text_buffer[i + 1] = self.s.memory[i * 4 + 1];
+                let cells = (size / 2).min(VRAM_SIZE as usize / 8);
+                for i in 0..cells {
+                    self.s.text_buffer[i * 2] = self.s.memory[i * 8];
+                    self.s.text_buffer[i * 2 + 1] = self.s.memory[i * 8 + 1];
                 }
                 self.s.text_buffer_update = false;
             }
@@ -1660,7 +1663,7 @@ impl VgaCore {
                         } else {
                             (value | self.s.graphics_ctrl.latch[0]) & bitmask
                         };
-                        new_val[0] = v;
+                        new_val[0] |= v;
                         let v = if (enable_set_reset & 2) != 0 {
                             if (set_reset & 2) != 0 {
                                 bitmask
@@ -1670,7 +1673,7 @@ impl VgaCore {
                         } else {
                             (value | self.s.graphics_ctrl.latch[1]) & bitmask
                         };
-                        new_val[1] = v;
+                        new_val[1] |= v;
                         let v = if (enable_set_reset & 4) != 0 {
                             if (set_reset & 4) != 0 {
                                 bitmask
@@ -1680,7 +1683,7 @@ impl VgaCore {
                         } else {
                             (value | self.s.graphics_ctrl.latch[2]) & bitmask
                         };
-                        new_val[2] = v;
+                        new_val[2] |= v;
                         let v = if (enable_set_reset & 8) != 0 {
                             if (set_reset & 8) != 0 {
                                 bitmask
@@ -1690,7 +1693,7 @@ impl VgaCore {
                         } else {
                             (value | self.s.graphics_ctrl.latch[3]) & bitmask
                         };
-                        new_val[3] = v;
+                        new_val[3] |= v;
                     }
                     3 => {
                         // XOR
@@ -1703,7 +1706,7 @@ impl VgaCore {
                         } else {
                             (value ^ self.s.graphics_ctrl.latch[0]) & bitmask
                         };
-                        new_val[0] = v;
+                        new_val[0] |= v;
                         let v = if (enable_set_reset & 2) != 0 {
                             if (set_reset & 2) != 0 {
                                 !self.s.graphics_ctrl.latch[1] & bitmask
@@ -1713,7 +1716,7 @@ impl VgaCore {
                         } else {
                             (value ^ self.s.graphics_ctrl.latch[1]) & bitmask
                         };
-                        new_val[1] = v;
+                        new_val[1] |= v;
                         let v = if (enable_set_reset & 4) != 0 {
                             if (set_reset & 4) != 0 {
                                 !self.s.graphics_ctrl.latch[2] & bitmask
@@ -1723,7 +1726,7 @@ impl VgaCore {
                         } else {
                             (value ^ self.s.graphics_ctrl.latch[2]) & bitmask
                         };
-                        new_val[2] = v;
+                        new_val[2] |= v;
                         let v = if (enable_set_reset & 8) != 0 {
                             if (set_reset & 8) != 0 {
                                 !self.s.graphics_ctrl.latch[3] & bitmask
@@ -1733,7 +1736,7 @@ impl VgaCore {
                         } else {
                             (value ^ self.s.graphics_ctrl.latch[3]) & bitmask
                         };
-                        new_val[3] = v;
+                        new_val[3] |= v;
                     }
                     _ => {
                         panic!(
@@ -1943,10 +1946,11 @@ impl VgaCore {
                         };
                         self.set_tile_updated(x_tileno as u16, y_tileno as u16, true);
                     }
-                } else {
-                    // Write to text buffer in legacy format (simplifies text update)
+                } else if (mask & 0x03) != 0 {
+                    // Only Plane 0/1 writes belong in the legacy text buffer; Plane 2 font
+                    // writes must not corrupt text cells.
                     let mem_mask = TEXT_SNAP_SIZE[self.s.graphics_ctrl.memory_mapping as usize] - 1;
-                    self.s.text_buffer[(offset & mem_mask) as usize] = value;
+                    self.s.text_buffer[(offset & mem_mask) as usize] = new_val[plane as usize];
                 }
             }
             return;
@@ -2047,6 +2051,8 @@ impl VgaCore {
                         }
                     }
                 }
+            } else if (sequ_map_mask & 0x03) != 0 {
+                self.s.text_buffer_update = true;
             }
         }
     }
@@ -2225,7 +2231,7 @@ impl VgaCore {
     }
 
     pub fn is_graphics_mode(&self) -> bool {
-        self.s.graphics_ctrl.graphics_alpha || self.s.attribute_ctrl.mode_ctrl.graphics_alpha
+        self.s.graphics_ctrl.graphics_alpha
     }
 
     pub fn cursor_visible(&self) -> bool {
@@ -2258,6 +2264,14 @@ impl VgaCore {
 
     pub fn line_compare(&self) -> u16 {
         self.s.line_compare
+    }
+
+    pub fn take_timing_dirty(&mut self) -> bool {
+        core::mem::replace(&mut self.timing_dirty, false)
+    }
+
+    pub fn line_graphics_enabled(&self) -> bool {
+        self.s.attribute_ctrl.mode_ctrl.enable_line_graphics
     }
 
     fn redraw_area(&mut self, x0: u16, y0: u16, width: u16, height: u16) {
@@ -2410,6 +2424,7 @@ impl VgaCore {
         if self.s.vrend_usec < 7000 {
             self.s.vrend_usec = vtotal.saturating_sub(1113);
         }
+        self.timing_dirty = true;
     }
 
     fn set_tile_updated(&mut self, xtile: u16, ytile: u16, value: bool) {
@@ -2546,17 +2561,20 @@ impl VgaCore {
     }
 
     fn update_charmap(&mut self) {
-        let mut addr: usize = (self.s.charmap_address1 as usize) << 2;
+        let mask = self.s.vgamem_mask as usize;
+        let mut addr: usize = ((self.s.charmap_address1 as usize) << 2) + 2;
         for i in 0..CHARMAP_SIZE {
-            self.s.charmap[i] = self.s.memory[(addr + 2) & self.s.vgamem_mask as usize];
+            self.s.charmap[i] = self.s.memory[addr & mask];
             addr += 4;
         }
         if self.s.charmap_address2 != self.s.charmap_address1 {
-            addr = (self.s.charmap_address2 << 2) as usize + 2;
+            let mut addr2: usize = ((self.s.charmap_address2 as usize) << 2) + 2;
             for i in 0..CHARMAP_SIZE {
-                self.s.charmap[i] = self.s.memory[addr & self.s.vgamem_mask as usize];
-                addr += 4;
+                self.s.charmap[CHARMAP_SIZE + i] = self.s.memory[addr2 & mask];
+                addr2 += 4;
             }
+        } else {
+            self.s.charmap.0.copy_within(0..CHARMAP_SIZE, CHARMAP_SIZE);
         }
     }
 }

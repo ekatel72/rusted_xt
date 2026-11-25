@@ -189,9 +189,6 @@ impl Cpu {
         self.oper1 = self.modrm_reg_16(self.reg);
         self.oper2 = self.read_rm_16(databus, self.rm);
         self.op_or16();
-        if self.oper1 == 0xF802 && self.oper2 == 0xF802 {
-            self.sf = 0; /* cheap hack to make Wolf 3D think we're a 286 so it plays */
-        }
         self.set_modrm_reg_16(self.reg, self.res16);
         self.add_cycles_m(
             CYCLES_80186[TimingType::AluRr16 as usize],
@@ -315,6 +312,7 @@ impl Cpu {
         /* 17 POP self.seg_regs[regss] */
         let v = self.pop(databus);
         self.seg_regs[REG_SS] = v;
+        self.skip_intr = true;
         self.add_cycles(CYCLES_80186[TimingType::PopSeg as usize]);
     }
     #[inline]
@@ -486,20 +484,21 @@ impl Cpu {
         unsafe {
             /* 27 DAA */
             let old_al = self.regs.byte_regs[REG_AL];
-            if ((self.regs.byte_regs[REG_AL] & 0x0F) > 9) || self.af != 0 {
-                self.oper1 = self.regs.byte_regs[REG_AL] as u16 + 0x06;
-                self.regs.byte_regs[REG_AL] = (self.oper1 & 0xFF) as u8;
-                if self.oper1 & 0xFF00 != 0 {
-                    self.cf = 1;
-                }
-                if (self.oper1 & 0x000F) < ((old_al as u16) & 0x0F) {
-                    self.af = 1;
-                }
+            let old_cf = self.cf;
+            self.cf = 0;
+            if (old_al & 0x0F) > 9 || self.af != 0 {
+                let (new_al, carry) = old_al.overflowing_add(0x06);
+                self.regs.byte_regs[REG_AL] = new_al;
+                self.cf = if old_cf != 0 || carry { 1 } else { 0 };
+                self.af = 1;
+            } else {
+                self.af = 0;
             }
-            if ((self.regs.byte_regs[REG_AL] & 0xF0) > 0x90) || self.cf != 0 {
-                self.oper1 = self.regs.byte_regs[REG_AL] as u16 + 0x60;
-                self.regs.byte_regs[REG_AL] = (self.oper1 & 0xFF) as u8;
-                self.cf = if self.oper1 & 0xFF00 != 0 { 1 } else { 0 };
+            if old_al > 0x99 || old_cf != 0 {
+                self.regs.byte_regs[REG_AL] = self.regs.byte_regs[REG_AL].wrapping_add(0x60);
+                self.cf = 1;
+            } else {
+                self.cf = 0;
             }
             self.flag_szp8(self.regs.byte_regs[REG_AL]);
             self.add_cycles(CYCLES_80186[TimingType::Daa as usize]);
@@ -586,25 +585,18 @@ impl Cpu {
             /* 2F DAS */
             let old_al = self.regs.byte_regs[REG_AL];
             let old_cf = self.cf;
-            if ((old_al & 0x0F) > 9) || self.af != 0 {
-                self.cf = if old_cf != 0 || (old_al & 0x0F) < 6 {
-                    1
-                } else {
-                    0
-                };
-                self.oper1 = (old_al as u16).wrapping_sub(0x06);
-                self.regs.byte_regs[REG_AL] = (self.oper1 & 0xFF) as u8;
+            self.cf = 0;
+            if (old_al & 0x0F) > 9 || self.af != 0 {
+                let (new_al, borrow) = old_al.overflowing_sub(0x06);
+                self.regs.byte_regs[REG_AL] = new_al;
+                self.cf = if old_cf != 0 || borrow { 1 } else { 0 };
                 self.af = 1;
             } else {
                 self.af = 0;
-                self.cf = old_cf;
             }
             if old_al > 0x99 || old_cf != 0 {
-                self.oper1 = (self.regs.byte_regs[REG_AL] as u16).wrapping_sub(0x60);
-                self.regs.byte_regs[REG_AL] = (self.oper1 & 0xFF) as u8;
+                self.regs.byte_regs[REG_AL] = self.regs.byte_regs[REG_AL].wrapping_sub(0x60);
                 self.cf = 1;
-            } else {
-                self.cf = 0;
             }
             self.flag_szp8(self.regs.byte_regs[REG_AL]);
             self.add_cycles(CYCLES_80186[TimingType::Das as usize]);
@@ -1032,7 +1024,7 @@ impl Cpu {
     pub fn x54(&mut self, databus: &mut DataBus) {
         unsafe {
             /* 54 PUSH eSP */
-            self.push(databus, self.regs.word_regs[REG_SP] - 2);
+            self.push(databus, self.regs.word_regs[REG_SP].wrapping_sub(2));
             self.add_cycles(CYCLES_80186[TimingType::PushR16 as usize]);
         }
     }
@@ -1165,20 +1157,16 @@ impl Cpu {
         /* 62 BOUND Gv, Ev (80186+) */
         self.mod_reg_rm(databus);
         self.calculate_effective_address(self.rm);
-        if Self::sign_ext_32(self.modrm_reg_16(self.reg) as i16)
-            < Self::sign_ext_32(
-                databus.read_segment_u16((self.ea >> 4) as u16, (self.ea & 15) as u16) as i16,
-            )
-        {
-            self.int_call(databus, 5); //bounds check exception
+        let index = self.modrm_reg_16(self.reg) as i16;
+        let lower = databus.read_segment_u16((self.ea >> 4) as u16, (self.ea & 15) as u16) as i16;
+        if index < lower {
+            self.raise_fault(databus, 5); //bounds check exception
         } else {
             self.ea = self.ea.wrapping_add(2);
-            if Self::sign_ext_32((self.modrm_reg_16(self.reg)) as i16)
-                > Self::sign_ext_32(
-                    databus.read_segment_u16((self.ea >> 4) as u16, (self.ea & 15) as u16) as i16,
-                )
-            {
-                self.int_call(databus, 5); //bounds check exception
+            let upper =
+                databus.read_segment_u16((self.ea >> 4) as u16, (self.ea & 15) as u16) as i16;
+            if index > upper {
+                self.raise_fault(databus, 5); //bounds check exception
             }
         }
         self.add_cycles(CYCLES_80186[TimingType::Bound as usize]);
@@ -1194,24 +1182,15 @@ impl Cpu {
     pub fn x69(&mut self, databus: &mut DataBus) {
         /* 69 IMUL Gv Ev Iv (80186+) */
         self.mod_reg_rm(databus);
-        self.temp1 = self.read_rm_16(databus, self.rm) as u32;
-        self.temp2 = databus.read_segment_u16(self.seg_regs[REG_CS], self.ip) as u32;
+        let op1 = self.read_rm_16(databus, self.rm) as i16 as i32;
+        let op2 = databus.read_segment_u16(self.seg_regs[REG_CS], self.ip) as i16 as i32;
         self.step_ip(2);
-        if (self.temp1 & 0x8000) == 0x8000 {
-            self.temp1 |= 0xFFFF0000;
-        }
-        if (self.temp2 & 0x8000) == 0x8000 {
-            self.temp2 |= 0xFFFF0000;
-        }
-        self.temp3 = self.temp1.wrapping_mul(self.temp2);
-        self.set_modrm_reg_16(self.reg, (self.temp3 & 0xFFFF) as u16);
-        if (self.temp3 & 0xFFFF0000) != 0 {
-            self.cf = 1;
-            self.of = 1;
-        } else {
-            self.cf = 0;
-            self.of = 0;
-        }
+        let prod = op1 * op2;
+        let res16 = prod as i16;
+        self.set_modrm_reg_16(self.reg, res16 as u16);
+        let overflow = prod != res16 as i32;
+        self.cf = overflow as u8;
+        self.of = overflow as u8;
         self.add_cycles_m(
             CYCLES_80186[TimingType::ImulRri16 as usize],
             CYCLES_80186[TimingType::ImulRmi16 as usize],
@@ -1226,27 +1205,17 @@ impl Cpu {
         self.add_cycles(CYCLES_80186[TimingType::PushImm as usize]);
     }
     pub fn x6B(&mut self, databus: &mut DataBus) {
-        /* 6B IMUL Gv Eb Ib (80186+) */
+        /* 6B IMUL Gv Ev Ib (80186+) */
         self.mod_reg_rm(databus);
-        self.temp1 = self.read_rm_16(databus, self.rm) as u32;
-        self.temp2 = databus.read_segment_u8(self.seg_regs[REG_CS], self.ip) as u32;
+        let op1 = self.read_rm_16(databus, self.rm) as i16 as i32;
+        let op2 = databus.read_segment_u8(self.seg_regs[REG_CS], self.ip) as i8 as i32;
         self.step_ip(1);
-        if (self.temp1 & 0x8000) == 0x8000 {
-            self.temp1 |= 0xFFFF0000;
-        }
-        if (self.temp2 & 0x8000) == 0x8000 {
-            self.temp2 |= 0xFFFF0000;
-        }
-
-        self.temp3 = self.temp1.wrapping_mul(self.temp2);
-        self.set_modrm_reg_16(self.reg, (self.temp3 & 0xFFFF) as u16);
-        if self.temp3 & 0xFFFF0000 != 0 {
-            self.cf = 1;
-            self.of = 1;
-        } else {
-            self.cf = 0;
-            self.of = 0;
-        }
+        let prod = op1 * op2;
+        let res16 = prod as i16;
+        self.set_modrm_reg_16(self.reg, res16 as u16);
+        let overflow = prod != res16 as i32;
+        self.cf = overflow as u8;
+        self.of = overflow as u8;
         self.add_cycles_m(
             CYCLES_80186[TimingType::ImulRri8 as usize],
             CYCLES_80186[TimingType::ImulRmi8 as usize],
@@ -1284,7 +1253,7 @@ impl Cpu {
                 self.add_cycles(CYCLES_80186[TimingType::Ins16 as usize]);
                 return;
             }
-            let z = databus.read_port_u8(self.regs.word_regs[REG_DX]) as u16;
+            let z = databus.read_port_u16(self.regs.word_regs[REG_DX]);
             databus.write_segment_u16(self.seg_regs[REG_ES], self.regs.word_regs[REG_DI], z);
             if self.df != 0 {
                 self.regs.word_regs[REG_DI] = self.regs.word_regs[REG_DI].wrapping_sub(2);

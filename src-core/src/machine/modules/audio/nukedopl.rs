@@ -505,41 +505,42 @@ impl Opl3 {
                         0x02 => self.timer1_preset = v,
                         0x03 => self.timer2_preset = v,
                         0x04 => {
-                            // Timer control
-                            // bit0: timer1 start (1) / stop (0)
-                            // bit1: timer2 start (1) / stop (0)
-                            // bit2: timer1 mask (1) / unmask (0) (status bit)
-                            // bit3: timer2 mask (1) / unmask (0) (status bit)
-                            // bit5: reset timer1 overflow flag (1)
-                            // bit6: reset timer2 overflow flag (1)
-                            // bit7: reset IRQ (both timers)
-                            self.timer1_enabled = (v & 0x01) != 0;
-                            self.timer2_enabled = (v & 0x02) != 0;
-                            self.timer1_masked = (v & 0x04) != 0;
-                            self.timer2_masked = (v & 0x08) != 0;
-                            if (v & 0x20) != 0 {
-                                self.timer1_overflow = false;
-                            }
-                            if (v & 0x40) != 0 {
-                                self.timer2_overflow = false;
-                            }
+                            // OPL2/OPL3 Timer Control (reg 0x04):
+                            // bit 7 (0x80): IRQ reset - resets both timer flags; other bits ignored
+                            // bit 6 (0x40): Mask Timer 1 (1 = mask)
+                            // bit 5 (0x20): Mask Timer 2 (1 = mask)
+                            // bit 1 (0x02): Timer 2 start (1) / stop (0)
+                            // bit 0 (0x01): Timer 1 start (1) / stop (0)
                             if (v & 0x80) != 0 {
                                 self.timer1_overflow = false;
                                 self.timer2_overflow = false;
-                            }
-                            // Reset counter when timer is stopped
-                            if !self.timer1_enabled {
-                                self.timer1_counter = 0;
-                            }
-                            if !self.timer2_enabled {
-                                self.timer2_counter = 0;
-                            }
-                            // If timer is started and currently 0, reload preset
-                            if self.timer1_enabled && self.timer1_counter == 0 {
-                                self.timer1_counter = 256 - self.timer1_preset as u64;
-                            }
-                            if self.timer2_enabled && self.timer2_counter == 0 {
-                                self.timer2_counter = 256 - self.timer2_preset as u64;
+                            } else {
+                                let prev_t1 = self.timer1_enabled;
+                                let prev_t2 = self.timer2_enabled;
+                                self.timer1_masked = (v & 0x40) != 0;
+                                self.timer2_masked = (v & 0x20) != 0;
+                                if self.timer1_masked {
+                                    self.timer1_overflow = false;
+                                }
+                                if self.timer2_masked {
+                                    self.timer2_overflow = false;
+                                }
+                                self.timer1_enabled = (v & 0x01) != 0;
+                                self.timer2_enabled = (v & 0x02) != 0;
+                                if !self.timer1_enabled {
+                                    self.timer1_counter = 0;
+                                    self.timer1_cycle_accum = 0;
+                                } else if !prev_t1 {
+                                    self.timer1_counter = 256 - self.timer1_preset as u64;
+                                    self.timer1_cycle_accum = 0;
+                                }
+                                if !self.timer2_enabled {
+                                    self.timer2_counter = 0;
+                                    self.timer2_cycle_accum = 0;
+                                } else if !prev_t2 {
+                                    self.timer2_counter = 256 - self.timer2_preset as u64;
+                                    self.timer2_cycle_accum = 0;
+                                }
                             }
                         }
                         0x08 => self.nts = (v >> 6) & 0x01,

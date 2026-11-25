@@ -90,8 +90,14 @@ impl PcSpeaker {
         self.gate[gate as usize] = value;
     }
 
-    pub fn record_direct_event(&mut self, cycles: u64, value: u8, enabled: bool) {
-        self.direct_events.push((cycles, value, enabled));
+    pub fn record_direct_event(&mut self, _cycles: u64, value: u8, enabled: bool) {
+        self.gate[PC_SPEAKER_GATE_DIRECT as usize] = value;
+        self.speaker_enabled = enabled;
+        if value != self.prev_gate_direct {
+            let amp = self.compute_target_amplitude();
+            self.add_impulse(self.pit_tick_samples_accumulated, amp);
+            self.prev_gate_direct = value;
+        }
     }
 
     pub fn select_gate(&mut self, value: u8) {
@@ -110,36 +116,7 @@ impl PcSpeaker {
         let total_samples_f = elapsed_samples_f + self.pit_clocks_accumulated;
         let output_samples = total_samples_f.floor() as usize;
         self.pit_clocks_accumulated = total_samples_f - output_samples as f64;
-
-        self.direct_events.sort_by_key(|(c, _, _)| *c);
-        let tick_start = cpu_cycles.saturating_sub(elapsed_cpu);
-
-        let mut merged: Vec<(f64, f32)> = Vec::new();
-        for i in 0..self.direct_events.len() {
-            let (event_cycles, value, enabled) = self.direct_events[i];
-            if event_cycles < tick_start || event_cycles > cpu_cycles {
-                continue;
-            }
-            let offset = if cpu_freq_hz == 0 {
-                0.0f64
-            } else {
-                (event_cycles - tick_start) as f64 / cpu_freq_hz as f64 * SAMPLE_RATE
-            };
-            self.gate[PC_SPEAKER_GATE_DIRECT as usize] = value;
-            self.speaker_enabled = enabled;
-            if value != self.prev_gate_direct {
-                let amp = self.compute_target_amplitude();
-                merged.push((offset, amp));
-                self.prev_gate_direct = value;
-            }
-        }
         self.direct_events.clear();
-
-        merged.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        for (offset, amp) in merged {
-            self.add_impulse(offset, amp);
-        }
-
         self.pending_output_samples += output_samples;
     }
 
@@ -182,13 +159,16 @@ impl PcSpeaker {
     }
 
     fn compute_target_amplitude(&self) -> f32 {
-        let direct_active = self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0;
+        let speaker_data_en = self.gate[PC_SPEAKER_GATE_DIRECT as usize] != 0;
+        if !speaker_data_en {
+            return NEGATIVE_AMPLITUDE;
+        }
         let timer2_gate_active = self.gate[PC_SPEAKER_GATE_TIMER2 as usize] != 0;
         if self.gate_select == PC_SPEAKER_USE_TIMER2 {
-            let state = (self.timer2_output_state && timer2_gate_active) || direct_active;
+            let state = self.timer2_output_state && timer2_gate_active && speaker_data_en;
             self.output_amplitude(state)
         } else {
-            self.output_amplitude(direct_active)
+            self.output_amplitude(speaker_data_en)
         }
     }
 

@@ -18,10 +18,10 @@ pub fn rtc_read(portnum: u16) -> u8 {
         2 => td.second(),
         3 => td.minute(),
         4 => td.hour(),
-        5 => td.weekday() as u32,
+        5 => td.weekday().num_days_from_sunday(),
         6 => td.day(),
-        7 => td.month0(), // tm_mon is 0-11, RTC expects 1-12
-        9 => td.year() as u32,
+        7 => td.month(),
+        9 => td.year().rem_euclid(100) as u32,
         _ => return 0xFF,
     };
 

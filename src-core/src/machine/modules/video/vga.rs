@@ -4,9 +4,11 @@
 // Original works: Copyright (C) 2020 Mike Chambers (XTulator, GPL-2.0-or-later);
 // Copyright (C) 2001-2026 The Bochs Project (LGPL-2.0-or-later).
 
-use crate::machine::modules::video::vga_core::{TileUpdate, VgaCore, X_TILESIZE, Y_TILESIZE};
-use crate::types::{Timer, TimerCalleeId, TimerRequest};
-use crate::types::{WIN_HEIGHT, WIN_WIDTH};
+use crate::machine::modules::video::vga_core::{
+    TileUpdate, VgaCore, CHARMAP_SIZE, X_TILESIZE, Y_TILESIZE,
+};
+use crate::types::{Timer, TimerCalleeId, TimerRequest, MAX_FB_HEIGHT, MAX_FB_WIDTH};
+
 use crate::{
     machine::{
         ports::{PortsCalleeId, PortsPair},
@@ -23,8 +25,8 @@ use crate::types::LOGGING_ENABLED;
 #[allow(unused)]
 use std::sync::atomic::Ordering;
 
-const BUFFER_SIZE_X: usize = WIN_WIDTH as usize;
-const BUFFER_SIZE_Y: usize = WIN_HEIGHT as usize;
+const BUFFER_SIZE_X: usize = MAX_FB_WIDTH as usize;
+const BUFFER_SIZE_Y: usize = MAX_FB_HEIGHT as usize;
 const NUM_PORTS: usize = 39;
 #[derive(Debug)]
 pub struct VgaTimingRequest {
@@ -90,15 +92,7 @@ impl Vga {
     pub fn init(&mut self, timing: &mut Timing) {
         self.core.init();
         self.timing_freq_hz = timing.freq();
-        {
-            let color = 0xFF000000u32; // ARGB black
-            for y in 0..WIN_HEIGHT as usize {
-                for x in 0..WIN_WIDTH as usize {
-                    let idx = y * BUFFER_SIZE_X + x;
-                    self.frame_buffer[idx] = color;
-                }
-            }
-        }
+        self.frame_buffer.fill(0xFF000000u32); // ARGB black
         self.rendered_width = 640;
         self.rendered_height = 400;
         self.core.request_redraw(0, 0, 640, 400);
@@ -201,8 +195,8 @@ impl Vga {
         if do_blit {
             self.should_blit = false;
             let pixels = &self.frame_buffer;
-            let w = self.rendered_width.min(WIN_WIDTH);
-            let h = self.rendered_height.min(WIN_HEIGHT);
+            let w = self.rendered_width.min(MAX_FB_WIDTH);
+            let h = self.rendered_height.min(MAX_FB_HEIGHT);
             if w == 0 || h == 0 {
                 return None;
             }
@@ -213,14 +207,10 @@ impl Vga {
 
     pub fn write_port(&mut self, portnum: u16, value: u8) -> Option<VgaTimingRequest> {
         self.core.write(portnum as u32, value);
-        let mut req: Option<VgaTimingRequest> = None;
-        match portnum {
-            0x3C2 | 0x3C5 | 0x3CF | 0x3B5 | 0x3D5 => {
-                req = Some(self.update_scanline_timing());
-            }
-            _ => {}
+        if self.core.take_timing_dirty() {
+            return self.update_scanline_timing();
         }
-        req
+        None
     }
 
     pub fn read_port(&mut self, portnum: u16, cpu_cycles: u64) -> u8 {
@@ -287,7 +277,7 @@ impl Vga {
         self.should_blit = true;
     }
 
-    fn update_scanline_timing(&mut self) -> VgaTimingRequest {
+    fn update_scanline_timing(&mut self) -> Option<VgaTimingRequest> {
         let htotal_usec = self.core.htotal_usec() as u64;
         let vblank_start_line = self.core.vblank_start_scanline() as u64;
         let vblank_end_line = self.core.vblank_end_scanline() as u64;
@@ -298,12 +288,23 @@ impl Vga {
                 usec.saturating_mul(self.timing_freq_hz) / 1_000_000
             }
         };
+        let new_disp = usec_to_cycles(htotal_usec).max(1);
+        let new_hblank = usec_to_cycles(self.core.hblank_interval_usec() as u64).max(1);
+
+        if new_disp == self.disp_interval
+            && new_hblank == self.hblank_interval
+            && vblank_start_line == self.vblank_start
+            && vblank_end_line == self.vblank_end
+        {
+            return None;
+        }
+
         self.vblank_start = vblank_start_line;
         self.vblank_end = vblank_end_line;
-        self.disp_interval = usec_to_cycles(htotal_usec);
-        self.hblank_interval = usec_to_cycles(self.core.hblank_interval_usec() as u64);
+        self.disp_interval = new_disp;
+        self.hblank_interval = new_hblank;
 
-        VgaTimingRequest {
+        Some(VgaTimingRequest {
             interval_update_values: [
                 (self.hblank_timer, self.disp_interval),
                 (self.hblank_end_timer, self.hblank_interval),
@@ -318,7 +319,7 @@ impl Vga {
                     id: self.hblank_end_timer,
                 },
             ],
-        }
+        })
     }
 
     fn blit_tiles(&mut self, tiles: &[TileUpdate]) {
@@ -398,15 +399,23 @@ impl Vga {
                 }
                 let cc = text_buf[offset];
                 let attr = text_buf[offset + 1];
+                let bg_attr = if blink_enabled {
+                    (attr >> 4) & 0x07
+                } else {
+                    (attr >> 4) & 0x0F
+                };
                 let fg_idx = self.core.resolve_ega_color(attr & 0x0F);
-                let bg_idx = self.core.resolve_ega_color((attr >> 4) & 0x0F);
+                let bg_idx = self.core.resolve_ega_color(bg_attr);
                 let fg = self.argb_from_rgb(self.core.resolve_color(fg_idx));
                 let bg = self.argb_from_rgb(self.core.resolve_color(bg_idx));
                 let blink = (attr & 0x80) != 0 && blink_enabled;
 
-                let char_offset = (cc as usize) * 32;
+                let bank_offset = if (attr & 0x08) != 0 { CHARMAP_SIZE } else { 0 };
+                let char_offset = bank_offset + (cc as usize) * 32;
                 let is_cursor_char =
                     cursor_enable && cursor_visible && cell_index == cursor_char_offset;
+                let line_graphics = self.core.line_graphics_enabled();
+                let doubled = fw >= 16;
 
                 for fy in 0..fh as usize {
                     let font_byte = if char_offset + fy < charmap.len() {
@@ -417,8 +426,11 @@ impl Vga {
                     let is_cursor_line = is_cursor_char && fy >= cursor_begin && fy <= cursor_end;
 
                     for fx in 0..fw as usize {
-                        let bit = if fx < 8 {
-                            (font_byte >> (7 - fx)) & 1
+                        let glyph_x = if doubled { fx >> 1 } else { fx };
+                        let bit = if glyph_x < 8 {
+                            (font_byte >> (7 - glyph_x)) & 1
+                        } else if line_graphics && (0xC0..=0xDF).contains(&cc) {
+                            font_byte & 1
                         } else {
                             0
                         };

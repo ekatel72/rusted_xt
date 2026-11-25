@@ -231,26 +231,26 @@ pub(super) enum TimingType {
     Bound,
 }
 
-pub const REG_AX: usize = 0;
-pub const REG_CX: usize = 1;
-pub const REG_DX: usize = 2;
-pub const REG_BX: usize = 3;
-pub const REG_SP: usize = 4;
-pub const REG_BP: usize = 5;
-pub const REG_SI: usize = 6;
-pub const REG_DI: usize = 7;
-pub const REG_ES: usize = 0;
 pub const REG_CS: usize = 1;
-pub const REG_SS: usize = 2;
 pub const REG_DS: usize = 3;
-pub const REG_AL: usize = 0;
-pub const REG_AH: usize = 1;
-pub const REG_CL: usize = 2;
-pub const REG_CH: usize = 3;
-pub const REG_DL: usize = 4;
-pub const REG_DH: usize = 5;
-pub const REG_BL: usize = 6;
-pub const REG_BH: usize = 7;
+pub(super) const REG_AX: usize = 0;
+pub(super) const REG_CX: usize = 1;
+pub(super) const REG_DX: usize = 2;
+pub(super) const REG_BX: usize = 3;
+pub(super) const REG_SP: usize = 4;
+pub(super) const REG_BP: usize = 5;
+pub(super) const REG_SI: usize = 6;
+pub(super) const REG_DI: usize = 7;
+pub(super) const REG_ES: usize = 0;
+pub(super) const REG_SS: usize = 2;
+pub(super) const REG_AL: usize = 0;
+pub(super) const REG_AH: usize = 1;
+pub(super) const REG_CL: usize = 2;
+pub(super) const REG_CH: usize = 3;
+pub(super) const REG_DL: usize = 4;
+pub(super) const REG_DH: usize = 5;
+pub(super) const REG_BL: usize = 6;
+pub(super) const REG_BH: usize = 7;
 
 #[derive(Copy, Clone)]
 pub(super) union ByteWordRegs {
@@ -351,25 +351,25 @@ impl Cpu {
         }
     }
 
-    pub fn segbase(x: u16) -> u32 {
+    pub(super) fn segbase(x: u16) -> u32 {
         (x as u32) << 4
     }
 
-    pub fn register_8(&self, reg: usize) -> u8 {
+    pub(super) fn register_8(&self, reg: usize) -> u8 {
         unsafe { self.regs.byte_regs[reg] }
     }
 
-    pub fn set_register_8(&mut self, reg: usize, value: u8) {
+    pub(super) fn set_register_8(&mut self, reg: usize, value: u8) {
         unsafe {
             self.regs.byte_regs[reg] = value;
         }
     }
 
-    pub fn register_16(&self, reg: usize) -> u16 {
+    pub(super) fn register_16(&self, reg: usize) -> u16 {
         unsafe { self.regs.word_regs[reg] }
     }
 
-    pub fn cf(&self) -> u8 {
+    pub(super) fn cf(&self) -> u8 {
         self.cf
     }
 
@@ -397,11 +397,11 @@ impl Cpu {
         false
     }
 
-    pub fn set_seg_regs(&mut self, reg: usize, value: u16) {
+    pub(super) fn set_seg_regs(&mut self, reg: usize, value: u16) {
         self.seg_regs[reg] = value;
     }
 
-    pub fn set_cf(&mut self, value: u8) {
+    pub(super) fn set_cf(&mut self, value: u8) {
         self.cf = value;
     }
 
@@ -409,15 +409,15 @@ impl Cpu {
         self.hlt_state = value;
     }
 
-    pub fn set_ip(&mut self, value: u16) {
+    pub(super) fn set_ip(&mut self, value: u16) {
         self.ip = value;
     }
 
-    pub fn set_ifl(&mut self, value: u8) {
+    pub(super) fn set_ifl(&mut self, value: u8) {
         self.ifl = value;
     }
 
-    pub fn set_tf(&mut self, value: u8) {
+    pub(super) fn set_tf(&mut self, value: u8) {
         self.tf = value;
     }
 
@@ -464,8 +464,10 @@ impl Cpu {
         self.ip = self.ip.wrapping_add(x);
     }
 
-    pub fn build_flags_word(&self) -> u16 {
-        2 | self.cf as u16
+    pub(super) fn build_flags_word(&self) -> u16 {
+        // On 8086/80186, FLAGS bits 12..15 and bit 1 are always 1.
+        0xF002
+            | self.cf as u16
             | (self.pf as u16) << 2
             | (self.af as u16) << 4
             | (self.zf as u16) << 6
@@ -484,7 +486,7 @@ impl Cpu {
         self.cycles += cycles;
     }
 
-    pub fn add_cycles_m(&mut self, reg_cyl: u64, mem_cyl: u64) {
+    pub(super) fn add_cycles_m(&mut self, reg_cyl: u64, mem_cyl: u64) {
         let cycles = if self.mode == 0b11 { reg_cyl } else { mem_cyl };
         self.cycles += cycles;
     }
