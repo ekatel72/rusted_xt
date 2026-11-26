@@ -72,11 +72,18 @@ impl SdlConsole {
             let img = image::open(CURSOR_IMAGE_FILE).expect("failed to load the cursor image file");
             let img = img.to_rgba8();
             let (cw, ch) = img.dimensions();
+            let raw = img.into_raw();
             let mut cursor_surface =
                 sdl3::surface::Surface::new(cw, ch, sdl3::pixels::PixelFormat::ARGB8888)
                     .expect("failed to create cursor surface");
             cursor_surface.with_lock_mut(|pixels: &mut [u8]| {
-                pixels.copy_from_slice(&img.into_raw());
+                for (dst, src) in pixels.chunks_exact_mut(4).zip(raw.chunks_exact(4)) {
+                    let argb = ((src[3] as u32) << 24)
+                        | ((src[0] as u32) << 16)
+                        | ((src[1] as u32) << 8)
+                        | (src[2] as u32);
+                    dst.copy_from_slice(&argb.to_ne_bytes());
+                }
             });
             let cursor_tex = tc
                 .create_texture_from_surface(&cursor_surface)
@@ -177,10 +184,9 @@ impl SdlConsole {
                             avgcount += 1;
                         }
                     }
-                    curavg /= max(1, avgcount);
-
-                    let v = ((10_000_000) / max(1, curavg)) / 10;
-                    format!("{:.2} FPS", v)
+                    let avg_us = curavg as f64 / max(1, avgcount) as f64;
+                    let fps = 1_000_000.0 / avg_us.max(1.0);
+                    format!("{:.2} FPS", fps)
                 } else {
                     String::from("")
                 }
@@ -407,17 +413,18 @@ impl SdlConsole {
                         MouseButton::Right => EmuInputKind::MouseRight,
                         _ => EmuInputKind::None,
                     };
-                    events.push(EmuInputEvent {
-                        kind,
-                        timestamp_ms: ts_ms(timestamp),
-                        fire_cycle: 0,
-                        scan_code: 0,
-                        pressed: false,
-                        x_rel: 0,
-                        y_rel: 0,
-                    });
+                    if kind != EmuInputKind::None {
+                        events.push(EmuInputEvent {
+                            kind,
+                            timestamp_ms: ts_ms(timestamp),
+                            fire_cycle: 0,
+                            scan_code: 0,
+                            pressed: false,
+                            x_rel: 0,
+                            y_rel: 0,
+                        });
+                    }
                 }
-
                 _ => {}
             }
         }

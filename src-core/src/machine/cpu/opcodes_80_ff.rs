@@ -1079,10 +1079,6 @@ impl Cpu {
     pub fn xD0(&mut self, databus: &mut DataBus) {
         /* GRP2 Eb 1 */
         self.mod_reg_rm(databus);
-        if self.reg == 6 {
-            self.raise_fault(databus, 6);
-            return;
-        }
         self.oper1b = self.read_rm_8(databus, self.rm);
         let v = self.op_group2_8(1);
         self.write_rm_8(databus, self.rm, v);
@@ -1095,10 +1091,6 @@ impl Cpu {
     pub fn xD1(&mut self, databus: &mut DataBus) {
         /* GRP2 Ev 1 */
         self.mod_reg_rm(databus);
-        if self.reg == 6 {
-            self.raise_fault(databus, 6);
-            return;
-        }
         self.oper1 = self.read_rm_16(databus, self.rm);
         let v = self.op_group2_16(1);
         self.write_rm_16(databus, self.rm, v);
@@ -1112,10 +1104,6 @@ impl Cpu {
         unsafe {
             /* GRP2 Eb cpu->regs.byteregs[regcl] */
             self.mod_reg_rm(databus);
-            if self.reg == 6 {
-                self.raise_fault(databus, 6);
-                return;
-            }
             self.oper1b = self.read_rm_8(databus, self.rm);
             let v = self.op_group2_8(self.regs.byte_regs[REG_CL]);
             self.write_rm_8(databus, self.rm, v);

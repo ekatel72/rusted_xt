@@ -784,6 +784,13 @@ impl VgaCore {
                     }
                 }
             }
+            0x03c2 => {
+                /* Input Status 0 */
+                // Bit 4: switch sense (1 = monitor matches selected clock)
+                let retval = 0x10;
+                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
+                retval
+            }
             0x03c3 => {
                 /* VGA Enable Register */
                 let retval = self.s.vga_enabled as u8;
@@ -939,8 +946,8 @@ impl VgaCore {
                 log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
                 retval
             }
-            0x03d4 => {
-                /* CRTC Index Register (color) */
+            0x03b4 | 0x03d4 => {
+                /* CRTC Index Register (monochrome) | (color) */
                 self.s.crtc.address
             }
             0x03b5 | 0x03d5 => {
@@ -1094,12 +1101,14 @@ impl VgaCore {
                     }
                     1 => {
                         /* sequencer: clocking mode */
-                        if ((value ^ self.s.sequencer.reg1) & 0x29) != 0 {
-                            self.s.x_dotclockdiv2 = (value & 0x08) > 0;
+                        let new_reg1 = value & 0x3d;
+                        let changed = ((new_reg1 ^ self.s.sequencer.reg1) & 0x29) != 0;
+                        self.s.sequencer.reg1 = new_reg1;
+                        if changed {
+                            self.s.x_dotclockdiv2 = (new_reg1 & 0x08) > 0;
                             self.calculate_retrace_timing();
                             needs_update = true;
                         }
-                        self.s.sequencer.reg1 = value & 0x3d;
                     }
                     2 => {
                         /* sequencer: map mask register */
@@ -1157,13 +1166,14 @@ impl VgaCore {
                 self.s.pel.dac_state = 0x00;
             }
             0x03c9 => {
-                /* PEL Data Register, colors 00..FF */
+                /* PEL Data Register, colors 00..FF (6-bit DAC values) */
                 let idx = self.s.pel.write_data_register as usize;
+                let v = value & 0x3f;
                 match self.s.pel.write_data_cycle {
-                    0 => self.s.pel.data[idx].red = value,
-                    1 => self.s.pel.data[idx].green = value,
+                    0 => self.s.pel.data[idx].red = v,
+                    1 => self.s.pel.data[idx].green = v,
                     2 => {
-                        self.s.pel.data[idx].blue = value;
+                        self.s.pel.data[idx].blue = v;
                         self.palette_dirty = true;
                     }
                     _ => {}
@@ -1279,11 +1289,15 @@ impl VgaCore {
                     if value != self.s.crtc.reg[crtc_addr] {
                         self.s.crtc.reg[crtc_addr] = value;
                         match crtc_addr {
-                            0x00 | 0x02 | 0x03 | 0x05 | 0x06 | 0x10 => {
+                            0x00 | 0x02 | 0x03 | 0x05 | 0x06 | 0x10 | 0x15 => {
                                 if (self.s.crtc.reg[0x03] & 0x60) > 0 {
                                     log::error!("CRTC: display enable skew not supported");
                                 }
                                 self.calculate_retrace_timing();
+                            }
+                            0x01 => {
+                                // Horizontal Display End
+                                needs_update = true;
                             }
                             0x07 => {
                                 self.s.vertical_display_end &= 0xff;
@@ -1336,6 +1350,7 @@ impl VgaCore {
                                 self.s.vertical_display_end &= 0x300;
                                 self.s.vertical_display_end |= self.s.crtc.reg[0x12] as u16;
                                 self.calculate_retrace_timing();
+                                needs_update = true;
                             }
                             0x13 | 0x14 | 0x17 => {
                                 // Line offset change
@@ -2284,19 +2299,19 @@ impl VgaCore {
             // graphics mode
             let xmax = self.s.last_xres;
             let ymax = self.s.last_yres;
-            if xmax == 0 || ymax == 0 {
+            if xmax == 0 || ymax == 0 || x0 >= xmax || y0 >= ymax {
                 return;
             }
             let xt0 = x0 / X_TILESIZE;
             let yt0 = y0 / Y_TILESIZE;
-            let x1 = (x0 as u32).wrapping_add(width as u32).wrapping_sub(1);
-            let y1 = (y0 as u32).wrapping_add(height as u32).wrapping_sub(1);
-            let xt1 = if x0 < xmax {
+            let x1 = (x0 as u32).saturating_add(width as u32).saturating_sub(1);
+            let y1 = (y0 as u32).saturating_add(height as u32).saturating_sub(1);
+            let xt1 = if x1 < xmax as u32 {
                 (x1 as u16) / X_TILESIZE
             } else {
                 (xmax - 1) / X_TILESIZE
             };
-            let yt1 = if y0 < ymax {
+            let yt1 = if y1 < ymax as u32 {
                 (y1 as u16) / Y_TILESIZE
             } else {
                 (ymax - 1) / Y_TILESIZE

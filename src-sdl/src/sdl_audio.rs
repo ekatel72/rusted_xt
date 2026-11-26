@@ -92,6 +92,8 @@ impl AudioRingBuffer {
 /// SDL callback struct. Must be `Send`.
 pub struct SdlAudioCallback {
     ring: Arc<AudioRingBuffer>,
+    last_l: f32,
+    last_r: f32,
 }
 
 impl AudioCallback<f32> for SdlAudioCallback {
@@ -99,12 +101,24 @@ impl AudioCallback<f32> for SdlAudioCallback {
         let requested = requested.max(0) as usize;
         let mut buf = vec![0.0f32; requested];
         let read = self.ring.read(&mut buf);
-        // If ring buffer under-ran, hold the last sample value instead of jumping to 0.0.
-        // This prevents a DC discontinuity (click noise) when real data resumes.
+        // Track last completed L/R samples so underrun hold preserves stereo separation.
+        if read >= 2 {
+            let last_even = read & !1;
+            self.last_l = buf[last_even - 2];
+            self.last_r = buf[last_even - 1];
+            if read & 1 != 0 {
+                self.last_l = buf[read - 1];
+            }
+        } else if read == 1 {
+            self.last_l = buf[0];
+        }
         if read < requested {
-            let fill_val = if read > 0 { buf[read - 1] } else { 0.0f32 };
-            for item in buf.iter_mut().take(requested).skip(read) {
-                *item = fill_val;
+            for (idx, item) in buf.iter_mut().enumerate().skip(read) {
+                *item = if (idx & 1) == 0 {
+                    self.last_l
+                } else {
+                    self.last_r
+                };
             }
         }
         if let Err(e) = stream.put_data_f32(&buf) {
@@ -135,7 +149,11 @@ impl SdlAudio {
         };
 
         let ring = self.ring.clone();
-        let callback = SdlAudioCallback { ring };
+        let callback = SdlAudioCallback {
+            ring,
+            last_l: 0.0,
+            last_r: 0.0,
+        };
 
         let device = AudioDevice::open_playback(&audio, None, &spec).unwrap();
         let stream = device

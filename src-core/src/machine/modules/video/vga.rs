@@ -142,11 +142,8 @@ impl Vga {
         }
         self.should_render = false;
         if !self.core.is_display_active() {
-            // Let core update internal state (dimensions/clear_screen/blink counter)
-            // and exit via skip_update(), without consuming palette_dirty or drawing
-            // stale text/graphics frames. Keep should_blit=true because
-            // EmuCore::render_screen_sdl() expects a framebuffer every frame.
             self.core.update();
+            self.frame_buffer.fill(0xFF000000u32); // Blank output to ARGB black
             self.should_blit = true;
             return;
         }
@@ -242,7 +239,7 @@ impl Vga {
             .saturating_mul(1_000_000)
             .checked_div(self.timing_freq_hz)
             .unwrap_or(0);
-        if curr_scan_line == vblank_end {
+        if vblank_end == 0 || curr_scan_line >= vblank_end {
             self.curr_scan_line = 0;
             self.core.update_start_addr();
         }

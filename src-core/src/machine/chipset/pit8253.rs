@@ -465,95 +465,97 @@ impl Pit8253 {
         let exact_clocks = elapsed_cpu as f64 * pit_per_cpu + self.pit_clock_frac;
         let pit_clocks = exact_clocks.floor() as i32;
         self.pit_clock_frac = exact_clocks - pit_clocks as f64;
-        for i in 0..3 {
-            if self.active[i] != 0 {
-                let gated_mode = matches!(self.mode[i], 0 | 2 | 3 | 4);
-                if !self.gate[i] && gated_mode {
-                    // Counting suspended; do nothing this tick.
-                } else {
-                    match self.mode[i] {
-                        0 => {
-                            // Interrupt on Terminal Count
-                            self.counter[i] -= pit_clocks;
-                            if self.counter[i] <= 0 {
-                                self.counter[i] = 0;
-                                self.out[i] = 1;
-                                self.last_out[i] = 1;
-                                self.active[i] = 0; // stop counting after terminal count
-                                if i == 0 {
-                                    response.i8259_irq = Some(0);
+        if pit_clocks > 0 {
+            for i in 0..3 {
+                if self.active[i] != 0 {
+                    let gated_mode = matches!(self.mode[i], 0 | 2 | 3 | 4);
+                    if !self.gate[i] && gated_mode {
+                        // Counting suspended; do nothing this tick.
+                    } else {
+                        match self.mode[i] {
+                            0 => {
+                                // Interrupt on Terminal Count
+                                self.counter[i] -= pit_clocks;
+                                if self.counter[i] <= 0 {
+                                    self.counter[i] = 0;
+                                    self.out[i] = 1;
+                                    self.last_out[i] = 1;
+                                    self.active[i] = 0; // stop counting after terminal count
+                                    if i == 0 {
+                                        response.i8259_irq = Some(0);
+                                    }
                                 }
                             }
-                        }
-                        1 => {
-                            // One-Shot (Hardware Retriggerable)
-                            self.counter[i] -= pit_clocks;
-                            if self.counter[i] <= 0 {
-                                self.counter[i] = 0;
-                                self.out[i] = 1;
-                                self.last_out[i] = 1;
-                                self.active[i] = 0; // stop counting until next trigger
-                            }
-                        }
-                        2 => {
-                            // Rate Generator
-                            self.counter[i] -= pit_clocks;
-                            while self.counter[i] <= 0 {
-                                self.last_out[i] = self.out[i];
-                                self.out[i] ^= 1;
-                                if i == 0 {
-                                    response.i8259_irq = Some(0);
+                            1 => {
+                                // One-Shot (Hardware Retriggerable)
+                                self.counter[i] -= pit_clocks;
+                                if self.counter[i] <= 0 {
+                                    self.counter[i] = 0;
+                                    self.out[i] = 1;
+                                    self.last_out[i] = 1;
+                                    self.active[i] = 0; // stop counting until next trigger
                                 }
-                                self.counter[i] += self.reload[i];
                             }
-                        }
-                        3 => {
-                            // Square Wave Generator
-                            self.counter[i] -= pit_clocks;
-                            if self.counter[i] <= 0 {
-                                let reload = self.reload[i].max(1);
-                                let mut toggle_count = 0;
+                            2 => {
+                                // Rate Generator
+                                self.counter[i] -= pit_clocks;
                                 while self.counter[i] <= 0 {
-                                    self.counter[i] += reload;
-                                    toggle_count += 1;
-                                }
-                                if toggle_count % 2 != 0 {
                                     self.last_out[i] = self.out[i];
                                     self.out[i] ^= 1;
-                                }
-                                if i == 0 && self.out[i] != self.last_out[i] {
-                                    response.i8259_irq = Some(0);
-                                }
-                            }
-                        }
-                        4 => {
-                            // Software Triggered Strobe
-                            self.counter[i] -= pit_clocks;
-                            if self.counter[i] <= 0 {
-                                self.counter[i] = 0;
-                                self.out[i] = 0; // 1-clock LOW strobe
-                                self.last_out[i] = 0;
-                                self.active[i] = 0;
-                                if i == 0 {
-                                    response.i8259_irq = Some(0);
+                                    if i == 0 {
+                                        response.i8259_irq = Some(0);
+                                    }
+                                    self.counter[i] += self.reload[i];
                                 }
                             }
-                        }
-                        5 => {
-                            // Hardware Triggered Strobe
-                            self.counter[i] -= pit_clocks;
-                            if self.counter[i] <= 0 {
-                                self.counter[i] = 0;
-                                self.out[i] = 0; // 1-clock LOW strobe
-                                self.last_out[i] = 0;
-                                self.active[i] = 0;
-                                self.waiting_trigger[i] = true;
-                                if i == 0 {
-                                    response.i8259_irq = Some(0);
+                            3 => {
+                                // Square Wave Generator
+                                self.counter[i] -= pit_clocks;
+                                if self.counter[i] <= 0 {
+                                    let reload = self.reload[i].max(1);
+                                    let mut toggle_count = 0;
+                                    while self.counter[i] <= 0 {
+                                        self.counter[i] += reload;
+                                        toggle_count += 1;
+                                    }
+                                    if toggle_count % 2 != 0 {
+                                        self.last_out[i] = self.out[i];
+                                        self.out[i] ^= 1;
+                                    }
+                                    if i == 0 && self.out[i] != self.last_out[i] {
+                                        response.i8259_irq = Some(0);
+                                    }
                                 }
                             }
+                            4 => {
+                                // Software Triggered Strobe
+                                self.counter[i] -= pit_clocks;
+                                if self.counter[i] <= 0 {
+                                    self.counter[i] = 0;
+                                    self.out[i] = 0; // 1-clock LOW strobe
+                                    self.last_out[i] = 0;
+                                    self.active[i] = 0;
+                                    if i == 0 {
+                                        response.i8259_irq = Some(0);
+                                    }
+                                }
+                            }
+                            5 => {
+                                // Hardware Triggered Strobe
+                                self.counter[i] -= pit_clocks;
+                                if self.counter[i] <= 0 {
+                                    self.counter[i] = 0;
+                                    self.out[i] = 0; // 1-clock LOW strobe
+                                    self.last_out[i] = 0;
+                                    self.active[i] = 0;
+                                    self.waiting_trigger[i] = true;
+                                    if i == 0 {
+                                        response.i8259_irq = Some(0);
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 }
             }
@@ -569,8 +571,9 @@ impl Pit8253 {
                 && self.waiting_trigger[i]
             {
                 self.counter[i] = self.reload[i];
-                self.out[i] = 0;
-                self.last_out[i] = 0;
+                let start_out = if self.mode[i] == 1 { 0 } else { 1 };
+                self.out[i] = start_out;
+                self.last_out[i] = start_out;
                 self.active[i] = 1;
                 self.waiting_trigger[i] = false;
             }
@@ -865,13 +868,15 @@ mod tests {
         pit.gate_prev[1] = false;
         pit.waiting_trigger[1] = true;
 
-        // GATE rise -> start counting
+        // GATE rise -> start counting (OUT stays HIGH during countdown)
         pit.set_gate(1, true, 0);
         let resp = pit.tick(5);
-        assert_eq!(pit.out[1], 0); // counting
+        assert_eq!(pit.out[1], 1);
         assert!(resp.i8259_irq.is_none());
 
+        // Reach terminal count (10 clocks after trigger at cycle 5) -> LOW strobe
         let resp2 = pit.tick(15);
+        assert_eq!(pit.out[1], 0);
         assert!(resp2.i8259_irq.is_none());
     }
 
@@ -909,31 +914,47 @@ mod tests {
 
     #[test]
     fn mode3_flips_average_near_zero() {
-        use crate::machine::modules::audio::pcspeaker::PcSpeaker;
+        use crate::machine::modules::audio::pcspeaker::{
+            PcSpeaker, PC_SPEAKER_GATE_TIMER2, PC_SPEAKER_USE_TIMER2,
+        };
         use crate::types::SAMPLE_RATE;
 
+        let cpu_freq = PIT_BASE_FREQUENCY as u64;
         let mut pit = Pit8253::new();
-        pit.cpu_freq = PIT_BASE_FREQUENCY as u64;
+        pit.cpu_freq = cpu_freq;
         pit.last_cpu_cycles = 0;
 
-        let _ = pit.write(3, 0xB6, 0); // sel=2, rl=3, mode=3
-        let trans = pit.write(2, 0x0A, 0);
+        let _ = pit.write(3, 0xB6, 0); // sel=2, rl=3 (LSB+MSB), mode=3
+        let _ = pit.write(2, 0x64, 0); // LSB = 100
+        let trans = pit.write(2, 0x00, 0); // MSB = 0 -> reload = 100 (~11.9 kHz)
 
         let mut spk = PcSpeaker::new();
+        spk.select_gate(PC_SPEAKER_USE_TIMER2);
+        spk.set_gate_state(PC_SPEAKER_GATE_TIMER2, 1);
+        spk.record_direct_event(0, 1, true);
         spk.add_transitions(&trans);
         spk.add_transitions(&pit.set_gate(2, true, 0));
 
-        let cpu_freq = PIT_BASE_FREQUENCY as u64;
         let cycles_per_tick = (PIT_BASE_FREQUENCY / SAMPLE_RATE * 50.0) as u64;
+        let samples_per_tick = cycles_per_tick as f64 / cpu_freq as f64 * SAMPLE_RATE;
 
-        for _ in 0..10 {
-            let res = pit.tick(cycles_per_tick);
+        for step in 1..=10u64 {
+            let now = step * cycles_per_tick;
+            let res = pit.tick(now);
             spk.add_transitions(&res.transitions);
-            spk.tick(cycles_per_tick, cpu_freq);
+            spk.accumulate_pit_tick_samples(samples_per_tick);
+            spk.tick(now, cpu_freq);
         }
         spk.flush_samples();
 
         let s = spk.drain_samples();
+        assert!(!s.is_empty(), "speaker should produce samples");
+        let peak = s.iter().fold(0.0f32, |acc, &v| acc.max(v.abs()));
+        assert!(
+            peak > 0.05,
+            "expected non-silent square wave output, got peak={}",
+            peak
+        );
         let avg = s.iter().sum::<f32>() / s.len() as f32;
         assert!(
             avg.abs() < 0.1,

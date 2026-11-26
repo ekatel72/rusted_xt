@@ -442,7 +442,6 @@ impl DataBus {
         let v2 = (self.read8(addr32 + 1) as u16) << 8;
         v1 | v2
     }
-
     pub fn write8(&mut self, addr32: u32, value: u8) {
         match self.mem_map.write(addr32, value) {
             Ok(is_vram) => {
@@ -549,6 +548,10 @@ impl DataBus {
                 }
                 PortsCalleeId::I8237WritePort => {
                     self.i8237.write_port(portnum, value);
+                    let events = self.i8237.drain_events();
+                    for ev in events {
+                        self.blaster.handle_dma_event(ev);
+                    }
                     let dma_reg = if portnum >= 0xC0 {
                         ((portnum - 0xC0) >> 1) & 0x0F
                     } else {
@@ -777,6 +780,10 @@ impl DataBus {
 
     pub fn blaster_handle_dma_event(&mut self, event: DmaEvent) {
         self.blaster.handle_dma_event(event);
+    }
+
+    pub fn pic8259_isr(&self) -> u8 {
+        self.pic8259.isr()
     }
 
     fn scancode(&mut self) -> u8 {

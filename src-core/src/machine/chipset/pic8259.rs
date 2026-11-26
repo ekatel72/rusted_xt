@@ -14,6 +14,7 @@ use std::sync::atomic::Ordering;
 const NUM_PORTS: usize = 2;
 
 #[derive(Debug, Default)]
+
 pub struct Pic8259A {
     imr: u8,
     irr: u8,
@@ -22,6 +23,9 @@ pub struct Pic8259A {
     icw: [u8; 5usize],
     int_offset: u8,
     read_mode: u8,
+    priority_base: u8,
+    special_mask_mode: bool,
+    poll_mode: bool,
 }
 
 impl Pic8259A {
@@ -40,26 +44,60 @@ impl Pic8259A {
     pub fn init(&mut self) {
         self.int_offset = 8;
         self.icw_step = 5;
+        self.priority_base = 0;
+        self.special_mask_mode = false;
+        self.poll_mode = false;
     }
 
-    pub fn nextintr(&mut self) -> Option<u8> {
+    fn highest_pending_irq(&self) -> Option<u8> {
         let pending = self.irr & !self.imr;
         if pending == 0 {
             return None;
         }
-        let limit = if self.isr != 0 {
-            self.isr.trailing_zeros() as usize
-        } else {
-            8
-        };
-        for i in 0..limit {
-            if ((pending >> i) & 1) != 0 {
-                self.irr &= !(1 << i);
-                self.isr |= 1 << i;
-                return Some(self.int_offset.wrapping_add(i as u8));
+        for offset in 0..8u8 {
+            let irq = (self.priority_base + offset) & 7;
+            let bit = 1u8 << irq;
+            if (self.isr & bit) != 0 {
+                if self.special_mask_mode {
+                    continue;
+                } else {
+                    return None;
+                }
+            }
+            if (pending & bit) != 0 {
+                return Some(irq);
             }
         }
         None
+    }
+
+    fn highest_in_service_irq(&self) -> Option<u8> {
+        if self.isr == 0 {
+            return None;
+        }
+        for offset in 0..8u8 {
+            let irq = (self.priority_base + offset) & 7;
+            if (self.isr & (1u8 << irq)) != 0 {
+                return Some(irq);
+            }
+        }
+        None
+    }
+
+    pub fn nextintr(&mut self) -> Option<u8> {
+        let irq = match self.highest_pending_irq() {
+            Some(irq) => irq,
+            None => {
+                return None;
+            }
+        };
+        let bit = 1u8 << irq;
+        self.irr &= !bit;
+        if (self.icw[4] & 0x02) == 0 {
+            self.isr |= bit;
+        }
+        let vec = self.int_offset.wrapping_add(irq);
+        Some(vec)
     }
 
     pub fn doirq(&mut self, irqnum: u8) {
@@ -85,6 +123,10 @@ impl Pic8259A {
         self.imr
     }
 
+    pub fn isr(&self) -> u8 {
+        self.isr
+    }
+
     pub fn is_pending(&self, irqnum: u8) -> bool {
         irqnum < 8 && (self.irr >> irqnum) & 1 != 0
     }
@@ -98,29 +140,51 @@ impl Pic8259A {
             if (value & 0x10) != 0 {
                 // ICW1
                 self.imr = 0x00;
+                self.irr = 0x00;
                 self.isr = 0x00;
                 self.icw[1] = value;
+                self.icw[4] = 0x00;
                 self.icw_step = 2;
                 self.read_mode = 0;
+                self.priority_base = 0;
+                self.special_mask_mode = false;
+                self.poll_mode = false;
             } else if (value & 0x08) == 0 {
                 // OCW2
                 match value & 0xE0 {
-                    0x60 => {
-                        // Specific EOI: clear only the targeted ISR bit (never IRR).
-                        self.isr &= !(1 << (value & 0x07));
-                    }
                     0x20 => {
-                        // Non-specific EOI: clear only the highest-priority ISR bit.
-                        if self.isr != 0 {
-                            let highest = self.isr.trailing_zeros();
+                        if let Some(highest) = self.highest_in_service_irq() {
                             self.isr &= !(1 << highest);
                         }
+                    }
+                    0x60 => {
+                        self.isr &= !(1 << (value & 0x07));
+                    }
+                    0xA0 => {
+                        if let Some(highest) = self.highest_in_service_irq() {
+                            self.isr &= !(1 << highest);
+                            self.priority_base = (highest + 1) & 7;
+                        }
+                    }
+                    0xC0 => {
+                        self.priority_base = ((value & 0x07) + 1) & 7;
+                    }
+                    0xE0 => {
+                        let lvl = value & 0x07;
+                        self.isr &= !(1 << lvl);
+                        self.priority_base = (lvl + 1) & 7;
                     }
                     _ => {}
                 }
             } else {
                 // OCW3
-                if value & 0x02 != 0 {
+                if (value & 0x04) != 0 {
+                    self.poll_mode = true;
+                }
+                if (value & 0x40) != 0 {
+                    self.special_mask_mode = (value & 0x20) != 0;
+                }
+                if (value & 0x02) != 0 {
                     self.read_mode = value & 1;
                 }
             }
@@ -128,7 +192,6 @@ impl Pic8259A {
         }
         match self.icw_step {
             2 => {
-                // ICW2
                 self.icw[2] = value;
                 self.int_offset = value & 0xF8;
                 if (self.icw[1] & 0x02) != 0 {
@@ -138,29 +201,34 @@ impl Pic8259A {
                 }
             }
             3 => {
-                // ICW3
                 self.icw[3] = value;
-                if (self.icw[1] & 0x01) != 0 {
-                    self.icw_step = 4;
-                } else {
-                    self.icw_step = 5; // done with ICWs
-                }
+                self.icw_step = if (self.icw[1] & 0x01) != 0 { 4 } else { 5 };
             }
             4 => {
-                // ICW4
                 self.icw[4] = value;
-                self.icw_step = 5; // done with ICWs
+                self.icw_step = 5;
             }
             5 => {
-                // OCW1: set IMR
                 self.imr = value;
             }
             _ => {}
         }
     }
 
-    pub fn read(&self, portnum: u16) -> u8 {
+    pub fn read(&mut self, portnum: u16) -> u8 {
         if (portnum & 1) == 0 {
+            if self.poll_mode {
+                self.poll_mode = false;
+                if let Some(irq) = self.highest_pending_irq() {
+                    let bit = 1u8 << irq;
+                    self.irr &= !bit;
+                    if (self.icw[4] & 0x02) == 0 {
+                        self.isr |= bit;
+                    }
+                    return 0x80 | irq;
+                }
+                return 0x00;
+            }
             if self.read_mode == 0 {
                 self.irr
             } else {

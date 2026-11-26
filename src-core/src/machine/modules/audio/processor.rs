@@ -52,6 +52,7 @@ struct Sb16Mixer {
     bass: [u8; 2],
     irq_setup: u8,
     dma_setup: u8,
+    sb_pro_output_ctl: u8,
 }
 
 impl Sb16Mixer {
@@ -85,6 +86,7 @@ impl Sb16Mixer {
         self.treble[1] = 0x80;
         self.bass[0] = 0x80;
         self.bass[1] = 0x80;
+        self.sb_pro_output_ctl = 0x00;
     }
 }
 
@@ -254,6 +256,9 @@ impl AudioProcessor {
             0x84 => {
                 self.mixer.data = data;
             }
+            0x0e => {
+                self.mixer.data = self.mixer.sb_pro_output_ctl;
+            }
             _ => {
                 log::info!("SB: Unimplemented mixer index {:02X}", data);
                 self.mixer.status = data | 0x80;
@@ -340,6 +345,9 @@ impl AudioProcessor {
             0x81 => {
                 return Some(0x81);
             }
+            0x0e => {
+                self.mixer.sb_pro_output_ctl = data;
+            }
             _ => {
                 return None;
             }
@@ -407,6 +415,10 @@ impl AudioProcessor {
 
     pub fn mixer_status(&self) -> u8 {
         self.mixer.status
+    }
+
+    pub fn sb_pro_stereo(&self) -> bool {
+        (self.mixer.sb_pro_output_ctl & 0x02) != 0
     }
 
     fn update_filter_params(&mut self, mode: FilterMode) {

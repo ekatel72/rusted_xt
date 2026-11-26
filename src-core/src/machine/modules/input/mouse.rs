@@ -133,8 +133,8 @@ impl Mouse {
             return;
         }
 
-        self.delta_x = 0.0;
-        self.delta_y = 0.0;
+        self.delta_x -= ix as f32;
+        self.delta_y -= iy as f32;
         self.last_left_pressed = self.left_pressed;
         self.last_right_pressed = self.right_pressed;
 

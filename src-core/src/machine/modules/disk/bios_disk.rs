@@ -195,8 +195,8 @@ impl BiosDisk {
         let lba = ((cyl as u64) * (disk.heads as u64) + (head as u64)) * (disk.sects as u64)
             + (sect as u64)
             - 1;
-        let fileoffset = lba * 512;
-        if fileoffset > disk.file_size as u64 {
+        let fileoffset = lba * SECTOR_SIZE as u64;
+        if fileoffset >= disk.file_size as u64 {
             return Err(DiskAccessError::InvalidOffset);
         }
         if disk.disk_file.seek(SeekFrom::Start(fileoffset)).is_err() {
@@ -243,7 +243,10 @@ impl BiosDisk {
                 + (sect as u64)
                 - 1;
             let fileoffset = lba * SECTOR_SIZE as u64;
-            if fileoffset > disk.file_size as u64 {
+            let end_offset = fileoffset
+                .checked_add(data.len() as u64)
+                .ok_or(DiskAccessError::InvalidOffset)?;
+            if fileoffset >= disk.file_size as u64 || end_offset > disk.file_size as u64 {
                 return Err(DiskAccessError::InvalidOffset);
             }
             fileoffset
@@ -257,13 +260,11 @@ impl BiosDisk {
         }
         if self.disks[drive_num as usize]
             .disk_file
-            .write(data.as_slice())
+            .write_all(data.as_slice())
             .is_err()
         {
-            panic!("Cursor::write() failed");
+            panic!("Cursor::write_all() failed");
         }
-        let new_size = self.disks[drive_num as usize].disk_file.get_ref().len();
-        self.disks[drive_num as usize].file_size = new_size;
         Ok(())
     }
 

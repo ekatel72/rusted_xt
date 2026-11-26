@@ -123,7 +123,7 @@ pub fn emulator_main() -> Result<()> {
                 use rusted_xt_core::types::LOGGING_ENABLED;
                 let b = LOGGING_ENABLED.load(Ordering::Relaxed);
                 LOGGING_ENABLED.store(!b, Ordering::Relaxed);
-                log::debug!("[EMU] Debug toggled: LOGGING_ENABLED={}", !b);
+                log::debug!("[EMU] F11 toggled: LOGGING_ENABLED={}", !b);
             }
         }
         if input_processor.debug2_pressed() {
@@ -131,6 +131,7 @@ pub fn emulator_main() -> Result<()> {
             {
                 use rusted_xt_core::types::DEBUG2_FIRED;
                 DEBUG2_FIRED.store(true, Ordering::Relaxed);
+                log::debug!("[EMU] F12 fired: ");
             }
         }
 

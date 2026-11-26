@@ -56,8 +56,9 @@ impl InputProcessor {
                 EmuInputKind::Debug2 => self.debug2_pressed = evt.pressed,
                 EmuInputKind::Key => {
                     if evt.pressed {
-                        self.keyboard_state[evt.scan_code as usize] =
-                            Some(evt.timestamp_ms + KEY_REPEAT_DELAY);
+                        if let Some(slot) = self.keyboard_state.get_mut(evt.scan_code as usize) {
+                            *slot = Some(evt.timestamp_ms + KEY_REPEAT_DELAY);
+                        }
                         self.pending_events.push(EmuInputEvent {
                             kind: EmuInputKind::Key,
                             timestamp_ms: evt.timestamp_ms,

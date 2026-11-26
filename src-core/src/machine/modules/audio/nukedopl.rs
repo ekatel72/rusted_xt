@@ -467,29 +467,31 @@ impl Opl3 {
     #[allow(unused)]
     pub fn generate_4ch_stream(&mut self, buf1: &mut [f32], buf2: &mut [f32]) {
         let mut samples: [i16; 4] = [0, 0, 0, 0];
-        let rng = (0..buf1.len()).step_by(2);
-        for i in rng {
+        for (c1, c2) in buf1.chunks_exact_mut(2).zip(buf2.chunks_exact_mut(2)) {
             self.generate_4ch_resampled(&mut samples);
-            buf1[i] = samples[0] as f32 / 32768.0;
-            buf1[i + 1] = samples[1] as f32 / 32768.0;
-            buf2[i] = samples[2] as f32 / 32768.0;
-            buf2[i + 1] = samples[3] as f32 / 32768.0;
+            c1[0] = samples[0] as f32 / 32768.0;
+            c1[1] = samples[1] as f32 / 32768.0;
+            c2[0] = samples[2] as f32 / 32768.0;
+            c2[1] = samples[3] as f32 / 32768.0;
         }
     }
 
     pub fn generate_stream(&mut self, buf: &mut [f32]) {
-        let rng = (0..buf.len()).step_by(2);
-        for i in rng {
+        for chunk in buf.chunks_exact_mut(2) {
             let mut samples = [0i16; 2];
             self.generate_resampled(&mut samples);
-            buf[i] = samples[0] as f32 / 32768.0;
-            buf[i + 1] = samples[1] as f32 / 32768.0;
+            chunk[0] = samples[0] as f32 / 32768.0;
+            chunk[1] = samples[1] as f32 / 32768.0;
         }
     }
 
     fn write_reg(&mut self, reg: u16, v: u8) {
         let high = ((reg >> 8) & 0x01) as u8;
         let regm = (reg & 0xff) as u8;
+        // In OPL2 compatibility mode (newm == 0), ignore high-bank writes except reg 0x105.
+        if high != 0 && !self.newm && regm != 0x05 {
+            return;
+        }
         let low = regm & 0x0f;
         let lo_masked = regm & 0xf0;
         match lo_masked {
@@ -1538,8 +1540,12 @@ impl Opl3 {
     }
 
     fn generate_4ch_resampled(&mut self, buf4: &mut [i16; 4]) {
-        let mut samplecnt = self.samplecnt;
         let rateratio = self.rateratio;
+        if rateratio <= 0 {
+            buf4.fill(0);
+            return;
+        }
+        let mut samplecnt = self.samplecnt;
         let mut samples: [i16; 4] = [0, 0, 0, 0];
         while samplecnt >= rateratio {
             self.oldsamples[0] = self.samples[0];
@@ -1604,7 +1610,7 @@ impl Opl3 {
             self.set_channel_alg(channum, false);
         }
         self.noise = 1;
-        self.rateratio = ((samplerate << RSM_FRAC) / 49716) as i32;
+        self.rateratio = ((((samplerate as u64) << RSM_FRAC) / 49716).max(1)) as i32;
         self.tremoloshift = 4;
         self.vibshift = 1;
         self.port = 0;

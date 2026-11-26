@@ -577,8 +577,8 @@ impl Cpu {
         let dst = (v1 as u16).wrapping_sub(sub);
         self.flag_szp8(dst as u8);
         self.cf = ((dst & 0xFF00) != 0) as u8;
-        self.of = (((dst ^ v1 as u16) & (v1 as u16 ^ sub) & 0x80) == 0x80) as u8;
-        self.af = (((v1 as u16 ^ sub ^ dst) & 0x10) == 0x10) as u8;
+        self.of = (((dst ^ v1 as u16) & (v1 as u16 ^ v2 as u16) & 0x80) != 0) as u8;
+        self.af = ((v1 & 0x0F) < (v2 & 0x0F) + v3) as u8;
     }
 
     #[inline]
@@ -595,8 +595,8 @@ impl Cpu {
         let dst = (v1 as u32).wrapping_sub(sub);
         self.flag_szp16(dst as u16);
         self.cf = ((dst & 0xFFFF0000) != 0) as u8;
-        self.of = (((dst ^ v1 as u32) & (v1 as u32 ^ sub) & 0x8000) == 0x8000) as u8;
-        self.af = (((v1 as u32 ^ sub ^ dst) & 0x10) == 0x10) as u8;
+        self.of = (((dst ^ v1 as u32) & (v1 as u32 ^ v2 as u32) & 0x8000) != 0) as u8;
+        self.af = ((v1 & 0x0F) < (v2 & 0x0F) + v3) as u8;
     }
 
     #[inline]

@@ -68,9 +68,11 @@ pub(super) const CYCLES_80186: [u64; 189] = [
 ];
 
 /* these come from the MAME Project */
+#[allow(unused)]
 #[repr(u8)]
 #[derive(Copy, Clone)]
 pub(super) enum TimingType {
+    Exception = 0,
     Iret = 1,
     Int3,
     IntImm,
@@ -200,22 +202,52 @@ pub(super) enum TimingType {
     RotRegBit,
     RotM8_1,
     RotM8Base,
+    RotM8Bit,
     RotM16_1,
     RotM16Base,
+    RotM16Bit,
     Cmps8,
+    RepCmps8Base,
+    RepCmps8Count,
     Cmps16,
+    RepCmps16Base,
+    RepCmps16Count,
     Scas8,
+    RepScas8Base,
+    RepScas8Count,
     Scas16,
+    RepScas16Base,
+    RepScas16Count,
     Lods8,
+    RepLods8Base,
+    RepLods8Count,
     Lods16,
+    RepLods16Base,
+    RepLods16Count,
     Stos8,
+    RepStos8Base,
+    RepStos8Count,
     Stos16,
+    RepStos16Base,
+    RepStos16Count,
     Movs8,
+    RepMovs8Base,
+    RepMovs8Count,
     Movs16,
+    RepMovs16Base,
+    RepMovs16Count,
     Ins8,
+    RepIns8Base,
+    RepIns8Count,
     Ins16,
+    RepIns16Base,
+    RepIns16Count,
     Outs8,
+    RepOuts8Base,
+    RepOuts8Count,
     Outs16,
+    RepOuts16Base,
+    RepOuts16Count,
     PushImm,
     Pusha,
     Popa,
@@ -465,8 +497,10 @@ impl Cpu {
     }
 
     pub(super) fn build_flags_word(&self) -> u16 {
-        // On 8086/80186, FLAGS bits 12..15 and bit 1 are always 1.
-        0xF002
+        // Real 8086/80186 fixes bits 12..15 to 1 (0xF002), but intentionally keep
+        // them 0 (0x0002, matching 80286 real mode / XTulator) so DOS programs that
+        // check for 286+ while only using 80186 real-mode instructions can run.
+        0x0002
             | self.cf as u16
             | (self.pf as u16) << 2
             | (self.af as u16) << 4
@@ -489,5 +523,19 @@ impl Cpu {
     pub(super) fn add_cycles_m(&mut self, reg_cyl: u64, mem_cyl: u64) {
         let cycles = if self.mode == 0b11 { reg_cyl } else { mem_cyl };
         self.cycles += cycles;
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn debug_regs(&self) -> (u16, u16, u16, u16, u16, u16) {
+        unsafe {
+            (
+                self.regs.word_regs[REG_AX],
+                self.regs.word_regs[REG_BX],
+                self.regs.word_regs[REG_CX],
+                self.regs.word_regs[REG_DX],
+                self.seg_regs[REG_DS],
+                self.seg_regs[REG_ES],
+            )
+        }
     }
 }
