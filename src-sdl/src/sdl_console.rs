@@ -5,9 +5,9 @@
 
 use rusted_xt_core::sync_state::FrameBuffer;
 use sdl3::mouse::MouseButton;
-use sdl3::render::{Canvas, Texture, TextureAccess};
+use sdl3::render::{Canvas, ScaleMode, Texture, TextureAccess};
 use sdl3::video::Window;
-use sdl3::Sdl;
+use sdl3::{EventPump, Sdl};
 
 use core::cmp::{max, min};
 use sdl3::event::Event;
@@ -24,6 +24,8 @@ const CURSOR_IMAGE_FILE: &str = "assets/mouse_cursor.png";
 pub struct SdlConsole {
     #[cfg(debug_assertions)]
     cursor_tex: Texture<'static>,
+    event_pump: EventPump,
+    last_scale_mode: Option<ScaleMode>,
     texture: Texture<'static>,
     canvas: Canvas<Window>,
     context: Sdl,
@@ -50,6 +52,7 @@ pub struct SdlConsole {
 impl SdlConsole {
     pub fn new(title: String, context: Sdl, mouse_sensitivity: f32) -> SdlConsole {
         let video = context.video().unwrap();
+        let event_pump = context.event_pump().unwrap();
         let window = video
             .window(title.as_str(), WIN_WIDTH, WIN_HEIGHT)
             .position_centered()
@@ -92,15 +95,15 @@ impl SdlConsole {
                 unsafe { std::mem::transmute::<Texture<'_>, Texture<'static>>(cursor_tex) };
             (cursor_tex, cw, ch)
         };
-        #[cfg(not(debug_assertions))]
-        let (cw, ch) = (16u32, 16u32);
 
         Self {
             #[cfg(debug_assertions)]
             cursor_tex,
             texture,
             canvas,
+            event_pump,
             context,
+            last_scale_mode: None,
             frame_time: [0; 30],
             frame_idx: 0,
             title,
@@ -144,11 +147,15 @@ impl SdlConsole {
             && dst_h >= fb.height
             && (dst_w % fb.width == 0)
             && (dst_h % fb.height == 0);
-        self.texture.set_scale_mode(if exact_or_integer {
-            sdl3::render::ScaleMode::Nearest
+        let scale_mode = if exact_or_integer {
+            ScaleMode::Nearest
         } else {
-            sdl3::render::ScaleMode::Linear
-        });
+            ScaleMode::Linear
+        };
+        if self.last_scale_mode != Some(scale_mode) {
+            self.texture.set_scale_mode(scale_mode);
+            self.last_scale_mode = Some(scale_mode);
+        }
         self.canvas.clear();
         let src_rect = sdl3::rect::Rect::new(0, 0, fb.width, fb.height);
         if self.canvas.copy(&self.texture, src_rect, dst_rect).is_err() {
@@ -200,10 +207,11 @@ impl SdlConsole {
 
     pub fn poll_events(&mut self) -> Vec<EmuInputEvent> {
         let mut events: Vec<EmuInputEvent> = Vec::new();
-        let context = self.context.clone();
-        let mut evt_pomp = context.event_pump().unwrap();
-        for event in evt_pomp.poll_iter() {
+        let mut pending_grab: Option<bool> = None;
+
+        for event in self.event_pump.poll_iter() {
             let ts_ms = |ts: u64| -> u64 { ts / 1_000_000 };
+            let grabbed_now = pending_grab.unwrap_or(self.grabbed);
             match event {
                 Event::Quit { .. } => {
                     events.push(EmuInputEvent {
@@ -337,7 +345,7 @@ impl SdlConsole {
                     timestamp,
                     ..
                 } => {
-                    if self.grabbed {
+                    if grabbed_now {
                         let (win_w, win_h) = self.canvas.window().size();
                         let scale_x = self.last_fb_width as f32 / win_w.max(1) as f32;
                         let scale_y = self.last_fb_height as f32 / win_h.max(1) as f32;
@@ -367,16 +375,16 @@ impl SdlConsole {
                     let mut handled = false;
                     match mouse_btn {
                         MouseButton::Left => {
-                            if !self.grabbed {
-                                self.mousegrab(true);
+                            if !grabbed_now {
+                                pending_grab = Some(true);
                                 handled = true;
                             } else if self.ctrl_pressed && self.alt_pressed {
-                                self.mousegrab(false);
+                                pending_grab = Some(false);
                                 handled = true;
                             }
                         }
-                        MouseButton::Middle if self.grabbed => {
-                            self.mousegrab(false);
+                        MouseButton::Middle if grabbed_now => {
+                            pending_grab = Some(false);
                             handled = true;
                         }
                         _ => {}
@@ -384,7 +392,7 @@ impl SdlConsole {
                     if handled {
                         continue;
                     }
-                    if self.grabbed {
+                    if grabbed_now {
                         let kind = match mouse_btn {
                             MouseButton::Left => EmuInputKind::MouseLeft,
                             MouseButton::Right => EmuInputKind::MouseRight,
@@ -407,7 +415,7 @@ impl SdlConsole {
                     mouse_btn,
                     timestamp,
                     ..
-                } if self.grabbed => {
+                } if grabbed_now => {
                     let kind = match mouse_btn {
                         MouseButton::Left => EmuInputKind::MouseLeft,
                         MouseButton::Right => EmuInputKind::MouseRight,
@@ -427,6 +435,9 @@ impl SdlConsole {
                 }
                 _ => {}
             }
+        }
+        if let Some(enable) = pending_grab {
+            self.mousegrab(enable);
         }
         events
     }

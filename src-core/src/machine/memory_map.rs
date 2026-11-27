@@ -23,24 +23,27 @@ enum MemoryType {
 }
 
 pub struct MemoryMap {
-    memory: &'static mut [u8; MEMORY_RANGE],
-    memory_types: &'static mut [MemoryType; MEMORY_RANGE],
+    memory: Box<[u8; MEMORY_RANGE]>,
+    memory_types: Box<[MemoryType; MEMORY_RANGE]>,
+}
+
+impl Default for MemoryMap {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MemoryMap {
     pub fn new() -> MemoryMap {
-        let memory: &'static mut [u8; MEMORY_RANGE] = Box::leak(
-            vec![0u8; MEMORY_RANGE]
-                .into_boxed_slice()
-                .try_into()
-                .unwrap(),
-        );
-        let memory_types: &'static mut [MemoryType; MEMORY_RANGE] = Box::leak(
+        let memory: Box<[u8; MEMORY_RANGE]> = vec![0u8; MEMORY_RANGE]
+            .into_boxed_slice()
+            .try_into()
+            .unwrap();
+        let memory_types: Box<[MemoryType; MEMORY_RANGE]> =
             vec![MemoryType::default(); MEMORY_RANGE]
                 .into_boxed_slice()
                 .try_into()
-                .unwrap(),
-        );
+                .unwrap();
         MemoryMap {
             memory,
             memory_types,
@@ -73,17 +76,24 @@ impl MemoryMap {
         }
     }
 
-    pub fn register_memory(&mut self, memory: Vec<u8>, start: u32, is_rom: bool) {
+    pub fn register_ram(&mut self, start: u32, size: u32) {
         let start = start as usize;
-        let end = start + memory.len();
-        for (i, v) in (start..end).zip(memory) {
-            self.memory[i] = v;
-            self.memory_types[i] = if is_rom {
-                MemoryType::Rom
-            } else {
-                MemoryType::Ram
-            };
-        }
+        let end = min(start + size as usize, MEMORY_RANGE);
+        self.memory[start..end].fill(0);
+        self.memory_types[start..end].fill(MemoryType::Ram);
+    }
+
+    pub fn register_memory(&mut self, memory: &[u8], start: u32, is_rom: bool) {
+        let start = start as usize;
+        let end = min(start + memory.len(), MEMORY_RANGE);
+        let len = end - start;
+        self.memory[start..end].copy_from_slice(&memory[..len]);
+        let mem_type = if is_rom {
+            MemoryType::Rom
+        } else {
+            MemoryType::Ram
+        };
+        self.memory_types[start..end].fill(mem_type);
     }
 
     pub fn register_vram_range(&mut self, start: u32, len: u32) {
@@ -96,6 +106,6 @@ impl MemoryMap {
 
     #[cfg(debug_assertions)]
     pub fn dump_memory(&self) -> &[u8] {
-        self.memory
+        &*self.memory
     }
 }

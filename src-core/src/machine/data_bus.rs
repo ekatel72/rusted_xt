@@ -5,7 +5,7 @@
 
 use crate::{
     machine::{
-        chipset::{i8237::DmaEvent, i8255::I8255Response, pit8253::Pit8253Response},
+        chipset::{i8255::I8255Response, pit8253::Pit8253Response},
         machine_definition::{MachineAttribute, MachineConfig, MemoryType},
         modules::{
             audio::{
@@ -102,17 +102,15 @@ impl DataBus {
     }
 
     pub fn init(&mut self, config: &MachineConfig, bios_disk: BiosDisk) {
-        //Initialize machine memory map
+        // Initialize machine memory map
         for mem_config in config.mem_configs.iter() {
             match mem_config.memtype {
                 MemoryType::Ram => {
-                    let temp: Vec<u8> = vec![0; mem_config.size as usize];
-                    self.mem_map.register_memory(temp, mem_config.start, false);
+                    self.mem_map.register_ram(mem_config.start, mem_config.size);
                 }
                 MemoryType::Rom => match mem_config.data {
                     Some(ref buf) => {
-                        self.mem_map
-                            .register_memory(buf.clone(), mem_config.start, true);
+                        self.mem_map.register_memory(buf, mem_config.start, true);
                     }
                     None => {
                         panic!("ROM data not loaded for {:?}", mem_config.filename);
@@ -122,6 +120,10 @@ impl DataBus {
             }
         }
         self.bios_disk = bios_disk;
+        let num_hdds = self.bios_disk.num_hdds();
+        if num_hdds > 0 {
+            self.write8(0x475, num_hdds);
+        }
         self.init_generic_xt(config);
     }
 
@@ -225,27 +227,10 @@ impl DataBus {
 
     pub fn pit8253_tick(&mut self) -> Pit8253Response {
         let cpu_cycles = self.timing.cycles();
-        let cpu_freq = self.timing.freq();
         let res = self.pit8253.tick(cpu_cycles);
         self.pcspeaker.add_transitions(&res.transitions);
-        let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
-        self.last_pit_cpu_cycles = cpu_cycles;
-        let pit_elapsed_samples = if cpu_freq == 0 {
-            0.0
-        } else {
-            pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
-        };
-        self.pcspeaker
-            .accumulate_pit_tick_samples(pit_elapsed_samples);
+        self.accumulate_pit_elapsed_samples(cpu_cycles);
         res
-    }
-
-    pub fn pic8259_irr(&self) -> u8 {
-        self.pic8259.irr()
-    }
-
-    pub fn pic8259_imr(&self) -> u8 {
-        self.pic8259.imr()
     }
 
     pub fn pic8259_nextintr(&mut self) -> Option<u8> {
@@ -264,70 +249,11 @@ impl DataBus {
         self.last_key_read_cycle
     }
 
-    pub fn i8237_next_address(&mut self, ch: u8) -> (u32, bool) {
-        self.i8237.next_address(ch)
-    }
-
-    pub fn i8237_set_dreq(&mut self, ch: u8, active: bool) {
-        self.i8237.set_dreq(ch, active);
-    }
-
-    pub fn i8237_can_transfer(&self, ch: u8) -> bool {
-        self.i8237.can_transfer(ch)
-    }
-
     pub fn drain_audio_samples(&mut self) -> Vec<f32> {
         self.pcspeaker.flush_samples();
         let pc_samples = self.pcspeaker.drain_samples();
         let cpu_cycles = self.timing.cycles();
         self.blaster.drain_mixed_samples(cpu_cycles, pc_samples)
-    }
-
-    pub fn sync_blaster_dma_mask(&mut self) {
-        let dma8 = self.blaster.dmachan();
-        self.blaster
-            .set_dma_masked(dma8, self.i8237.is_channel_masked(dma8));
-        let dma16 = self.blaster.dma16chan();
-        if dma16 != 0 {
-            self.blaster
-                .set_dma_masked(dma16, self.i8237.is_channel_masked(dma16));
-        }
-    }
-
-    pub fn blaster_tick(&mut self) -> BlasterResponse {
-        self.blaster.tick()
-    }
-
-    pub fn is_blaster_stereo(&self) -> bool {
-        self.blaster.stereo()
-    }
-
-    pub fn blaster_dmachan(&self) -> u8 {
-        self.blaster.dmachan()
-    }
-
-    pub fn blaster_dma16chan(&self) -> u8 {
-        self.blaster.dma16chan()
-    }
-
-    pub fn is_blaster_dma16bit(&self) -> bool {
-        self.blaster.dma16bit()
-    }
-
-    pub fn blaster_active_dmachan(&self) -> u8 {
-        self.blaster.active_dmachan()
-    }
-
-    pub fn blaster_dma_direction(&self) -> crate::machine::modules::audio::sb16::DmaDirection {
-        self.blaster.dma_direction()
-    }
-
-    pub fn blaster_dack_w(&mut self, data: u8, is_last_transfer: bool) -> BlasterResponse {
-        self.blaster.dack_w(data, is_last_transfer)
-    }
-
-    pub fn blaster_dack16_w(&mut self, data: u16, is_last_transfer: bool) -> BlasterResponse {
-        self.blaster.dack16_w(data, is_last_transfer)
     }
 
     pub fn bios_disk_last_ah(&self) -> u8 {
@@ -482,7 +408,9 @@ impl DataBus {
                 PortsCalleeId::PostRead => return self.post_code,
                 PortsCalleeId::I8237ReadPort => return self.i8237.read_port(portnum),
                 PortsCalleeId::I8237ReadPage => return self.i8237.read_page(portnum),
-                PortsCalleeId::Pit8253Read => return self.pit8253.read(portnum),
+                PortsCalleeId::Pit8253Read => {
+                    return self.pit8253.read(portnum, self.timing.cycles())
+                }
                 PortsCalleeId::I8255ReadPort => {
                     let pit2_out = self.pit8253.pit2_output_state();
                     if let Some(v) = self.i8255.read_port(portnum, pit2_out) {
@@ -548,24 +476,14 @@ impl DataBus {
                 }
                 PortsCalleeId::I8237WritePort => {
                     self.i8237.write_port(portnum, value);
-                    let events = self.i8237.drain_events();
-                    for ev in events {
-                        self.blaster.handle_dma_event(ev);
-                    }
+                    self.flush_dma_events_to_blaster();
                     let dma_reg = if portnum >= 0xC0 {
                         ((portnum - 0xC0) >> 1) & 0x0F
                     } else {
                         portnum & 0x0F
                     };
                     if matches!(dma_reg, 0x0A | 0x0D | 0x0E | 0x0F) {
-                        let dma8_chan = self.blaster_dmachan();
-                        let masked8 = self.i8237.is_channel_masked(dma8_chan);
-                        self.blaster.set_dma_masked(dma8_chan, masked8);
-                        let dma16_chan = self.blaster.dma16chan();
-                        if dma16_chan != 0 {
-                            let masked16 = self.i8237.is_channel_masked(dma16_chan);
-                            self.blaster.set_dma_masked(dma16_chan, masked16);
-                        }
+                        self.sync_blaster_dma_mask();
                     }
                 }
                 PortsCalleeId::I8237WritePage => {
@@ -573,18 +491,9 @@ impl DataBus {
                 }
                 PortsCalleeId::Pit8253Write => {
                     let cpu_cycles = self.timing.cycles();
-                    let cpu_freq = self.timing.freq();
                     let transitions = self.pit8253.write(portnum, value, cpu_cycles);
                     self.pcspeaker.add_transitions(&transitions);
-                    let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
-                    let pit_elapsed_samples = if cpu_freq == 0 {
-                        0.0
-                    } else {
-                        pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
-                    };
-                    self.pcspeaker
-                        .accumulate_pit_tick_samples(pit_elapsed_samples);
-                    self.last_pit_cpu_cycles = cpu_cycles;
+                    self.accumulate_pit_elapsed_samples(cpu_cycles);
                 }
                 PortsCalleeId::I8255WritePort => {
                     let responses = self.i8255.write_port(portnum, value);
@@ -595,19 +504,9 @@ impl DataBus {
                             }
                             I8255Response::PcSpeakerGate(req) => {
                                 let cycles = self.timing.cycles();
-                                let cpu_freq = self.timing.freq();
                                 let pre_transitions = self.pit8253.sync_pit2_to(cycles);
                                 self.pcspeaker.add_transitions(&pre_transitions);
-                                let pit_elapsed_cpu =
-                                    cycles.saturating_sub(self.last_pit_cpu_cycles);
-                                let pit_elapsed_samples = if cpu_freq == 0 {
-                                    0.0
-                                } else {
-                                    pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
-                                };
-                                self.pcspeaker
-                                    .accumulate_pit_tick_samples(pit_elapsed_samples);
-                                self.last_pit_cpu_cycles = cycles;
+                                self.accumulate_pit_elapsed_samples(cycles);
 
                                 self.pcspeaker.select_gate(if req.use_timer2 {
                                     PC_SPEAKER_USE_TIMER2
@@ -678,59 +577,31 @@ impl DataBus {
                         self.timing
                             .update_interval_freq(res.interval_timer_id, samplerate);
                     }
-                    if res.do_irq {
-                        self.pic8259.doirq(res.irq);
-                    }
-                    if let Some(t_req) = res.timer_request {
-                        if t_req.enabled {
-                            self.timing.enable_timer(t_req.id);
-                        } else {
-                            self.timing.disable_timer(t_req.id);
-                        }
-                    }
-                    let dma8_chan = self.blaster_dmachan();
+                    self.apply_blaster_timer_and_irq(&res);
+                    let dma8_chan = self.blaster.dmachan();
                     self.i8237_set_dreq(dma8_chan, self.blaster.dreq_8bit());
-                    let dma16_chan = self.blaster_dma16chan();
+                    let dma16_chan = self.blaster.dma16chan();
                     if dma16_chan != 0 {
                         self.i8237_set_dreq(dma16_chan, self.blaster.dreq_16bit());
                     }
                     if let Some(dma_write_value) = res.dma_write_value {
-                        let dma8_chan = self.blaster_dmachan();
-                        let dma16_chan = self.blaster_dma16chan();
-                        let is_16bit = self.is_blaster_dma16bit();
-                        let active_dmachan = res.active_dmachan.unwrap_or({
-                            if is_16bit {
-                                dma16_chan
+                        let active_dmachan = res.active_dmachan.unwrap_or_else(|| {
+                            if self.blaster.dma16bit() {
+                                self.blaster.dma16chan()
                             } else {
-                                dma8_chan
+                                self.blaster.dmachan()
                             }
                         });
-                        let direction = self.blaster_dma_direction();
-                        if direction == DmaDirection::SbToMemory {
-                            let can_transfer = self.i8237_can_transfer(active_dmachan);
-                            if can_transfer {
-                                let (addr, is_last) = self.i8237_next_address(active_dmachan);
-                                let is_16bit_transfer = (5..=7).contains(&active_dmachan);
-                                if is_16bit_transfer {
-                                    self.write16(addr, dma_write_value);
-                                    let dack_res = self.blaster_dack16_w(0, is_last);
-                                    self.i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
-                                    if dack_res.do_irq {
-                                        self.pic8259_doirq(dack_res.irq);
-                                    }
-                                } else {
-                                    self.write8(addr, dma_write_value as u8);
-                                    let dack_res = self.blaster_dack_w(0, is_last);
-                                    self.i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
-                                    if dack_res.do_irq {
-                                        self.pic8259_doirq(dack_res.irq);
-                                    }
-                                }
-                                let events = self.i8237_drain_events();
-                                for ev in events {
-                                    self.blaster_handle_dma_event(ev);
-                                }
-                            }
+                        if self.blaster.dma_direction() == DmaDirection::SbToMemory
+                            && self.i8237.can_transfer(active_dmachan)
+                        {
+                            let is_16bit_transfer = (5..=7).contains(&active_dmachan);
+                            self.perform_blaster_dma_step(
+                                active_dmachan,
+                                is_16bit_transfer,
+                                Some(dma_write_value),
+                            );
+                            self.flush_dma_events_to_blaster();
                         }
                     }
                 }
@@ -763,6 +634,26 @@ impl DataBus {
         }
     }
 
+    pub fn tick_blaster(&mut self) {
+        self.sync_blaster_dma_mask();
+        let active_dmachan = self.blaster.active_dmachan();
+        let dma16bit = active_dmachan == self.blaster.dma16chan() && self.blaster.dma16bit();
+        if self.i8237.can_transfer(active_dmachan) {
+            let dma_loops = if self.blaster.stereo() { 2 } else { 1 };
+            for _ in 0..dma_loops {
+                self.perform_blaster_dma_step(active_dmachan, dma16bit, None);
+                if !self.i8237.can_transfer(active_dmachan) {
+                    break;
+                }
+            }
+        }
+        self.flush_dma_events_to_blaster();
+        let tick_res = self.blaster.tick();
+        self.i8237
+            .set_dreq(active_dmachan, tick_res.dma_dreq_active);
+        self.apply_blaster_timer_and_irq(&tick_res);
+    }
+
     pub fn write_port_u16(&mut self, portnum: u16, value: u16) {
         let portnum = portnum & 0x0FFF;
         if portnum == POST_PORT {
@@ -774,16 +665,19 @@ impl DataBus {
         self.write_port_u8(portnum + 1, (value >> 8) as u8);
     }
 
-    pub fn i8237_drain_events(&mut self) -> Vec<DmaEvent> {
-        self.i8237.drain_events()
+    fn i8237_set_dreq(&mut self, ch: u8, active: bool) {
+        self.i8237.set_dreq(ch, active);
     }
 
-    pub fn blaster_handle_dma_event(&mut self, event: DmaEvent) {
-        self.blaster.handle_dma_event(event);
-    }
-
-    pub fn pic8259_isr(&self) -> u8 {
-        self.pic8259.isr()
+    fn sync_blaster_dma_mask(&mut self) {
+        let dma8 = self.blaster.dmachan();
+        self.blaster
+            .set_dma_masked(dma8, self.i8237.is_channel_masked(dma8));
+        let dma16 = self.blaster.dma16chan();
+        if dma16 != 0 {
+            self.blaster
+                .set_dma_masked(dma16, self.i8237.is_channel_masked(dma16));
+        }
     }
 
     fn scancode(&mut self) -> u8 {
@@ -813,10 +707,9 @@ impl DataBus {
             self.ports.register_ranges(rp, Some(wp));
 
             self.i8237.init();
-            let (((rp1, wp1), (rp2, wp2)), (rp3, wp3)) = I8237A::port_ranges();
-            self.ports.register_ranges(rp1, Some(wp1));
-            self.ports.register_ranges(rp2, Some(wp2));
-            self.ports.register_ranges(rp3, Some(wp3));
+            for (rp, wp) in I8237A::port_ranges() {
+                self.ports.register_ranges(rp, Some(wp));
+            }
 
             self.i8255.init(timing);
             let (rp, wp) = I8255::port_ranges();
@@ -890,8 +783,7 @@ impl DataBus {
                 MemoryType::VideoRom => {
                     if let Some(ref buf) = mem_config.data {
                         if buf.len() == mem_config.size as usize {
-                            self.mem_map
-                                .register_memory(buf.clone(), mem_config.start, true);
+                            self.mem_map.register_memory(buf, mem_config.start, true);
                         }
                     }
                 }
@@ -945,6 +837,82 @@ impl DataBus {
         let read8_pair: PortsPair = (range.clone(), PortsCalleeId::PostRead);
         let write8_pair: PortsPair = (range, PortsCalleeId::PostWrite);
         (read8_pair, write8_pair)
+    }
+
+    fn accumulate_pit_elapsed_samples(&mut self, cpu_cycles: u64) {
+        let cpu_freq = self.timing.freq();
+        let pit_elapsed_cpu = cpu_cycles.saturating_sub(self.last_pit_cpu_cycles);
+        self.last_pit_cpu_cycles = cpu_cycles;
+        let pit_elapsed_samples = if cpu_freq == 0 {
+            0.0
+        } else {
+            pit_elapsed_cpu as f64 / cpu_freq as f64 * SAMPLE_RATE
+        };
+        self.pcspeaker
+            .accumulate_pit_tick_samples(pit_elapsed_samples);
+    }
+
+    fn apply_blaster_timer_and_irq(&mut self, res: &BlasterResponse) {
+        if res.do_irq {
+            self.pic8259.doirq(res.irq);
+        }
+        if let Some(t_req) = res.timer_request {
+            if t_req.enabled {
+                self.timing.enable_timer(t_req.id);
+            } else {
+                self.timing.disable_timer(t_req.id);
+            }
+        }
+    }
+
+    fn flush_dma_events_to_blaster(&mut self) {
+        let events = self.i8237.drain_events();
+        for ev in events {
+            self.blaster.handle_dma_event(ev);
+        }
+    }
+
+    fn perform_blaster_dma_step(
+        &mut self,
+        active_dmachan: u8,
+        is_16bit: bool,
+        override_write_value: Option<u16>,
+    ) {
+        let (addr, is_last) = self.i8237.next_address(active_dmachan);
+        let dack_res = if is_16bit {
+            if self.blaster.dma_direction() == DmaDirection::SbToMemory {
+                if let Some(val) = override_write_value {
+                    self.write16(addr, val);
+                    self.blaster.dack16_w(0, is_last)
+                } else {
+                    let res = self.blaster.dack16_w(0, is_last);
+                    if let Some(val) = res.dma_write_value {
+                        self.write16(addr, val);
+                    }
+                    res
+                }
+            } else {
+                let raw = self.read16(addr);
+                self.blaster.dack16_w(raw, is_last)
+            }
+        } else if self.blaster.dma_direction() == DmaDirection::SbToMemory {
+            if let Some(val) = override_write_value {
+                self.write8(addr, val as u8);
+                self.blaster.dack_w(0, is_last)
+            } else {
+                let res = self.blaster.dack_w(0, is_last);
+                if let Some(val) = res.dma_write_value {
+                    self.write8(addr, val as u8);
+                }
+                res
+            }
+        } else {
+            let raw = self.read8(addr);
+            self.blaster.dack_w(raw, is_last)
+        };
+        self.i8237
+            .set_dreq(active_dmachan, dack_res.dma_dreq_active);
+        self.apply_blaster_timer_and_irq(&dack_res);
     }
 }
 

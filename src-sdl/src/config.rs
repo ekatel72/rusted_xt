@@ -58,16 +58,12 @@ impl ConfigLoader {
         Ok(loader)
     }
 
-    pub fn machine_config(&self) -> &MachineConfig {
-        &self.machine_config
-    }
-
-    pub fn bios_disk(&self) -> &BiosDisk {
-        &self.bios_disk
-    }
-
-    pub fn mouse_sensitivity(&self) -> f32 {
-        self.sdl_config.mouse_sensitivity
+    pub fn into_parts(self) -> (MachineConfig, BiosDisk, f32) {
+        (
+            self.machine_config,
+            self.bios_disk,
+            self.sdl_config.mouse_sensitivity,
+        )
     }
 
     fn build(config_path: &PathBuf) -> Result<ConfigLoader> {

@@ -92,6 +92,7 @@ impl AudioRingBuffer {
 /// SDL callback struct. Must be `Send`.
 pub struct SdlAudioCallback {
     ring: Arc<AudioRingBuffer>,
+    buf: Vec<f32>,
     last_l: f32,
     last_r: f32,
 }
@@ -99,8 +100,11 @@ pub struct SdlAudioCallback {
 impl AudioCallback<f32> for SdlAudioCallback {
     fn callback(&mut self, stream: &mut AudioStream, requested: i32) {
         let requested = requested.max(0) as usize;
-        let mut buf = vec![0.0f32; requested];
-        let read = self.ring.read(&mut buf);
+        if self.buf.len() < requested {
+            self.buf.resize(requested, 0.0);
+        }
+        let buf = &mut self.buf[..requested];
+        let read = self.ring.read(buf);
         // Track last completed L/R samples so underrun hold preserves stereo separation.
         if read >= 2 {
             let last_even = read & !1;
@@ -121,7 +125,7 @@ impl AudioCallback<f32> for SdlAudioCallback {
                 };
             }
         }
-        if let Err(e) = stream.put_data_f32(&buf) {
+        if let Err(e) = stream.put_data_f32(buf) {
             log::warn!("put_data_f32 error: {:?}", e);
         }
     }
@@ -151,6 +155,7 @@ impl SdlAudio {
         let ring = self.ring.clone();
         let callback = SdlAudioCallback {
             ring,
+            buf: Vec::with_capacity(RING_BUFFER_SIZE),
             last_l: 0.0,
             last_r: 0.0,
         };

@@ -8,7 +8,7 @@ use super::{
     BootDrive, Machine,
 };
 use crate::{
-    machine::modules::audio::sb16::DmaDirection,
+    machine::cpu::BYTE_REG_TABLE,
     sync_state::{EmuInputEvent, EmuInputKind},
     types::TimerCalleeId,
 };
@@ -235,38 +235,23 @@ impl Machine {
                     0x3C => self.cpu.x3C(&mut self.data_bus),
                     0x3D => self.cpu.x3D(&mut self.data_bus),
                     0x3F => self.cpu.x3F(),
-                    0x40 => self.cpu.x40(),
-                    0x41 => self.cpu.x41(),
-                    0x42 => self.cpu.x42(),
-                    0x43 => self.cpu.x43(),
-                    0x44 => self.cpu.x44(),
-                    0x45 => self.cpu.x45(),
-                    0x46 => self.cpu.x46(),
-                    0x47 => self.cpu.x47(),
-                    0x48 => self.cpu.x48(),
-                    0x49 => self.cpu.x49(),
-                    0x4A => self.cpu.x4A(),
-                    0x4B => self.cpu.x4B(),
-                    0x4C => self.cpu.x4C(),
-                    0x4D => self.cpu.x4D(),
-                    0x4E => self.cpu.x4E(),
-                    0x4F => self.cpu.x4F(),
-                    0x50 => self.cpu.x50(&mut self.data_bus),
-                    0x51 => self.cpu.x51(&mut self.data_bus),
-                    0x52 => self.cpu.x52(&mut self.data_bus),
-                    0x53 => self.cpu.x53(&mut self.data_bus),
-                    0x54 => self.cpu.x54(&mut self.data_bus),
-                    0x55 => self.cpu.x55(&mut self.data_bus),
-                    0x56 => self.cpu.x56(&mut self.data_bus),
-                    0x57 => self.cpu.x57(&mut self.data_bus),
-                    0x58 => self.cpu.x58(&mut self.data_bus),
-                    0x59 => self.cpu.x59(&mut self.data_bus),
-                    0x5A => self.cpu.x5A(&mut self.data_bus),
-                    0x5B => self.cpu.x5B(&mut self.data_bus),
-                    0x5C => self.cpu.x5C(&mut self.data_bus),
-                    0x5D => self.cpu.x5D(&mut self.data_bus),
-                    0x5E => self.cpu.x5E(&mut self.data_bus),
-                    0x5F => self.cpu.x5F(&mut self.data_bus),
+
+                    0x40..=0x47 => self.cpu.inc_reg16((opcode - 0x40) as usize),
+                    0x48..=0x4F => self.cpu.dec_reg16((opcode - 0x48) as usize),
+                    0x50..=0x57 => self
+                        .cpu
+                        .push_reg16(&mut self.data_bus, (opcode - 0x50) as usize),
+                    0x58..=0x5F => self
+                        .cpu
+                        .pop_reg16(&mut self.data_bus, (opcode - 0x58) as usize),
+                    0x91..=0x97 => self.cpu.xchg_ax_reg16((opcode - 0x90) as usize),
+                    0xB0..=0xB7 => self.cpu.mov_reg8_imm(
+                        &mut self.data_bus,
+                        BYTE_REG_TABLE[(opcode - 0xB0) as usize] as usize,
+                    ),
+                    0xB8..=0xBF => self
+                        .cpu
+                        .mov_reg16_imm(&mut self.data_bus, (opcode - 0xB8) as usize),
                     0x60 => self.cpu.x60(&mut self.data_bus),
                     0x61 => self.cpu.x61(&mut self.data_bus),
                     0x62 => self.cpu.x62(&mut self.data_bus),
@@ -328,13 +313,6 @@ impl Machine {
                     0x8E => self.cpu.x8E(&mut self.data_bus),
                     0x8F => self.cpu.x8F(&mut self.data_bus),
                     0x90 => self.cpu.x90(),
-                    0x91 => self.cpu.x91(),
-                    0x92 => self.cpu.x92(),
-                    0x93 => self.cpu.x93(),
-                    0x94 => self.cpu.x94(),
-                    0x95 => self.cpu.x95(),
-                    0x96 => self.cpu.x96(),
-                    0x97 => self.cpu.x97(),
                     0x98 => self.cpu.x98(),
                     0x99 => self.cpu.x99(),
                     0x9A => self.cpu.x9A(&mut self.data_bus),
@@ -359,22 +337,6 @@ impl Machine {
                     0xAD => self.cpu.xAD(&mut self.data_bus),
                     0xAE => self.cpu.xAE(&mut self.data_bus),
                     0xAF => self.cpu.xAF(&mut self.data_bus),
-                    0xB0 => self.cpu.xB0(&mut self.data_bus),
-                    0xB1 => self.cpu.xB1(&mut self.data_bus),
-                    0xB2 => self.cpu.xB2(&mut self.data_bus),
-                    0xB3 => self.cpu.xB3(&mut self.data_bus),
-                    0xB4 => self.cpu.xB4(&mut self.data_bus),
-                    0xB5 => self.cpu.xB5(&mut self.data_bus),
-                    0xB6 => self.cpu.xB6(&mut self.data_bus),
-                    0xB7 => self.cpu.xB7(&mut self.data_bus),
-                    0xB8 => self.cpu.xB8(&mut self.data_bus),
-                    0xB9 => self.cpu.xB9(&mut self.data_bus),
-                    0xBA => self.cpu.xBA(&mut self.data_bus),
-                    0xBB => self.cpu.xBB(&mut self.data_bus),
-                    0xBC => self.cpu.xBC(&mut self.data_bus),
-                    0xBD => self.cpu.xBD(&mut self.data_bus),
-                    0xBE => self.cpu.xBE(&mut self.data_bus),
-                    0xBF => self.cpu.xBF(&mut self.data_bus),
                     0xC0 => self.cpu.xC0(&mut self.data_bus),
                     0xC1 => self.cpu.xC1(&mut self.data_bus),
                     0xC2 => self.cpu.xC2(&mut self.data_bus),
@@ -456,80 +418,7 @@ impl Machine {
         for callee in callees {
             let req = match callee {
                 TimerCalleeId::Blaster => {
-                    self.data_bus.sync_blaster_dma_mask();
-                    let active_dmachan = self.data_bus.blaster_active_dmachan();
-                    let dma16bit = active_dmachan == self.data_bus.blaster_dma16chan()
-                        && self.data_bus.is_blaster_dma16bit();
-                    let can_transfer = self.data_bus.i8237_can_transfer(active_dmachan);
-                    if can_transfer {
-                        let dma_loops = if self.data_bus.is_blaster_stereo() {
-                            2
-                        } else {
-                            1
-                        };
-                        for _ in 0..dma_loops {
-                            let (addr, is_last) = self.data_bus.i8237_next_address(active_dmachan);
-                            let dack_res = if dma16bit {
-                                if self.data_bus.blaster_dma_direction() == DmaDirection::SbToMemory
-                                {
-                                    let res = self.data_bus.blaster_dack16_w(0, is_last);
-                                    if let Some(value) = res.dma_write_value {
-                                        self.data_bus.write16(addr, value);
-                                    }
-                                    res
-                                } else {
-                                    let raw = self.data_bus.read16(addr);
-                                    self.data_bus.blaster_dack16_w(raw, is_last)
-                                }
-                            } else {
-                                if self.data_bus.blaster_dma_direction() == DmaDirection::SbToMemory
-                                {
-                                    let res = self.data_bus.blaster_dack_w(0, is_last);
-                                    if let Some(value) = res.dma_write_value {
-                                        self.data_bus.write8(addr, value as u8);
-                                    }
-                                    res
-                                } else {
-                                    let raw = self.data_bus.read8(addr);
-                                    self.data_bus.blaster_dack_w(raw, is_last)
-                                }
-                            };
-                            self.data_bus
-                                .i8237_set_dreq(active_dmachan, dack_res.dma_dreq_active);
-                            if dack_res.do_irq {
-                                self.data_bus.pic8259_doirq(dack_res.irq);
-                            }
-                            if let Some(t_req) = dack_res.timer_request {
-                                if t_req.enabled {
-                                    self.data_bus.timing_timer_enable(t_req.id);
-                                } else {
-                                    self.data_bus.timing_timer_disable(t_req.id);
-                                }
-                            }
-                            if !self.data_bus.i8237_can_transfer(active_dmachan) {
-                                break;
-                            }
-                        }
-                    }
-
-                    let events = self.data_bus.i8237_drain_events();
-                    for ev in events {
-                        self.data_bus.blaster_handle_dma_event(ev);
-                    }
-                    let tick_res = self.data_bus.blaster_tick();
-                    self.data_bus
-                        .i8237_set_dreq(active_dmachan, tick_res.dma_dreq_active);
-
-                    if tick_res.do_irq {
-                        self.data_bus.pic8259_doirq(tick_res.irq);
-                    }
-                    if let Some(t_req) = tick_res.timer_request {
-                        if t_req.enabled {
-                            self.data_bus.timing_timer_enable(t_req.id);
-                        } else {
-                            self.data_bus.timing_timer_disable(t_req.id);
-                        }
-                    }
+                    self.data_bus.tick_blaster();
                     None
                 }
                 TimerCalleeId::I8253 => {

@@ -104,15 +104,49 @@ struct AudioSource {
     slot_index: usize,
 }
 
+impl AudioSource {
+    #[inline]
+    const fn zero() -> Self {
+        Self {
+            field: TargetField::Zero,
+            slot_index: 0,
+        }
+    }
+
+    #[inline]
+    const fn slot_out(slot_index: usize) -> Self {
+        Self {
+            field: TargetField::SlotOut,
+            slot_index,
+        }
+    }
+
+    #[inline]
+    const fn slot_fbmod(slot_index: usize) -> Self {
+        Self {
+            field: TargetField::SlotFbmod,
+            slot_index,
+        }
+    }
+
+    #[inline]
+    const fn tremolo() -> Self {
+        Self {
+            field: TargetField::Tremolo,
+            slot_index: 0,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
-struct _Opl3Writebuf {
+struct Opl3Writebuf {
     time: u64,
     reg: u16,
     data: u8,
 }
 
-#[derive(Debug)]
-struct _Opl3Slot {
+#[derive(Debug, Default)]
+struct Opl3Slot {
     ch_index: usize,
     out: i16,
     fbmod: i16,
@@ -140,41 +174,9 @@ struct _Opl3Slot {
     pg_phase_out: u16,
     slot_num: u8,
 }
-impl _Opl3Slot {
-    fn new() -> _Opl3Slot {
-        _Opl3Slot {
-            ch_index: 0,
-            out: 0,
-            fbmod: 0,
-            mod_: AudioSource::default(),
-            prout: 0,
-            eg_rout: 0,
-            eg_out: 0,
-            eg_gen: EnvelopeGenNum::Attack,
-            eg_ksl: 0,
-            trem: AudioSource::default(),
-            reg_vib: false,
-            reg_type: false,
-            reg_ksr: 0,
-            reg_mult: 0,
-            reg_ksl: 0,
-            reg_tl: 0,
-            reg_ar: 0,
-            reg_dr: 0,
-            reg_sl: 0,
-            reg_rr: 0,
-            reg_wf: 0,
-            key: 0,
-            pg_reset: 0,
-            pg_phase: 0,
-            pg_phase_out: 0,
-            slot_num: 0,
-        }
-    }
-}
 
-#[derive(Debug)]
-struct _Opl3Channel {
+#[derive(Debug, Default)]
+struct Opl3Channel {
     slot_indices: [usize; 2usize],
     pair_ch_index: usize,
     out: [AudioSource; 4usize],
@@ -193,33 +195,10 @@ struct _Opl3Channel {
     chd: u16,
     ch_num: u8,
 }
-impl _Opl3Channel {
-    fn new() -> _Opl3Channel {
-        _Opl3Channel {
-            slot_indices: [0, 0],
-            pair_ch_index: 0,
-            out: std::array::from_fn(|_| AudioSource::default()),
-            chtype: ChType::Op2,
-            f_num: 0,
-            f_num_reg: 0,
-            block: 0,
-            block_reg: 0,
-            fb: 0,
-            con: 0,
-            alg: 0,
-            ksv: 0,
-            cha: 0,
-            chb: 0,
-            chc: 0,
-            chd: 0,
-            ch_num: 0,
-        }
-    }
-}
 
 pub struct Opl3 {
-    channel: [_Opl3Channel; 18usize],
-    slot: [_Opl3Slot; 36usize],
+    channel: [Opl3Channel; 18usize],
+    slot: [Opl3Slot; 36usize],
     timer: u16,
     eg_timer: u64,
     eg_timerrem: u8,
@@ -250,7 +229,7 @@ pub struct Opl3 {
     writebuf_cur: u32,
     writebuf_last: u32,
     writebuf_lasttime: u64,
-    writebuf: [_Opl3Writebuf; OPL_WRITEBUF_SIZE as usize],
+    writebuf: [Opl3Writebuf; OPL_WRITEBUF_SIZE as usize],
     port: u16,
     sb_base_port: u16,
     // Timer state
@@ -281,8 +260,8 @@ impl Default for Opl3 {
 impl Opl3 {
     pub fn new() -> Opl3 {
         Opl3 {
-            channel: std::array::from_fn(|_| _Opl3Channel::new()),
-            slot: std::array::from_fn(|_| _Opl3Slot::new()),
+            channel: std::array::from_fn(|_| Opl3Channel::default()),
+            slot: std::array::from_fn(|_| Opl3Slot::default()),
             timer: 0,
             eg_timer: 0,
             eg_timerrem: 0,
@@ -313,7 +292,7 @@ impl Opl3 {
             writebuf_cur: 0,
             writebuf_last: 0,
             writebuf_lasttime: 0,
-            writebuf: std::array::from_fn(|_| _Opl3Writebuf::default()),
+            writebuf: std::array::from_fn(|_| Opl3Writebuf::default()),
             port: 0,
             sb_base_port: ADLIB_BASE_PORT,
             timer1_preset: 0,
@@ -614,42 +593,21 @@ impl Opl3 {
         };
         let alg = self.channel[ch_idx].alg;
         let chtype = self.channel[ch_idx].chtype;
+        let [s0, s1] = self.channel[ch_idx].slot_indices;
+
         if chtype == ChType::Drum {
             let ch_num = self.channel[ch_idx].ch_num;
             if ch_num == 7 || ch_num == 8 {
-                let dst_slot0 = self.channel[ch_idx].slot_indices[0];
-                let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                self.slot[dst_slot0].mod_ = AudioSource::default();
-                self.slot[dst_slot1].mod_ = AudioSource::default();
+                self.slot[s0].mod_ = AudioSource::zero();
+                self.slot[s1].mod_ = AudioSource::zero();
                 return;
             }
-            match alg & 0x01 {
-                0x00 => {
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                }
-                0x01 => {
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource::default();
-                }
-                _ => {}
-            }
+            self.slot[s0].mod_ = AudioSource::slot_fbmod(s0);
+            self.slot[s1].mod_ = if (alg & 0x01) == 0 {
+                AudioSource::slot_out(s0)
+            } else {
+                AudioSource::zero()
+            };
             return;
         }
         if (alg & 0x08) != 0 {
@@ -657,190 +615,76 @@ impl Opl3 {
         }
         if (alg & 0x04) != 0 {
             let pair_idx = self.channel[ch_idx].pair_ch_index;
-            self.channel[pair_idx].out[0] = AudioSource::default();
-            self.channel[pair_idx].out[1] = AudioSource::default();
-            self.channel[pair_idx].out[2] = AudioSource::default();
-            self.channel[pair_idx].out[3] = AudioSource::default();
+            let [p0, p1] = self.channel[pair_idx].slot_indices;
+            self.channel[pair_idx].out = [AudioSource::zero(); 4];
+            self.slot[p0].mod_ = AudioSource::slot_fbmod(p0);
             match alg & 0x03 {
                 0x00 => {
-                    let slot_index = self.channel[pair_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot1 = self.channel[pair_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[pair_idx].slot_indices[1];
-                    let dst_slot = self.channel[ch_idx].slot_indices[0];
-                    self.slot[dst_slot].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[1];
-                    self.channel[ch_idx].out[0] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    self.channel[ch_idx].out[1] = AudioSource::default();
-                    self.channel[ch_idx].out[2] = AudioSource::default();
-                    self.channel[ch_idx].out[3] = AudioSource::default();
+                    self.slot[p1].mod_ = AudioSource::slot_out(p0);
+                    self.slot[s0].mod_ = AudioSource::slot_out(p1);
+                    self.slot[s1].mod_ = AudioSource::slot_out(s0);
+                    self.channel[ch_idx].out = [
+                        AudioSource::slot_out(s1),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                    ];
                 }
                 0x01 => {
-                    let slot_index = self.channel[pair_idx].slot_indices[0];
-                    let dst_slot = slot_index;
-                    self.slot[dst_slot].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot = self.channel[pair_idx].slot_indices[1];
-                    self.slot[dst_slot].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let dst_slot0 = self.channel[ch_idx].slot_indices[0];
-                    self.slot[dst_slot0].mod_ = AudioSource::default();
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[pair_idx].slot_indices[1];
-                    self.channel[ch_idx].out[0] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[1];
-                    self.channel[ch_idx].out[1] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    self.channel[ch_idx].out[2] = AudioSource::default();
-                    self.channel[ch_idx].out[3] = AudioSource::default();
+                    self.slot[p1].mod_ = AudioSource::slot_out(p0);
+                    self.slot[s0].mod_ = AudioSource::zero();
+                    self.slot[s1].mod_ = AudioSource::slot_out(s0);
+                    self.channel[ch_idx].out = [
+                        AudioSource::slot_out(p1),
+                        AudioSource::slot_out(s1),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                    ];
                 }
                 0x02 => {
-                    let slot_index = self.channel[pair_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot1 = self.channel[pair_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource::default();
-                    let slot_index = self.channel[pair_idx].slot_indices[1];
-                    let dst_slot0 = self.channel[ch_idx].slot_indices[0];
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[pair_idx].slot_indices[0];
-                    self.channel[ch_idx].out[0] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[1];
-                    self.channel[ch_idx].out[1] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    self.channel[ch_idx].out[2] = AudioSource::default();
-                    self.channel[ch_idx].out[3] = AudioSource::default();
+                    self.slot[p1].mod_ = AudioSource::zero();
+                    self.slot[s0].mod_ = AudioSource::slot_out(p1);
+                    self.slot[s1].mod_ = AudioSource::slot_out(s0);
+                    self.channel[ch_idx].out = [
+                        AudioSource::slot_out(p0),
+                        AudioSource::slot_out(s1),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                    ];
                 }
                 0x03 => {
-                    let slot_index = self.channel[pair_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot1 = self.channel[pair_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource::default();
-                    let slot_index = self.channel[pair_idx].slot_indices[1];
-                    let dst_slot0 = self.channel[ch_idx].slot_indices[0];
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource::default();
-                    let slot_index = self.channel[pair_idx].slot_indices[0];
-                    self.channel[ch_idx].out[0] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    self.channel[ch_idx].out[1] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[1];
-                    self.channel[ch_idx].out[2] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    self.channel[ch_idx].out[3] = AudioSource::default();
+                    self.slot[p1].mod_ = AudioSource::zero();
+                    self.slot[s0].mod_ = AudioSource::slot_out(p1);
+                    self.slot[s1].mod_ = AudioSource::zero();
+                    self.channel[ch_idx].out = [
+                        AudioSource::slot_out(p0),
+                        AudioSource::slot_out(s0),
+                        AudioSource::slot_out(s1),
+                        AudioSource::zero(),
+                    ];
                 }
                 _ => {}
             }
         } else {
+            self.slot[s0].mod_ = AudioSource::slot_fbmod(s0);
             match alg & 0x01 {
                 0x00 => {
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[1];
-                    self.channel[ch_idx].out[0] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    self.channel[ch_idx].out[1] = AudioSource::default();
-                    self.channel[ch_idx].out[2] = AudioSource::default();
-                    self.channel[ch_idx].out[3] = AudioSource::default();
+                    self.slot[s1].mod_ = AudioSource::slot_out(s0);
+                    self.channel[ch_idx].out = [
+                        AudioSource::slot_out(s1),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                    ];
                 }
                 0x01 => {
-                    let slot_index = self.channel[ch_idx].slot_indices[0];
-                    let dst_slot0 = slot_index;
-                    self.slot[dst_slot0].mod_ = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotFbmod,
-                    };
-                    let dst_slot1 = self.channel[ch_idx].slot_indices[1];
-                    self.slot[dst_slot1].mod_ = AudioSource::default();
-                    self.channel[ch_idx].out[0] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    let slot_index = self.channel[ch_idx].slot_indices[1];
-                    self.channel[ch_idx].out[1] = AudioSource {
-                        slot_index,
-                        field: TargetField::SlotOut,
-                    };
-                    self.channel[ch_idx].out[2] = AudioSource::default();
-                    self.channel[ch_idx].out[3] = AudioSource::default();
+                    self.slot[s1].mod_ = AudioSource::zero();
+                    self.channel[ch_idx].out = [
+                        AudioSource::slot_out(s0),
+                        AudioSource::slot_out(s1),
+                        AudioSource::zero(),
+                        AudioSource::zero(),
+                    ];
                 }
                 _ => {}
             }
@@ -923,12 +767,9 @@ impl Opl3 {
     fn write_slot20(&mut self, slot_idx: usize, data: u8) {
         let slot = &mut self.slot[slot_idx];
         if ((data >> 7) & 0x01) != 0 {
-            slot.trem = AudioSource {
-                slot_index: 0,
-                field: TargetField::Tremolo,
-            };
+            slot.trem = AudioSource::tremolo();
         } else {
-            slot.trem = AudioSource::default();
+            slot.trem = AudioSource::zero();
         }
         slot.reg_vib = ((data >> 6) & 0x01) != 0;
         slot.reg_type = ((data >> 5) & 0x01) != 0;
@@ -1144,39 +985,17 @@ impl Opl3 {
     fn write_channel_c0(&mut self, ch_idx: usize, data: u8) {
         self.channel[ch_idx].fb = (data & 0x0e) >> 1;
         self.channel[ch_idx].con = data & 0x01;
-        let con = self.channel[ch_idx].con;
-        self.channel[ch_idx].alg = con;
         if self.newm {
-            let chtype = self.channel[ch_idx].chtype;
-            if chtype == ChType::Op4 {
-                let pair_idx = self.channel[ch_idx].pair_ch_index;
-                let pair_con = self.channel[pair_idx].con;
-                let con = self.channel[ch_idx].con;
-                self.channel[pair_idx].alg = 0x04 | (con << 1) | pair_con;
-                self.channel[ch_idx].alg = 0x08;
-                self.set_channel_alg(ch_idx, true);
-            } else if chtype == ChType::Op4_2 {
-                let pair_idx = self.channel[ch_idx].pair_ch_index;
-                let pair_con = self.channel[pair_idx].con;
-                let con = self.channel[ch_idx].con;
-                self.channel[ch_idx].alg = 0x04 | (pair_con << 1) | con;
-                self.channel[pair_idx].alg = 0x08;
-                self.set_channel_alg(ch_idx, false);
-            } else {
-                self.set_channel_alg(ch_idx, false);
-            }
-        } else {
-            self.set_channel_alg(ch_idx, false);
-        }
-        if self.newm {
+            self.channel_update_alg(ch_idx);
             self.channel[ch_idx].cha = if (data >> 4) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chb = if (data >> 5) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chc = if (data >> 6) & 0x01 != 0 { !0 } else { 0 };
             self.channel[ch_idx].chd = if (data >> 7) & 0x01 != 0 { !0 } else { 0 };
         } else {
-            let v = !0u16;
-            self.channel[ch_idx].cha = v;
-            self.channel[ch_idx].chb = v;
+            self.channel[ch_idx].alg = self.channel[ch_idx].con;
+            self.set_channel_alg(ch_idx, false);
+            self.channel[ch_idx].cha = !0;
+            self.channel[ch_idx].chb = !0;
             self.channel[ch_idx].chc = 0;
             self.channel[ch_idx].chd = 0;
         }

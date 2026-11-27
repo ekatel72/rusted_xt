@@ -36,7 +36,7 @@ pub struct VgaTimingRequest {
 
 pub struct Vga {
     core: VgaCore,
-    frame_buffer: &'static mut [u32],
+    frame_buffer: Vec<u32>,
     should_render: bool,
     should_blit: bool,
     cursor_blink_state: u8,
@@ -61,7 +61,6 @@ impl Default for Vga {
 impl Vga {
     pub fn new() -> Vga {
         let frame_buffer = vec![0u32; BUFFER_SIZE_Y * BUFFER_SIZE_X];
-        let frame_buffer: &'static mut [u32] = Box::leak(frame_buffer.into_boxed_slice());
         Vga {
             core: VgaCore::new(),
             frame_buffer,

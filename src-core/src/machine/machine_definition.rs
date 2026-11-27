@@ -87,7 +87,6 @@ impl Default for Machine {
     }
 }
 
-unsafe impl Send for Machine {}
 impl Machine {
     pub fn new() -> Machine {
         Machine {

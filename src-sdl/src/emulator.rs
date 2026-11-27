@@ -45,7 +45,7 @@ fn emulator_thread(
         let current_len = audio_ring.len();
         if current_len < AUDIO_SAMPLES_PER_VIDEO_FRAME {
             let padding = AUDIO_SAMPLES_PER_VIDEO_FRAME - current_len;
-            let _ = audio_ring.write(&vec![0.0f32; padding]);
+            let _ = audio_ring.write(&silence[..padding]);
         }
         framesync.wait_main_done();
     }
@@ -62,27 +62,13 @@ pub fn emulator_main() -> Result<()> {
     println!("A portable, open source 80186 PC emulator\n");
 
     let config_loader = ConfigLoader::load()?;
-    let machine_config = config_loader.machine_config();
-    let mut rom_data_list = Vec::new();
-    for cfg in machine_config.mem_configs.iter() {
-        rom_data_list.push(cfg.data.clone());
-    }
-    let _ = machine.init_machine_sdl(machine_config.clone(), rom_data_list);
-    let bios_disk = config_loader.bios_disk();
-    for disk_idx in 0..4 {
-        if bios_disk.inserted(disk_idx) {
-            let data = bios_disk.get_disk_data(disk_idx).unwrap();
-            let path = bios_disk.disk_ref(disk_idx).original_path.clone();
-            let _ = machine.insert_disk(disk_idx, &data, path);
-        }
-    }
-    machine.set_boot_drive(bios_disk.boot_drive() as u8);
+    let (machine_config, bios_disk, mouse_sensitivity) = config_loader.into_parts();
+    let _ = machine.init_machine_sdl(machine_config, bios_disk);
 
     let mut input_processor = InputProcessor::new();
     let max_cycles_per_sec = machine.max_cycles_per_sec();
     input_processor.set_max_cycles_per_sec(max_cycles_per_sec);
 
-    let mouse_sensitivity = config_loader.mouse_sensitivity();
     let context = sdl3::init().unwrap();
     let mut console = SdlConsole::new(title, context.clone(), mouse_sensitivity);
     let mut sdl_audio = SdlAudio::new();
@@ -135,8 +121,9 @@ pub fn emulator_main() -> Result<()> {
             }
         }
 
-        for evt in input_processor.events() {
-            input_events.lock().unwrap().push_back(evt);
+        let new_events = input_processor.events();
+        if !new_events.is_empty() {
+            input_events.lock().unwrap().extend(new_events);
         }
 
         match frame_rx.recv() {

@@ -1,5 +1,5 @@
 use crate::machine::modules::disk::BiosDisk;
-use crate::machine::{Machine, MachineConfig, MemoryType};
+use crate::machine::{Machine, MachineConfig};
 use crate::sync_state::{EmuInputEvent, FrameBuffer};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -22,19 +22,11 @@ impl EmuCore {
         }
     }
 
-    /// Initialize the machine with a custom `MachineConfig` and ROM data buffers.
     pub fn init_machine_sdl(
         &mut self,
-        mut config: MachineConfig,
-        rom_data_list: Vec<Option<Vec<u8>>>,
+        config: MachineConfig,
+        bios_disk: BiosDisk,
     ) -> Result<(), String> {
-        for (i, mem) in config.mem_configs.iter_mut().enumerate() {
-            if mem.memtype == MemoryType::Rom || mem.memtype == MemoryType::VideoRom {
-                mem.data = rom_data_list[i].clone();
-            }
-        }
-
-        let bios_disk = BiosDisk::new();
         self.inner.init(config, bios_disk);
         Ok(())
     }

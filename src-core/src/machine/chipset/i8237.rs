@@ -21,17 +21,14 @@ pub enum DmaEvent {
     Unmasked(u8),
 }
 
-pub type I8237PortRanges = (
-    ((PortsPair, PortsPair), (PortsPair, PortsPair)),
-    (PortsPair, PortsPair),
-);
+pub type I8237PortRanges = [(PortsPair, PortsPair); 3];
 
 #[derive(Debug, Default, Copy, Clone)]
 struct I8237Channel {
     page: u32,
     addr: u32,
     reloadaddr: u32,
-    addrinc: u32,
+    addrinc: i8,
     count: u16,
     reloadcount: u16,
     autoinit: u8,
@@ -42,12 +39,10 @@ struct I8237Channel {
 }
 
 impl I8237Channel {
-    fn new(addrinc: u32) -> I8237Channel {
-        if addrinc == 0 {
-            return I8237Channel::default();
-        }
+    fn new(is_16bit: bool) -> I8237Channel {
         I8237Channel {
             addrinc: 1,
+            is_16bit: u8::from(is_16bit),
             ..Default::default()
         }
     }
@@ -61,44 +56,34 @@ pub struct I8237A {
 
 impl I8237A {
     pub fn new() -> I8237A {
-        let mut i = I8237A {
-            chan: [
-                I8237Channel::new(1),
-                I8237Channel::new(1),
-                I8237Channel::new(1),
-                I8237Channel::new(1),
-                I8237Channel::new(1),
-                I8237Channel::new(0),
-                I8237Channel::new(0),
-                I8237Channel::new(0),
-            ],
+        I8237A {
+            chan: std::array::from_fn(|ch| I8237Channel::new(ch >= 5)),
             flipflop: [0; 2],
             pending_events: Vec::new(),
-        };
-        for item in i.chan.iter_mut().skip(5) {
-            item.is_16bit = 1;
-            item.addrinc = 1;
         }
-        i
     }
 
     pub fn port_ranges() -> I8237PortRanges {
         let start1: u16 = 0x00;
         let range1 = start1..(start1 + NUM_PORTS as u16);
-        let read8_pair1: PortsPair = (range1.clone(), PortsCalleeId::I8237ReadPort);
-        let write8_pair1: PortsPair = (range1, PortsCalleeId::I8237WritePort);
         let start2: u16 = 0x81;
         let range2 = start2..(start2 + (NUM_PORTS - 1) as u16);
-        let read8_pair2: PortsPair = (range2.clone(), PortsCalleeId::I8237ReadPage);
-        let write8_pair2: PortsPair = (range2, PortsCalleeId::I8237WritePage);
         let start3: u16 = 0xC0;
         let range3 = start3..(start3 + (NUM_PORTS * 2) as u16);
-        let read8_pair3: PortsPair = (range3.clone(), PortsCalleeId::I8237ReadPort);
-        let write8_pair3: PortsPair = (range3, PortsCalleeId::I8237WritePort);
-        (
-            ((read8_pair1, write8_pair1), (read8_pair2, write8_pair2)),
-            (read8_pair3, write8_pair3),
-        )
+        [
+            (
+                (range1.clone(), PortsCalleeId::I8237ReadPort),
+                (range1, PortsCalleeId::I8237WritePort),
+            ),
+            (
+                (range2.clone(), PortsCalleeId::I8237ReadPage),
+                (range2, PortsCalleeId::I8237WritePage),
+            ),
+            (
+                (range3.clone(), PortsCalleeId::I8237ReadPort),
+                (range3, PortsCalleeId::I8237WritePort),
+            ),
+        ]
     }
 
     pub fn is_channel_masked(&self, ch: u8) -> bool {
@@ -249,8 +234,7 @@ impl I8237A {
             0x0B => {
                 let idx = (value & 3) as usize + ch_offset;
                 self.chan[idx].autoinit = (value >> 4) & 1u8;
-                let base_inc: i32 = if value & 0x20 != 0 { -1 } else { 1 };
-                self.chan[idx].addrinc = base_inc as u32;
+                self.chan[idx].addrinc = if value & 0x20 != 0 { -1 } else { 1 };
             }
             0x0C => {
                 // Clear byte pointer flip-flop for this controller only

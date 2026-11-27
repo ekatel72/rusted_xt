@@ -18,6 +18,7 @@ pub const Y_TILESIZE: u16 = 24;
 pub const CHARMAP_SIZE: usize = 0x2000;
 
 const VRAM_SIZE: u32 = 0x40000;
+const TILE_BYTES: usize = X_TILESIZE as usize * Y_TILESIZE as usize;
 
 const CHARMAP_OFFSET: [u16; 8] = [
     0x0000, 0x4000, 0x8000, 0xc000, 0x2000, 0x6000, 0xa000, 0xe000,
@@ -171,10 +172,10 @@ struct Sequencer {
     chain_four: bool,
 }
 
-struct Tile(pub [u8; X_TILESIZE as usize * Y_TILESIZE as usize * 4]);
+struct Tile(pub [u8; TILE_BYTES]);
 impl Default for Tile {
     fn default() -> Self {
-        Self([0u8; X_TILESIZE as usize * Y_TILESIZE as usize * 4])
+        Self([0u8; TILE_BYTES])
     }
 }
 impl Deref for Tile {
@@ -195,7 +196,7 @@ pub struct TileUpdate {
     pub y: u16,
     pub width: u16,
     pub height: u16,
-    pub data: [u8; X_TILESIZE as usize * Y_TILESIZE as usize * 4],
+    pub data: [u8; TILE_BYTES],
 }
 
 pub struct CharMap(pub [u8; CHARMAP_SIZE * 2]);
@@ -357,136 +358,86 @@ impl VgaCore {
                         if self.s.y_doublescan {
                             line_compare >>= 1;
                         }
-                        for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
-                            let yti = yti as u16;
-                            for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
-                                let xti = xti as u16;
-                                if self.get_tile_updated(xti, yti) {
-                                    for r in 0..Y_TILESIZE {
-                                        let mut y = yc + r;
-                                        if self.s.y_doublescan {
-                                            y >>= 1;
-                                        }
-                                        let mut row_addr = (start_addr & 0xdfff)
-                                            .wrapping_add((y as u32 & 1) << 13);
-                                        row_addr = row_addr
-                                            .wrapping_add((320u32 / 4).wrapping_mul(y as u32 / 2));
-                                        for c in 0..X_TILESIZE {
-                                            let x = xc + c;
-                                            self.s.tile[(r * X_TILESIZE + c) as usize] = self
-                                                .get_vga_pixel(
-                                                    x,
-                                                    y,
-                                                    row_addr,
-                                                    line_compare,
-                                                    self.cs_visible,
-                                                );
-                                        }
-                                    }
-                                    self.set_tile_updated(xti, yti, false);
-                                    self.pending_tile_updates.push(TileUpdate {
-                                        x: xc,
-                                        y: yc,
-                                        width: X_TILESIZE,
-                                        height: Y_TILESIZE,
-                                        data: self.s.tile.0,
-                                    });
+                        let start_addr = start_addr & 0xdfff;
+                        self.render_dirty_tiles(i_width, i_height, false, |this, xc, yc| {
+                            for r in 0..Y_TILESIZE {
+                                let mut y = yc + r;
+                                if this.s.y_doublescan {
+                                    y >>= 1;
+                                }
+                                let mut row_addr = start_addr.wrapping_add((y as u32 & 1) << 13);
+                                row_addr =
+                                    row_addr.wrapping_add((320u32 / 4).wrapping_mul(y as u32 / 2));
+                                for c in 0..X_TILESIZE {
+                                    this.s.tile[(r * X_TILESIZE + c) as usize] = this
+                                        .get_vga_pixel(
+                                            xc + c,
+                                            y,
+                                            row_addr,
+                                            line_compare,
+                                            this.cs_visible,
+                                        );
                                 }
                             }
-                        }
+                        });
                     } else {
                         let line_compare = self.s.line_compare;
                         let v_repeat = self.y_scan_repeat();
-                        for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
-                            let yti = yti as u16;
-                            for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
-                                let xti = xti as u16;
-                                if cs_toggle || self.get_tile_updated(xti, yti) {
-                                    for r in 0..Y_TILESIZE {
-                                        let phys_y = yc + r;
-                                        let row_addr = if phys_y > line_compare {
-                                            let vram_row = (phys_y - line_compare - 1) / v_repeat;
-                                            (vram_row as u32)
-                                                .wrapping_mul(self.s.line_offset as u32)
-                                        } else {
-                                            let vram_row = phys_y / v_repeat;
-                                            start_addr.wrapping_add(
-                                                (vram_row as u32)
-                                                    .wrapping_mul(self.s.line_offset as u32),
-                                            )
-                                        };
-                                        for c in 0..X_TILESIZE {
-                                            let x = xc + c;
-                                            self.s.tile[(r * X_TILESIZE + c) as usize] = self
-                                                .get_vga_pixel(
-                                                    x,
-                                                    phys_y,
-                                                    row_addr,
-                                                    line_compare,
-                                                    self.cs_visible,
-                                                );
-                                        }
-                                    }
-                                    self.set_tile_updated(xti, yti, false);
-                                    self.pending_tile_updates.push(TileUpdate {
-                                        x: xc,
-                                        y: yc,
-                                        width: X_TILESIZE,
-                                        height: Y_TILESIZE,
-                                        data: self.s.tile.0,
-                                    });
+                        let line_offset = self.s.line_offset as u32;
+                        self.render_dirty_tiles(i_width, i_height, cs_toggle, |this, xc, yc| {
+                            for r in 0..Y_TILESIZE {
+                                let phys_y = yc + r;
+                                let row_addr = Self::split_screen_row_addr(
+                                    phys_y,
+                                    line_compare,
+                                    v_repeat,
+                                    start_addr,
+                                    line_offset,
+                                );
+                                for c in 0..X_TILESIZE {
+                                    this.s.tile[(r * X_TILESIZE + c) as usize] = this
+                                        .get_vga_pixel(
+                                            xc + c,
+                                            phys_y,
+                                            row_addr,
+                                            line_compare,
+                                            this.cs_visible,
+                                        );
                                 }
                             }
-                        }
+                        });
                     }
                 }
                 1 => {
                     let start_addr = start_addr.wrapping_shl(1);
-                    for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
-                        let yti = yti as u16;
-                        for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
-                            let xti = xti as u16;
-                            if self.get_tile_updated(xti, yti) {
-                                for r in 0..Y_TILESIZE {
-                                    let mut y = yc + r;
-                                    if self.s.y_doublescan {
-                                        y >>= 1;
-                                    }
-                                    for c in 0..X_TILESIZE {
-                                        let mut x = xc + c;
-                                        if self.s.x_dotclockdiv2 {
-                                            x >>= 1;
-                                        }
-                                        let mut byte_offset = (start_addr as usize).wrapping_add(
-                                            (320usize / 4).wrapping_mul(y as usize / 2),
-                                        );
-                                        byte_offset = byte_offset.wrapping_add(x as usize / 4);
-                                        byte_offset &= 0x1fff;
-                                        byte_offset =
-                                            byte_offset.wrapping_add((y as usize & 1) << 13);
-
-                                        let attribute = 6 - 2 * (x % 4);
-                                        byte_offset = ((byte_offset & !1).wrapping_shl(2))
-                                            | (byte_offset & 1);
-                                        let mut palette_reg_val =
-                                            (self.s.memory[byte_offset]) >> attribute;
-                                        palette_reg_val &= 3;
-                                        let dac_regno = self.s.attribute_ctrl.palette_reg
-                                            [palette_reg_val as usize];
-                                        self.s.tile[(r * X_TILESIZE + c) as usize] = dac_regno;
-                                    }
+                    self.render_dirty_tiles(i_width, i_height, false, |this, xc, yc| {
+                        for r in 0..Y_TILESIZE {
+                            let mut y = yc + r;
+                            if this.s.y_doublescan {
+                                y >>= 1;
+                            }
+                            for c in 0..X_TILESIZE {
+                                let mut x = xc + c;
+                                if this.s.x_dotclockdiv2 {
+                                    x >>= 1;
                                 }
-                                self.set_tile_updated(xti, yti, false);
-                                self.pending_tile_updates.push(TileUpdate {
-                                    x: xc,
-                                    y: yc,
-                                    width: X_TILESIZE,
-                                    height: Y_TILESIZE,
-                                    data: self.s.tile.0,
-                                });
+                                let mut byte_offset = (start_addr as usize)
+                                    .wrapping_add((320usize / 4).wrapping_mul(y as usize / 2));
+                                byte_offset = byte_offset.wrapping_add(x as usize / 4);
+                                byte_offset &= 0x1fff;
+                                byte_offset = byte_offset.wrapping_add((y as usize & 1) << 13);
+
+                                let attribute = 6 - 2 * (x % 4);
+                                byte_offset =
+                                    ((byte_offset & !1).wrapping_shl(2)) | (byte_offset & 1);
+                                let mut palette_reg_val = (this.s.memory[byte_offset]) >> attribute;
+                                palette_reg_val &= 3;
+                                let dac_regno =
+                                    this.s.attribute_ctrl.palette_reg[palette_reg_val as usize];
+                                this.s.tile[(r * X_TILESIZE + c) as usize] = dac_regno;
                             }
                         }
-                    }
+                    });
                 }
                 2 | 3 => {
                     let line_compare = self.s.line_compare;
@@ -497,124 +448,74 @@ impl VgaCore {
                         }
                         let line_offset = self.s.line_offset as u32;
                         let start_addr = start_addr.wrapping_shl(2);
-
-                        for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
-                            let yti = yti as u16;
-                            for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
-                                let xti = xti as u16;
-                                if self.get_tile_updated(xti, yti) {
-                                    for r in 0..Y_TILESIZE {
-                                        let phys_y = yc + r;
-                                        let row_addr = if phys_y > line_compare {
-                                            let vram_row = (phys_y - line_compare - 1) / v_repeat;
-                                            (vram_row as u32).wrapping_mul(line_offset)
-                                        } else {
-                                            let vram_row = phys_y / v_repeat;
-                                            start_addr.wrapping_add(
-                                                (vram_row as u32).wrapping_mul(line_offset),
-                                            )
-                                        };
-                                        for c in 0..X_TILESIZE {
-                                            let x = (xc + c) >> 1;
-                                            let byte_offset = ((row_addr as usize)
-                                                .wrapping_add(x as usize))
-                                                & 0xffff;
-                                            let color: u8 = self.s.memory[byte_offset];
-                                            self.s.tile[(r * X_TILESIZE + c) as usize] = color;
-                                        }
-                                    }
-                                    self.set_tile_updated(xti, yti, false);
-                                    self.pending_tile_updates.push(TileUpdate {
-                                        x: xc,
-                                        y: yc,
-                                        width: X_TILESIZE,
-                                        height: Y_TILESIZE,
-                                        data: self.s.tile.0,
-                                    });
+                        self.render_dirty_tiles(i_width, i_height, false, |this, xc, yc| {
+                            for r in 0..Y_TILESIZE {
+                                let phys_y = yc + r;
+                                let row_addr = Self::split_screen_row_addr(
+                                    phys_y,
+                                    line_compare,
+                                    v_repeat,
+                                    start_addr,
+                                    line_offset,
+                                );
+                                for c in 0..X_TILESIZE {
+                                    let x = (xc + c) >> 1;
+                                    let byte_offset =
+                                        ((row_addr as usize).wrapping_add(x as usize)) & 0xffff;
+                                    let color: u8 = this.s.memory[byte_offset];
+                                    this.s.tile[(r * X_TILESIZE + c) as usize] = color;
                                 }
                             }
-                        }
+                        });
                     } else if (self.s.crtc.reg[0x17] & 0x40) != 0 {
                         let line_offset = (self.s.line_offset as u32).wrapping_shl(2);
                         let start_addr = start_addr.wrapping_shl(2);
-                        for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
-                            let yti = yti as u16;
-                            for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
-                                let xti = xti as u16;
-                                if self.get_tile_updated(xti, yti) {
-                                    for r in 0..Y_TILESIZE {
-                                        let phys_y = yc + r;
-                                        let mut h_panning: u8 =
-                                            self.s.attribute_ctrl.horiz_pel_panning / 2;
-                                        let row_addr = if phys_y > line_compare {
-                                            if self.s.attribute_ctrl.mode_ctrl.pixel_panning_compat
-                                            {
-                                                h_panning = 0;
-                                            }
-                                            let vram_row = (phys_y - line_compare - 1) / v_repeat;
-                                            (vram_row as u32).wrapping_mul(line_offset)
-                                        } else {
-                                            let vram_row = phys_y / v_repeat;
-                                            start_addr.wrapping_add(
-                                                (vram_row as u32).wrapping_mul(line_offset),
-                                            )
-                                        };
-                                        for c in 0..X_TILESIZE {
-                                            let mut x = (xc.wrapping_add(c)) >> 1;
-                                            x = x.wrapping_add(h_panning as u16);
-                                            let byte_offset = ((row_addr as usize)
-                                                .wrapping_add(x as usize))
-                                                & 0x3ffff;
-                                            let color = self.s.memory[byte_offset];
-                                            self.s.tile[(r * X_TILESIZE + c) as usize] = color;
-                                        }
-                                    }
-                                    self.set_tile_updated(xti, yti, false);
-                                    self.pending_tile_updates.push(TileUpdate {
-                                        x: xc,
-                                        y: yc,
-                                        width: X_TILESIZE,
-                                        height: Y_TILESIZE,
-                                        data: self.s.tile.0,
-                                    });
+                        self.render_dirty_tiles(i_width, i_height, false, |this, xc, yc| {
+                            for r in 0..Y_TILESIZE {
+                                let phys_y = yc + r;
+                                let mut h_panning: u8 = this.s.attribute_ctrl.horiz_pel_panning / 2;
+                                let row_addr = Self::split_screen_row_addr(
+                                    phys_y,
+                                    line_compare,
+                                    v_repeat,
+                                    start_addr,
+                                    line_offset,
+                                );
+                                if phys_y > line_compare
+                                    && this.s.attribute_ctrl.mode_ctrl.pixel_panning_compat
+                                {
+                                    h_panning = 0;
+                                }
+                                for c in 0..X_TILESIZE {
+                                    let mut x = (xc.wrapping_add(c)) >> 1;
+                                    x = x.wrapping_add(h_panning as u16);
+                                    let byte_offset =
+                                        ((row_addr as usize).wrapping_add(x as usize)) & 0x3ffff;
+                                    let color = this.s.memory[byte_offset];
+                                    this.s.tile[(r * X_TILESIZE + c) as usize] = color;
                                 }
                             }
-                        }
+                        });
                     } else {
                         log::trace!("256-color word mode untested");
                         let line_offset = self.s.line_offset as u32;
-                        for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
-                            let yti = yti as u16;
-                            for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
-                                let xti = xti as u16;
-                                if self.get_tile_updated(xti, yti) {
-                                    for r in 0..Y_TILESIZE {
-                                        let phys_y = yc + r;
-                                        let vram_row = phys_y / v_repeat;
-                                        let row_addr = start_addr.wrapping_add(
-                                            (vram_row as u32).wrapping_mul(line_offset),
-                                        );
-                                        for c in 0..X_TILESIZE {
-                                            let x = (xc + c) >> 1;
-                                            let byte_offset = (((row_addr as usize)
-                                                .wrapping_add((x as usize & !1).wrapping_shl(1)))
-                                                | (x as usize & 1))
-                                                & self.s.vgamem_mask as usize;
-                                            let color = self.s.memory[byte_offset];
-                                            self.s.tile[(r * X_TILESIZE + c) as usize] = color;
-                                        }
-                                    }
-                                    self.set_tile_updated(xti, yti, false);
-                                    self.pending_tile_updates.push(TileUpdate {
-                                        x: xc,
-                                        y: yc,
-                                        width: X_TILESIZE,
-                                        height: Y_TILESIZE,
-                                        data: self.s.tile.0,
-                                    });
+                        self.render_dirty_tiles(i_width, i_height, false, |this, xc, yc| {
+                            for r in 0..Y_TILESIZE {
+                                let phys_y = yc + r;
+                                let vram_row = phys_y / v_repeat;
+                                let row_addr = start_addr
+                                    .wrapping_add((vram_row as u32).wrapping_mul(line_offset));
+                                for c in 0..X_TILESIZE {
+                                    let x = (xc + c) >> 1;
+                                    let byte_offset = (((row_addr as usize)
+                                        .wrapping_add((x as usize & !1).wrapping_shl(1)))
+                                        | (x as usize & 1))
+                                        & this.s.vgamem_mask as usize;
+                                    let color = this.s.memory[byte_offset];
+                                    this.s.tile[(r * X_TILESIZE + c) as usize] = color;
                                 }
                             }
-                        }
+                        });
                     }
                 }
                 _ => {
@@ -627,16 +528,7 @@ impl VgaCore {
             if (self.s.crtc.reg[0x08] & 0x60) > 0 {
                 log::error!("byte panning not implemented yet");
             }
-            let vde: u32 = self.s.vertical_display_end as u32;
-            let mut msl: u8 = self.s.crtc.reg[0x09] & 0x1f;
-            let mut cols: u32 = (self.s.crtc.reg[1] as u32).wrapping_add(1);
-            if (cols == 1) || (msl == 0) {
-                cols = 80;
-                msl = 15;
-            }
-            if (msl == 1) && (vde == 399) {
-                msl = 3;
-            }
+            let (cols, msl, vde) = self.compute_text_geometry();
             let mut c_width: u32 = if (self.s.sequencer.reg1 & 0x01) == 1 {
                 8
             } else {
@@ -691,285 +583,31 @@ impl VgaCore {
             return ret;
         }
 
-        match address {
-            0x03ca => {
-                /* Feature Control */
-                let ret = self.s.feature_control;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, ret);
-                ret
-            }
-            0x03ba | 0x03da => {
-                /* Input Status 1 (monochrome) | (color) */
-                let mut retval = 0;
-                let display_usec = self.display_usec_interp() % self.s.vtotal_usec.max(1) as u64;
-                if (display_usec >= self.s.vrstart_usec as u64)
-                    && (display_usec <= self.s.vrend_usec as u64)
-                {
-                    retval |= 0x08;
-                }
-                if display_usec >= self.s.vblank_usec as u64 {
-                    retval |= 0x01;
-                } else {
-                    let line_usec = display_usec % self.s.htotal_usec.max(1) as u64;
-                    if (line_usec >= self.s.hbstart_usec as u64)
-                        && (line_usec <= self.s.hbend_usec as u64)
-                    {
-                        retval |= 0x01;
-                    }
-                }
-                self.s.attribute_ctrl.flip_flop = false;
-                retval
-            }
-            0x03c0 => {
-                if !self.s.attribute_ctrl.flip_flop {
-                    let vid_enabled = self.s.attribute_ctrl.video_enabled as u8;
-                    let retval = vid_enabled << 5 | self.s.attribute_ctrl.address;
-                    log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                    retval
-                } else {
-                    log::error!("io read: 0x3c0: flip_flop != false");
-                    0
-                }
-            }
-            0x03c1 => {
-                match self.s.attribute_ctrl.address {
-                    0x00..=0x0f => {
-                        let retval = self.s.attribute_ctrl.palette_reg
-                            [self.s.attribute_ctrl.address as usize];
-                        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                        retval
-                    }
-                    0x10 => {
-                        /* mode control register */
-                        let retval = (self.s.attribute_ctrl.mode_ctrl.graphics_alpha as u8)
-                            | (self.s.attribute_ctrl.mode_ctrl.display_type as u8) << 1
-                            | (self.s.attribute_ctrl.mode_ctrl.enable_line_graphics as u8) << 2
-                            | (self.s.attribute_ctrl.mode_ctrl.blink_intensity as u8) << 3
-                            | (self.s.attribute_ctrl.mode_ctrl.pixel_panning_compat as u8) << 5
-                            | (self.s.attribute_ctrl.mode_ctrl.pixel_clock_select as u8) << 6
-                            | (self.s.attribute_ctrl.mode_ctrl.internal_palette_size as u8) << 7;
-                        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                        retval
-                    }
-                    0x11 => {
-                        /* overscan color register */
-                        let retval = self.s.attribute_ctrl.overscan_color;
-                        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                        retval
-                    }
-                    0x12 => {
-                        /* color plane enable */
-                        let retval = self.s.attribute_ctrl.color_plane_enable;
-                        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                        retval
-                    }
-                    0x13 => {
-                        /* horizontal PEL panning register */
-                        let retval = self.s.attribute_ctrl.horiz_pel_panning;
-                        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                        retval
-                    }
-                    0x14 => {
-                        /* color select register */
-                        let retval = self.s.attribute_ctrl.color_select;
-                        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                        retval
-                    }
-                    _ => {
-                        log::info!(
-                            "io read: 0x3c1: unknown register 0x{:02X}",
-                            self.s.attribute_ctrl.address
-                        );
-                        0
-                    }
-                }
-            }
-            0x03c2 => {
-                /* Input Status 0 */
-                // Bit 4: switch sense (1 = monitor matches selected clock)
-                let retval = 0x10;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c3 => {
-                /* VGA Enable Register */
-                let retval = self.s.vga_enabled as u8;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c4 => {
-                /* Sequencer Index Register */
-                let retval = self.s.sequencer.index;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c5 => {
-                /* Sequencer Registers 00..04 */
-                let retval = match self.s.sequencer.index {
-                    0 => {
-                        /* sequencer: reset */
-                        log::trace!("io read 0x3c5: sequencer reset");
-                        self.s.sequencer.reset1 as u8 | (self.s.sequencer.reset2 as u8) << 1
-                    }
-                    1 => {
-                        /* sequencer: clocking mode */
-                        log::trace!("io read 0x3c5: sequencer clocking mode");
-                        self.s.sequencer.reg1
-                    }
-                    2 => {
-                        /* sequencer: map mask register */
-                        self.s.sequencer.map_mask
-                    }
-                    3 => {
-                        /* sequencer: character map select register */
-                        self.s.sequencer.char_map_select
-                    }
-                    4 => {
-                        /* sequencer: memory mode register */
-                        ((self.s.sequencer.extended_mem as u16) << 1
-                            | (self.s.sequencer.odd_even_dis as u16) << 2
-                            | (self.s.sequencer.chain_four as u16) << 3)
-                            as u8
-                    }
-                    _ => {
-                        log::debug!("io read 0x3c5: index {} unhandled", self.s.sequencer.index);
-                        0
-                    }
-                };
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c6 => {
-                /* PEL mask ??? */
-                let retval = self.s.pel.mask;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c7 => {
-                /* DAC state, read = 11b, write = 00b */
-                let retval = self.s.pel.dac_state;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c8 => {
-                /* PEL address write mode */
-                let retval = self.s.pel.write_data_register;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03c9 => {
-                /* PEL Data Register, colors 00..FF */
-                let retval = if self.s.pel.dac_state == 0x03 {
-                    let retval = match self.s.pel.read_data_cycle {
-                        0 => self.s.pel.data[self.s.pel.read_data_register as usize].red,
-                        1 => self.s.pel.data[self.s.pel.read_data_register as usize].green,
-                        2 => self.s.pel.data[self.s.pel.read_data_register as usize].blue,
-                        _ => 0,
-                    };
-                    self.s.pel.read_data_cycle += 1;
-                    if self.s.pel.read_data_cycle >= 3 {
-                        self.s.pel.read_data_cycle = 0;
-                        self.s.pel.read_data_register =
-                            self.s.pel.read_data_register.wrapping_add(1);
-                    }
-                    retval
-                } else {
-                    0x3f
-                };
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03cc => {
-                /* Miscellaneous Output / Graphics 1 Position ??? */
-                let retval = (self.s.misc_output.color_emulation as u8)
-                    | (self.s.misc_output.enable_ram as u8) << 1
-                    | (self.s.misc_output.clock_select & 0x03) << 2
-                    | (self.s.misc_output.select_high_bank as u8) << 5
-                    | (self.s.misc_output.horiz_sync_pol as u8) << 6
-                    | (self.s.misc_output.vert_sync_pol as u8) << 7;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03ce => {
-                /* Graphics Controller Index Register */
-                let retval = self.s.graphics_ctrl.index;
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03cf => {
-                /* Graphics Controller Registers 00..08 */
-                let retval: u8 = match self.s.graphics_ctrl.index {
-                    0 => self.s.graphics_ctrl.set_reset,        /* Set/Reset */
-                    1 => self.s.graphics_ctrl.enable_set_reset, /* Enable Set/Reset */
-                    2 => self.s.graphics_ctrl.color_compare,    /* Color Compare */
-                    3 => {
-                        /* Data Rotate */
-                        (self.s.graphics_ctrl.raster_op & 0x03) << 3
-                            | (self.s.graphics_ctrl.data_rotate & 0x07)
-                    }
-                    4 => self.s.graphics_ctrl.read_map_select, /* Read Map Select */
-                    5 => {
-                        /* Mode */
-                        let retval = (self.s.graphics_ctrl.shift_reg & 0x03) << 5
-                            | (self.s.graphics_ctrl.odd_even as u8) << 4
-                            | ((self.s.graphics_ctrl.read_mode & 0x01) as u8) << 3
-                            | (self.s.graphics_ctrl.write_mode & 0x03);
-
-                        #[cfg(debug_assertions)]
-                        if self.s.graphics_ctrl.odd_even || self.s.graphics_ctrl.shift_reg != 0 {
-                            log::trace!("io read 0x3cf: reg 05 = 0x{:02X}", retval);
-                        }
-                        retval
-                    }
-                    6 => {
-                        /* Miscellaneous */
-                        (self.s.graphics_ctrl.memory_mapping & 0x03) << 2
-                            | (self.s.graphics_ctrl.chain_odd_even as u8) << 1
-                            | (self.s.graphics_ctrl.graphics_alpha as u8)
-                    }
-                    7 => {
-                        /* Color Don't Care */
-                        self.s.graphics_ctrl.color_dont_care
-                    }
-                    8 => {
-                        /* Bit Mask */
-                        self.s.graphics_ctrl.bitmask
-                    }
-                    _ => {
-                        log::debug!(
-                            "io read: 0x3cf: index {} unhandled",
-                            self.s.graphics_ctrl.index
-                        );
-                        0
-                    }
-                };
-                log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
-                retval
-            }
-            0x03b4 | 0x03d4 => {
-                /* CRTC Index Register (monochrome) | (color) */
-                self.s.crtc.address
-            }
-            0x03b5 | 0x03d5 => {
-                /* CRTC Registers (monochrome) | (color) */
-                if self.s.crtc.address == 0x22 {
-                    return self.s.graphics_ctrl.latch
-                        [self.s.graphics_ctrl.read_map_select as usize];
-                }
-                if self.s.crtc.address > 0x18 {
-                    log::trace!(
-                        "io read: invalid CRTC register 0x{:02X}",
-                        self.s.crtc.address
-                    );
-                    return 0;
-                }
-                self.s.crtc.reg[self.s.crtc.address as usize]
-            }
+        let retval = match address {
+            0x03ba | 0x03da => return self.read_input_status1(),
+            0x03b4 | 0x03d4 => return self.s.crtc.address,
+            0x03b5 | 0x03d5 => return self.read_crtc_data(),
+            0x03c0 => self.read_attr_index(),
+            0x03c1 => self.read_attr_data(),
+            0x03c2 => 0x10,
+            0x03c3 => self.s.vga_enabled as u8,
+            0x03c4 => self.s.sequencer.index,
+            0x03c5 => self.read_sequencer_data(),
+            0x03c6 => self.s.pel.mask,
+            0x03c7 => self.s.pel.dac_state,
+            0x03c8 => self.s.pel.write_data_register,
+            0x03c9 => self.read_pel_data(),
+            0x03ca => self.s.feature_control,
+            0x03cc => self.read_misc_output(),
+            0x03ce => self.s.graphics_ctrl.index,
+            0x03cf => self.read_graphics_ctrl_data(),
             _ => {
                 log::info!("io read from vga port 0x{:04X}", address);
-                0
+                return 0;
             }
-        }
+        };
+        log::trace!("8-bit read from 0x{:04X} = 0x{:02X}", address, retval);
+        retval
     }
 
     pub fn write(&mut self, address: u32, value: u8) {
@@ -981,401 +619,42 @@ impl VgaCore {
             return;
         }
 
-        let mut needs_update = false;
-        match address {
-            0x03c0 => {
-                /* Attribute Controller */
-                if !self.s.attribute_ctrl.flip_flop {
-                    /* address mode */
-                    let prev_video_enabled = self.s.attribute_ctrl.video_enabled;
-                    self.s.attribute_ctrl.video_enabled = ((value >> 5) & 0x01) != 0;
-                    self.s.attribute_ctrl.address = value & 0x1f;
-                    if !self.s.attribute_ctrl.video_enabled && prev_video_enabled {
-                    } else if self.s.attribute_ctrl.video_enabled && !prev_video_enabled {
-                        needs_update = true;
-                    }
-                } else {
-                    /* data-write mode */
-                    let ctrl_addr = self.s.attribute_ctrl.address as usize;
-                    match ctrl_addr {
-                        0x00..=0x0f => {
-                            if value != self.s.attribute_ctrl.palette_reg[ctrl_addr] {
-                                self.s.attribute_ctrl.palette_reg[ctrl_addr] = value;
-                                self.palette_dirty = true;
-                                needs_update = true;
-                            }
-                        }
-                        0x10 => {
-                            // mode control register
-                            let prev_line_graphics =
-                                self.s.attribute_ctrl.mode_ctrl.enable_line_graphics;
-                            let prev_int_pal_size =
-                                self.s.attribute_ctrl.mode_ctrl.internal_palette_size;
-                            self.s.attribute_ctrl.mode_ctrl.graphics_alpha = (value & 0x01) != 0;
-                            self.s.attribute_ctrl.mode_ctrl.display_type =
-                                ((value >> 1) & 0x01) != 0;
-                            self.s.attribute_ctrl.mode_ctrl.enable_line_graphics =
-                                ((value >> 2) & 0x01) != 0;
-                            self.s.attribute_ctrl.mode_ctrl.blink_intensity =
-                                ((value >> 3) & 0x01) != 0;
-                            self.s.attribute_ctrl.mode_ctrl.pixel_panning_compat =
-                                ((value >> 5) & 0x01) != 0;
-                            self.s.attribute_ctrl.mode_ctrl.pixel_clock_select =
-                                ((value >> 6) & 0x01) != 0;
-                            self.s.attribute_ctrl.mode_ctrl.internal_palette_size =
-                                ((value >> 7) & 0x01) != 0;
-                            if (((value >> 2) & 0x01) != 0) != prev_line_graphics {
-                                self.s.vga_mem_updated |= 4;
-                            }
-                            if (((value >> 7) & 0x01) != 0) != prev_int_pal_size {
-                                self.palette_dirty = true;
-                                needs_update = true;
-                            }
-                        }
-                        0x11 => {
-                            // Overscan Color Register
-                            self.s.attribute_ctrl.overscan_color = value & 0x3f;
-                        }
-                        0x12 => {
-                            // Color Plane Enable Register
-                            self.s.attribute_ctrl.color_plane_enable = value & 0x0f;
-                            needs_update = true;
-                        }
-                        0x13 => {
-                            // Horizontal Pixel Panning Register
-                            self.s.attribute_ctrl.horiz_pel_panning = value & 0x0f;
-                            needs_update = true;
-                        }
-                        0x14 => {
-                            // Color Select Register
-                            self.s.attribute_ctrl.color_select = value & 0x0f;
-                            self.palette_dirty = true;
-                            needs_update = true;
-                        }
-                        _ => {
-                            log::debug!(
-                                "io write 0x3c0: data-write mode 0x{:02X}",
-                                self.s.attribute_ctrl.address
-                            );
-                        }
-                    }
-                }
-                self.s.attribute_ctrl.flip_flop = !self.s.attribute_ctrl.flip_flop;
-            }
+        let needs_update = match address {
+            0x03c0 => self.write_attr_ctrl(value),
             0x03c2 => {
-                // Miscellaneous Output Register
-                self.s.misc_output.color_emulation = (value & 0x01) != 0;
-                self.s.misc_output.enable_ram = ((value >> 1) & 0x01) != 0;
-                self.s.misc_output.clock_select = (value >> 2) & 0x03;
-                self.s.misc_output.select_high_bank = ((value >> 5) & 0x01) != 0;
-                self.s.misc_output.horiz_sync_pol = ((value >> 6) & 0x01) != 0;
-                self.s.misc_output.vert_sync_pol = ((value >> 7) & 0x01) != 0;
-                self.calculate_retrace_timing();
+                self.write_misc_output(value);
+                false
             }
             0x03c3 => {
-                // VGA enable
-                let enabled = (value & 0x01) != 0;
-                self.s.vga_enabled = enabled;
+                self.s.vga_enabled = (value & 0x01) != 0;
+                false
             }
             0x03c4 => {
-                /* Sequencer Index Register */
-                #[cfg(debug_assertions)]
-                if value > 4 {
-                    log::debug!("io write 3c4: value > 4");
-                }
-                self.s.sequencer.index = value;
+                self.write_sequencer_index(value);
+                false
             }
-            0x03c5 => {
-                /* Sequencer Registers 00..04 */
-                match self.s.sequencer.index {
-                    0 => {
-                        /* sequencer: reset */
-                        if self.s.sequencer.reset1 && ((value & 0x01) == 0) {
-                            self.s.sequencer.char_map_select = 0;
-                            self.s.charmap_address1 = 0;
-                            self.s.charmap_address2 = 0;
-                            self.s.vga_mem_updated |= 4;
-                        }
-                        self.s.sequencer.reset1 = (value & 0x01) != 0;
-                        self.s.sequencer.reset2 = ((value >> 1) & 0x01) != 0;
-                    }
-                    1 => {
-                        /* sequencer: clocking mode */
-                        let new_reg1 = value & 0x3d;
-                        let changed = ((new_reg1 ^ self.s.sequencer.reg1) & 0x29) != 0;
-                        self.s.sequencer.reg1 = new_reg1;
-                        if changed {
-                            self.s.x_dotclockdiv2 = (new_reg1 & 0x08) > 0;
-                            self.calculate_retrace_timing();
-                            needs_update = true;
-                        }
-                    }
-                    2 => {
-                        /* sequencer: map mask register */
-                        self.s.sequencer.map_mask = value & 0x0f;
-                    }
-                    3 => {
-                        /* sequencer: character map select register */
-                        self.s.sequencer.char_map_select = value & 0x3f;
-                        let mut charmap1 = value & 0x13;
-                        if charmap1 > 3 {
-                            charmap1 = (charmap1 & 3) + 4;
-                        }
-                        let mut charmap2 = (value & 0x2C) >> 2;
-                        if charmap2 > 3 {
-                            charmap2 = (charmap2 & 3) + 4;
-                        }
-                        if self.s.crtc.reg[0x09] > 0 {
-                            self.s.charmap_address1 = CHARMAP_OFFSET[charmap1 as usize];
-                            self.s.charmap_address2 = CHARMAP_OFFSET[charmap2 as usize];
-                            self.s.vga_mem_updated |= 4;
-                        }
-                    }
-                    4 => {
-                        /* sequencer: memory mode register */
-                        self.s.sequencer.extended_mem = ((value >> 1) & 0x01) != 0;
-                        self.s.sequencer.odd_even_dis = ((value >> 2) & 0x01) != 0;
-                        self.s.sequencer.chain_four = ((value >> 3) & 0x01) != 0;
-                    }
-                    _ => {
-                        log::debug!(
-                            "io write 0x3c5: index 0x{:02X} unhandled",
-                            self.s.sequencer.index
-                        );
-                    }
-                }
-            }
-            0x03c6 => {
-                /* PEL mask */
-                if value != self.s.pel.mask {
-                    self.s.pel.mask = value;
-                    self.palette_dirty = true;
-                    needs_update = true;
-                }
-            }
-            0x03c7 => {
-                // PEL address, read mode
-                self.s.pel.read_data_register = value;
-                self.s.pel.read_data_cycle = 0;
-                self.s.pel.dac_state = 0x03;
-            }
-            0x03c8 => {
-                /* PEL address write mode */
-                self.s.pel.write_data_register = value;
-                self.s.pel.write_data_cycle = 0;
-                self.s.pel.dac_state = 0x00;
-            }
-            0x03c9 => {
-                /* PEL Data Register, colors 00..FF (6-bit DAC values) */
-                let idx = self.s.pel.write_data_register as usize;
-                let v = value & 0x3f;
-                match self.s.pel.write_data_cycle {
-                    0 => self.s.pel.data[idx].red = v,
-                    1 => self.s.pel.data[idx].green = v,
-                    2 => {
-                        self.s.pel.data[idx].blue = v;
-                        self.palette_dirty = true;
-                    }
-                    _ => {}
-                }
-                self.s.pel.write_data_cycle += 1;
-                if self.s.pel.write_data_cycle >= 3 {
-                    self.s.pel.write_data_cycle = 0;
-                    self.s.pel.write_data_register = self.s.pel.write_data_register.wrapping_add(1);
-                }
-            }
-            0x03ca => {} /* Graphics 2 Position (EGA) */
-            0x03cc => {} /* Graphics 1 Position (EGA) */
+            0x03c5 => self.write_sequencer_data(value),
+            0x03c6..=0x03c9 => self.write_pel(address, value),
+            0x03ca | 0x03cc => false,
             0x03cd => {
                 log::debug!("io write to 0x3cd = 0x{:02X}", value);
+                false
             }
             0x03ce => {
-                /* Graphics Controller Index Register */
-                #[cfg(debug_assertions)]
-                if value > 0x08 {
-                    log::debug!("io write: 0x3ce: value > 8");
-                }
-                self.s.graphics_ctrl.index = value;
+                self.write_graphics_ctrl_index(value);
+                false
             }
-            0x03cf => {
-                /* Graphics Controller Registers 00..08 */
-                match self.s.graphics_ctrl.index {
-                    0 => self.s.graphics_ctrl.set_reset = value & 0x0f, /* Set/Reset */
-                    1 => self.s.graphics_ctrl.enable_set_reset = value & 0x0f, /* Enable Set/Reset */
-                    2 => self.s.graphics_ctrl.color_compare = value & 0x0f,    /* Color Compare */
-                    3 => {
-                        /* Data Rotate */
-                        self.s.graphics_ctrl.data_rotate = value & 0x07;
-                        self.s.graphics_ctrl.raster_op = (value >> 3) & 0x03;
-                    }
-                    4 => self.s.graphics_ctrl.read_map_select = value & 0x03, /* Read Map Select */
-                    5 => {
-                        /* Mode */
-                        self.s.graphics_ctrl.write_mode = value & 0x03;
-                        self.s.graphics_ctrl.read_mode = ((value >> 3) & 0x01) as u32;
-                        self.s.graphics_ctrl.odd_even = ((value >> 4) & 0x01) != 0;
-                        self.s.graphics_ctrl.shift_reg = (value >> 5) & 0x03;
-                        #[cfg(debug_assertions)]
-                        {
-                            if self.s.graphics_ctrl.odd_even {
-                                log::debug!("io write: 0x3cf: mode reg: value = 0x{:02X}", value);
-                            }
-                            if self.s.graphics_ctrl.shift_reg != 0 {
-                                log::debug!("io write: 0x3cf: mode reg: value = 0x{:02X}", value);
-                            }
-                        }
-                    }
-                    6 => {
-                        /* Miscellaneous */
-                        let prev_graphics_alpha = self.s.graphics_ctrl.graphics_alpha;
-                        let prev_memory_mapping = self.s.graphics_ctrl.memory_mapping;
-                        self.s.graphics_ctrl.graphics_alpha = (value & 0x01) != 0;
-                        self.s.graphics_ctrl.chain_odd_even = ((value >> 1) & 0x01) != 0;
-                        self.s.graphics_ctrl.memory_mapping = (value >> 2) & 0x03;
-                        if prev_memory_mapping != self.s.graphics_ctrl.memory_mapping {
-                            needs_update = true;
-                        }
-                        if prev_graphics_alpha != self.s.graphics_ctrl.graphics_alpha {
-                            needs_update = true;
-                            self.s.text_buffer_update = true;
-                            self.s.last_xres = 0;
-                            self.s.last_yres = 0;
-                        }
-                    }
-                    7 => self.s.graphics_ctrl.color_dont_care = value & 0x0f, /* Color Don't Care */
-                    8 => self.s.graphics_ctrl.bitmask = value,                /* Bit Mask */
-                    _ => {
-                        log::debug!(
-                            "io write: 0x3cf: index {} unhandled",
-                            self.s.graphics_ctrl.index
-                        );
-                    }
-                }
-            }
+            0x03cf => self.write_graphics_ctrl_data(value),
             0x03b4 | 0x03d4 => {
-                /* CRTC Index Register (monochrome) | (color) */
-                self.s.crtc.address = value & 0x3f;
-                #[cfg(debug_assertions)]
-                if self.s.crtc.address > self.s.crtc.max_reg {
-                    log::debug!(
-                        "write: invalid CRTC register 0x{:02X} selected",
-                        self.s.crtc.address
-                    );
-                }
+                self.write_crtc_index(value);
+                false
             }
-            0x03b5 | 0x03d5 => {
-                /* CRTC Registers (monochrome) | (color) */
-                let crtc_addr = self.s.crtc.address as usize;
-                if crtc_addr > 0x18 {
-                    log::debug!(
-                        "write: invalid CRTC register 0x{:02X} ignored",
-                        self.s.crtc.address
-                    );
-                    return;
-                }
-                if self.s.crtc.write_protect && (self.s.crtc.address < 0x08) {
-                    if self.s.crtc.address == 0x07 {
-                        self.s.crtc.reg[crtc_addr] &= !0x10;
-                        self.s.crtc.reg[crtc_addr] |= value & 0x10;
-                        self.s.line_compare &= 0x2ff;
-                        if (self.s.crtc.reg[0x07] & 0x10) != 0 {
-                            self.s.line_compare |= 0x100;
-                        }
-                        needs_update = true;
-                    } else {
-                        return;
-                    }
-                } else {
-                    if value != self.s.crtc.reg[crtc_addr] {
-                        self.s.crtc.reg[crtc_addr] = value;
-                        match crtc_addr {
-                            0x00 | 0x02 | 0x03 | 0x05 | 0x06 | 0x10 | 0x15 => {
-                                if (self.s.crtc.reg[0x03] & 0x60) > 0 {
-                                    log::error!("CRTC: display enable skew not supported");
-                                }
-                                self.calculate_retrace_timing();
-                            }
-                            0x01 => {
-                                // Horizontal Display End
-                                needs_update = true;
-                            }
-                            0x07 => {
-                                self.s.vertical_display_end &= 0xff;
-                                if (self.s.crtc.reg[0x07] & 0x02) != 0 {
-                                    self.s.vertical_display_end |= 0x100;
-                                }
-                                if (self.s.crtc.reg[0x07] & 0x40) != 0 {
-                                    self.s.vertical_display_end |= 0x200;
-                                }
-                                self.s.line_compare &= 0x2ff;
-                                if (self.s.crtc.reg[0x07] & 0x10) != 0 {
-                                    self.s.line_compare |= 0x100;
-                                }
-                                self.calculate_retrace_timing();
-                                needs_update = true;
-                            }
-                            0x08 => {
-                                // Vertical pel panning change
-                                if self.s.graphics_ctrl.graphics_alpha
-                                    && ((self.s.crtc.reg[0x08] & 0x1f) > 0)
-                                {
-                                    log::error!(
-                                        "CRTC: vertical pel panning in graphics mode not supported"
-                                    );
-                                }
-                                if (self.s.crtc.reg[0x08] & 0x60) > 0 {
-                                    log::error!("CRTC: byte panning not implemented yet");
-                                }
-                                needs_update = true;
-                            }
-                            0x09 => {
-                                self.s.y_doublescan = (value & 0x9f) > 0;
-                                self.s.line_compare &= 0x1ff;
-                                if (self.s.crtc.reg[0x09] & 0x40) != 0 {
-                                    self.s.line_compare |= 0x200;
-                                }
-                                self.s.vga_mem_updated |= 4;
-                                needs_update = true;
-                            }
-                            0x0A | 0x0B | 0x0E | 0x0F => {
-                                // Cursor size / location change
-                                self.s.vga_mem_updated |= 1;
-                            }
-                            0x0C | 0x0D => {} // Start address change handled in vertical_timer()
-                            0x11 => {
-                                self.s.crtc.write_protect = (self.s.crtc.reg[0x11] & 0x80) > 0;
-                                self.calculate_retrace_timing();
-                            }
-                            0x12 => {
-                                self.s.vertical_display_end &= 0x300;
-                                self.s.vertical_display_end |= self.s.crtc.reg[0x12] as u16;
-                                self.calculate_retrace_timing();
-                                needs_update = true;
-                            }
-                            0x13 | 0x14 | 0x17 => {
-                                // Line offset change
-                                self.s.line_offset = (self.s.crtc.reg[0x13] as u16) << 1;
-                                if (self.s.crtc.reg[0x14] & 0x40) != 0 {
-                                    self.s.line_offset <<= 2;
-                                } else if (self.s.crtc.reg[0x17] & 0x40) == 0 {
-                                    self.s.line_offset <<= 1;
-                                }
-                                needs_update = true;
-                            }
-                            0x18 => {
-                                self.s.line_compare &= 0x300;
-                                self.s.line_compare |= self.s.crtc.reg[0x18] as u16;
-                                needs_update = true;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
+            0x03b5 | 0x03d5 => self.write_crtc_data(value),
             0x03ba | 0x03da => {
                 /* Feature Control (monochrome) | (color) */
                 self.s.feature_control = value & 0x08;
                 log::debug!("io write: 3da: ignoring: feature ctrl & vert sync");
+                false
             }
             _ => {
                 log::debug!(
@@ -1383,8 +662,9 @@ impl VgaCore {
                     address,
                     value
                 );
+                false
             }
-        }
+        };
 
         if needs_update {
             // Mark all video as updated so the changes will go through
@@ -1523,7 +803,7 @@ impl VgaCore {
             addr
         };
 
-        let mut start_addr = self.s.crtc.start_addr;
+        let start_addr = self.s.crtc.start_addr;
         let offset = offset & self.s.vgamem_mask;
 
         if self.s.sequencer.chain_four {
@@ -1531,29 +811,14 @@ impl VgaCore {
             self.s.memory[offset as usize] = value;
             self.s.vga_mem_updated |= (1 << (offset % 4)) as u8;
             if self.s.graphics_ctrl.graphics_alpha {
-                if (self.s.crtc.reg[0x14] & 0x40) != 0 {
-                    start_addr = start_addr.wrapping_shl(2);
-                }
-                if self.s.line_offset > 0 {
-                    let v_repeat = self.y_scan_repeat() as u32;
-                    if self.s.line_compare < self.s.vertical_display_end {
-                        let x_tileno =
-                            (offset % self.s.line_offset as u32) / (X_TILESIZE as u32 / 2);
-                        let vram_row = offset / self.s.line_offset as u32;
-                        let phys_y0 = (self.s.line_compare as u32)
-                            .saturating_add(1)
-                            .saturating_add(vram_row.saturating_mul(v_repeat));
-                        self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
-                    }
-                    if offset >= start_addr as u32 {
-                        let offset = offset.wrapping_sub(start_addr as u32);
-                        let x_tileno =
-                            (offset % self.s.line_offset as u32) / (X_TILESIZE as u32 / 2);
-                        let vram_row = offset / self.s.line_offset as u32;
-                        let phys_y0 = vram_row.saturating_mul(v_repeat);
-                        self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
-                    }
-                }
+                let start_addr = if (self.s.crtc.reg[0x14] & 0x40) != 0 {
+                    (start_addr as u32).wrapping_shl(2)
+                } else {
+                    start_addr as u32
+                };
+                self.mark_split_screen_tiles(offset, start_addr, |col| {
+                    col / (X_TILESIZE as u32 / 2)
+                });
             }
             return;
         }
@@ -1563,363 +828,7 @@ impl VgaCore {
             return; // out of bounds
         }
 
-        let mut new_val: [u8; 4] = [0, 0, 0, 0];
-        match self.s.graphics_ctrl.write_mode {
-            0 => {
-                /* write mode 0 */
-                let bitmask = self.s.graphics_ctrl.bitmask;
-                let set_reset = self.s.graphics_ctrl.set_reset;
-                let enable_set_reset = self.s.graphics_ctrl.enable_set_reset;
-                /* perform rotate on CPU data in case its needed */
-                let value = if self.s.graphics_ctrl.data_rotate != 0 {
-                    value.rotate_right(self.s.graphics_ctrl.data_rotate as u32)
-                } else {
-                    value
-                };
-                new_val[0] = self.s.graphics_ctrl.latch[0] & !bitmask;
-                new_val[1] = self.s.graphics_ctrl.latch[1] & !bitmask;
-                new_val[2] = self.s.graphics_ctrl.latch[2] & !bitmask;
-                new_val[3] = self.s.graphics_ctrl.latch[3] & !bitmask;
-                match self.s.graphics_ctrl.raster_op {
-                    0 => {
-                        // replace
-                        let v = if (enable_set_reset & 1) != 0 {
-                            if (set_reset & 1) != 0 {
-                                bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            value & bitmask
-                        };
-                        new_val[0] |= v;
-                        let v = if (enable_set_reset & 2) != 0 {
-                            if (set_reset & 2) != 0 {
-                                bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            value & bitmask
-                        };
-                        new_val[1] |= v;
-                        let v = if (enable_set_reset & 4) != 0 {
-                            if (set_reset & 4) != 0 {
-                                bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            value & bitmask
-                        };
-                        new_val[2] |= v;
-                        let v = if (enable_set_reset & 8) != 0 {
-                            if (set_reset & 8) != 0 {
-                                bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            value & bitmask
-                        };
-                        new_val[3] |= v;
-                    }
-                    1 => {
-                        // AND
-                        let v = if (enable_set_reset & 1) != 0 {
-                            if (set_reset & 1) != 0 {
-                                self.s.graphics_ctrl.latch[0] & bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            (value & self.s.graphics_ctrl.latch[0]) & bitmask
-                        };
-                        new_val[0] |= v;
-                        let v = if (enable_set_reset & 2) != 0 {
-                            if (set_reset & 2) != 0 {
-                                self.s.graphics_ctrl.latch[1] & bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            (value & self.s.graphics_ctrl.latch[1]) & bitmask
-                        };
-                        new_val[1] |= v;
-                        let v = if (enable_set_reset & 4) != 0 {
-                            if (set_reset & 4) != 0 {
-                                self.s.graphics_ctrl.latch[2] & bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            (value & self.s.graphics_ctrl.latch[2]) & bitmask
-                        };
-                        new_val[2] |= v;
-                        let v = if (enable_set_reset & 8) != 0 {
-                            if (set_reset & 8) != 0 {
-                                self.s.graphics_ctrl.latch[3] & bitmask
-                            } else {
-                                0
-                            }
-                        } else {
-                            (value & self.s.graphics_ctrl.latch[3]) & bitmask
-                        };
-                        new_val[3] |= v;
-                    }
-                    2 => {
-                        // OR
-                        let v = if (enable_set_reset & 1) != 0 {
-                            if (set_reset & 1) != 0 {
-                                bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[0] & bitmask
-                            }
-                        } else {
-                            (value | self.s.graphics_ctrl.latch[0]) & bitmask
-                        };
-                        new_val[0] |= v;
-                        let v = if (enable_set_reset & 2) != 0 {
-                            if (set_reset & 2) != 0 {
-                                bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[1] & bitmask
-                            }
-                        } else {
-                            (value | self.s.graphics_ctrl.latch[1]) & bitmask
-                        };
-                        new_val[1] |= v;
-                        let v = if (enable_set_reset & 4) != 0 {
-                            if (set_reset & 4) != 0 {
-                                bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[2] & bitmask
-                            }
-                        } else {
-                            (value | self.s.graphics_ctrl.latch[2]) & bitmask
-                        };
-                        new_val[2] |= v;
-                        let v = if (enable_set_reset & 8) != 0 {
-                            if (set_reset & 8) != 0 {
-                                bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[3] & bitmask
-                            }
-                        } else {
-                            (value | self.s.graphics_ctrl.latch[3]) & bitmask
-                        };
-                        new_val[3] |= v;
-                    }
-                    3 => {
-                        // XOR
-                        let v = if (enable_set_reset & 1) != 0 {
-                            if (set_reset & 1) != 0 {
-                                !self.s.graphics_ctrl.latch[0] & bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[0] & bitmask
-                            }
-                        } else {
-                            (value ^ self.s.graphics_ctrl.latch[0]) & bitmask
-                        };
-                        new_val[0] |= v;
-                        let v = if (enable_set_reset & 2) != 0 {
-                            if (set_reset & 2) != 0 {
-                                !self.s.graphics_ctrl.latch[1] & bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[1] & bitmask
-                            }
-                        } else {
-                            (value ^ self.s.graphics_ctrl.latch[1]) & bitmask
-                        };
-                        new_val[1] |= v;
-                        let v = if (enable_set_reset & 4) != 0 {
-                            if (set_reset & 4) != 0 {
-                                !self.s.graphics_ctrl.latch[2] & bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[2] & bitmask
-                            }
-                        } else {
-                            (value ^ self.s.graphics_ctrl.latch[2]) & bitmask
-                        };
-                        new_val[2] |= v;
-                        let v = if (enable_set_reset & 8) != 0 {
-                            if (set_reset & 8) != 0 {
-                                !self.s.graphics_ctrl.latch[3] & bitmask
-                            } else {
-                                self.s.graphics_ctrl.latch[3] & bitmask
-                            }
-                        } else {
-                            (value ^ self.s.graphics_ctrl.latch[3]) & bitmask
-                        };
-                        new_val[3] |= v;
-                    }
-                    _ => {
-                        panic!(
-                            "vga_mem_write: write mode 0: op = {}",
-                            self.s.graphics_ctrl.raster_op
-                        );
-                    }
-                }
-            }
-            1 => {
-                /* write mode 1 */
-                new_val.copy_from_slice(&self.s.graphics_ctrl.latch);
-            }
-            2 => {
-                /* write mode 2 */
-                let bitmask = self.s.graphics_ctrl.bitmask;
-                new_val[0] = self.s.graphics_ctrl.latch[0] & !bitmask;
-                new_val[1] = self.s.graphics_ctrl.latch[1] & !bitmask;
-                new_val[2] = self.s.graphics_ctrl.latch[2] & !bitmask;
-                new_val[3] = self.s.graphics_ctrl.latch[3] & !bitmask;
-                match self.s.graphics_ctrl.raster_op {
-                    0 => {
-                        // write
-                        new_val[0] |= if (value & 1) != 0 { bitmask } else { 0 };
-                        new_val[1] |= if (value & 2) != 0 { bitmask } else { 0 };
-                        new_val[2] |= if (value & 4) != 0 { bitmask } else { 0 };
-                        new_val[3] |= if (value & 8) != 0 { bitmask } else { 0 };
-                    }
-                    1 => {
-                        // AND
-                        new_val[0] |= if (value & 1) != 0 {
-                            self.s.graphics_ctrl.latch[0] & bitmask
-                        } else {
-                            0
-                        };
-                        new_val[1] |= if (value & 2) != 0 {
-                            self.s.graphics_ctrl.latch[1] & bitmask
-                        } else {
-                            0
-                        };
-                        new_val[2] |= if (value & 4) != 0 {
-                            self.s.graphics_ctrl.latch[2] & bitmask
-                        } else {
-                            0
-                        };
-                        new_val[3] |= if (value & 8) != 0 {
-                            self.s.graphics_ctrl.latch[3] & bitmask
-                        } else {
-                            0
-                        };
-                    }
-                    2 => {
-                        // OR
-                        new_val[0] |= if (value & 1) != 0 {
-                            bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[0] & bitmask
-                        };
-                        new_val[1] |= if (value & 2) != 0 {
-                            bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[1] & bitmask
-                        };
-                        new_val[2] |= if (value & 4) != 0 {
-                            bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[2] & bitmask
-                        };
-                        new_val[3] |= if (value & 8) != 0 {
-                            bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[3] & bitmask
-                        };
-                    }
-                    3 => {
-                        // XOR
-                        new_val[0] |= if (value & 1) != 0 {
-                            !self.s.graphics_ctrl.latch[0] & bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[0] & bitmask
-                        };
-                        new_val[1] |= if (value & 2) != 0 {
-                            !self.s.graphics_ctrl.latch[1] & bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[1] & bitmask
-                        };
-                        new_val[2] |= if (value & 4) != 0 {
-                            !self.s.graphics_ctrl.latch[2] & bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[2] & bitmask
-                        };
-                        new_val[3] |= if (value & 8) != 0 {
-                            !self.s.graphics_ctrl.latch[3] & bitmask
-                        } else {
-                            self.s.graphics_ctrl.latch[3] & bitmask
-                        };
-                    }
-                    _ => {}
-                }
-            }
-            3 => {
-                /* write mode 3 */
-                let value = if self.s.graphics_ctrl.data_rotate != 0 {
-                    value.rotate_right(self.s.graphics_ctrl.data_rotate as u32)
-                } else {
-                    value
-                };
-
-                let bitmask: u8 = self.s.graphics_ctrl.bitmask & value;
-                let set_reset: u8 = self.s.graphics_ctrl.set_reset;
-                new_val[0] = self.s.graphics_ctrl.latch[0] & !bitmask;
-                new_val[1] = self.s.graphics_ctrl.latch[1] & !bitmask;
-                new_val[2] = self.s.graphics_ctrl.latch[2] & !bitmask;
-                new_val[3] = self.s.graphics_ctrl.latch[3] & !bitmask;
-                let value = value & bitmask;
-
-                match self.s.graphics_ctrl.raster_op {
-                    0 => {
-                        // write
-                        new_val[0] |= if (set_reset & 1) != 0 { value } else { 0 };
-                        new_val[1] |= if (set_reset & 2) != 0 { value } else { 0 };
-                        new_val[2] |= if (set_reset & 4) != 0 { value } else { 0 };
-                        new_val[3] |= if (set_reset & 8) != 0 { value } else { 0 };
-                    }
-                    1 => {
-                        // AND
-                        new_val[0] |= (if (set_reset & 1) != 0 { value } else { 0 })
-                            & self.s.graphics_ctrl.latch[0];
-                        new_val[1] |= (if (set_reset & 2) != 0 { value } else { 0 })
-                            & self.s.graphics_ctrl.latch[1];
-                        new_val[2] |= (if (set_reset & 4) != 0 { value } else { 0 })
-                            & self.s.graphics_ctrl.latch[2];
-                        new_val[3] |= (if (set_reset & 8) != 0 { value } else { 0 })
-                            & self.s.graphics_ctrl.latch[3];
-                    }
-                    2 => {
-                        // OR
-                        new_val[0] |= (if (set_reset & 1) != 0 { value } else { 0 })
-                            | self.s.graphics_ctrl.latch[0];
-                        new_val[1] |= (if (set_reset & 2) != 0 { value } else { 0 })
-                            | self.s.graphics_ctrl.latch[1];
-                        new_val[2] |= (if (set_reset & 4) != 0 { value } else { 0 })
-                            | self.s.graphics_ctrl.latch[2];
-                        new_val[3] |= (if (set_reset & 8) != 0 { value } else { 0 })
-                            | self.s.graphics_ctrl.latch[3];
-                    }
-                    3 => {
-                        // XOR
-                        new_val[0] |= (if (set_reset & 1) != 0 { value } else { 0 })
-                            ^ self.s.graphics_ctrl.latch[0];
-                        new_val[1] |= (if (set_reset & 2) != 0 { value } else { 0 })
-                            ^ self.s.graphics_ctrl.latch[1];
-                        new_val[2] |= (if (set_reset & 4) != 0 { value } else { 0 })
-                            ^ self.s.graphics_ctrl.latch[2];
-                        new_val[3] |= (if (set_reset & 8) != 0 { value } else { 0 })
-                            ^ self.s.graphics_ctrl.latch[3];
-                    }
-                    _ => {}
-                }
-            }
-            _ => {
-                panic!(
-                    "vga_mem_write: write mode {} ?",
-                    self.s.graphics_ctrl.write_mode
-                );
-            }
-        }
-
+        let new_val = self.compute_write_planes(value);
         if !self.s.sequencer.odd_even_dis {
             let plane = (offset & 1) as u8;
             let mask = sequ_map_mask & (0x05 << plane);
@@ -1937,29 +846,8 @@ impl VgaCore {
                 }
                 if self.s.graphics_ctrl.graphics_alpha {
                     if (self.s.crtc.reg[0x17] & 1) == 0 {
-                        // MAP13 (CGA 320x200x4
-                        if (self.s.crtc.reg[0x17] & 0x40) == 0 {
-                            start_addr = start_addr.wrapping_shl(1);
-                        }
-                        let offset = offset.wrapping_sub(start_addr as u32);
-                        let (yc, mut xc) = if offset >= 0x2000 {
-                            (
-                                (((offset - 0x2000) / (320 / 4)) << 1) + 1,
-                                ((offset - 0x2000) % (320 / 4)) << 2,
-                            )
-                        } else {
-                            ((offset / (320 / 4)) << 1, (offset % (320 / 4)) << 2)
-                        };
-                        if (self.s.graphics_ctrl.shift_reg == 0) || self.s.x_dotclockdiv2 {
-                            xc <<= 1;
-                        }
-                        let x_tileno = xc / X_TILESIZE as u32;
-                        let y_tileno = if self.s.y_doublescan {
-                            yc / (Y_TILESIZE as u32 / 2)
-                        } else {
-                            yc / Y_TILESIZE as u32
-                        };
-                        self.set_tile_updated(x_tileno as u16, y_tileno as u16, true);
+                        // MAP13 (CGA 320x200x4 / 640x200x2)
+                        self.mark_map13_tile(offset, start_addr);
                     }
                 } else if (mask & 0x03) != 0 {
                     // Only Plane 0/1 writes belong in the legacy text buffer; Plane 2 font
@@ -1993,78 +881,18 @@ impl VgaCore {
             if self.s.graphics_ctrl.graphics_alpha {
                 if (self.s.crtc.reg[0x17] & 1) == 0 {
                     // MAP13 (CGA 320x200x4 / 640x200x2)
-                    if (self.s.crtc.reg[0x17] & 0x40) == 0 {
-                        start_addr = start_addr.wrapping_shl(1);
-                    }
-                    let offset = offset.wrapping_sub(start_addr as u32);
-                    let (yc, mut xc) = if offset >= 0x2000 {
-                        (
-                            (((offset - 0x2000) / (320 / 4)) << 1) + 1,
-                            ((offset - 0x2000) % (320 / 4)) << 2,
-                        )
-                    } else {
-                        ((offset / (320 / 4)) << 1, (offset % (320 / 4)) << 2)
-                    };
-                    if (self.s.graphics_ctrl.shift_reg == 0) || self.s.x_dotclockdiv2 {
-                        xc <<= 1;
-                    }
-                    let x_tileno = xc / X_TILESIZE as u32;
-                    let y_tileno = if self.s.y_doublescan {
-                        yc / (Y_TILESIZE as u32 / 2)
-                    } else {
-                        yc / Y_TILESIZE as u32
-                    };
-                    self.set_tile_updated(x_tileno as u16, y_tileno as u16, true);
-                } else if self.s.graphics_ctrl.shift_reg == 2 {
-                    if self.s.line_offset == 0 {
-                        // CRTC offset register 0x13 programmed to 0
-                        return;
-                    }
-                    let v_repeat = self.y_scan_repeat() as u32;
-                    if self.s.line_compare < self.s.vertical_display_end {
-                        let x_tileno =
-                            (offset % self.s.line_offset as u32) * 4 / (X_TILESIZE as u32 / 2);
-                        let vram_row = offset / self.s.line_offset as u32;
-                        let phys_y0 = (self.s.line_compare as u32)
-                            .saturating_add(1)
-                            .saturating_add(vram_row.saturating_mul(v_repeat));
-                        self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
-                    }
-                    if offset >= start_addr as u32 {
-                        let offset = offset.wrapping_sub(start_addr as u32);
-                        let x_tileno =
-                            (offset % self.s.line_offset as u32) * 4 / (X_TILESIZE as u32 / 2);
-                        let vram_row = offset / self.s.line_offset as u32;
-                        let phys_y0 = vram_row.saturating_mul(v_repeat);
-                        self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
-                    }
+                    self.mark_map13_tile(offset, start_addr);
+                } else if matches!(self.s.graphics_ctrl.shift_reg, 2 | 3) {
+                    self.mark_split_screen_tiles(offset, start_addr as u32, |col| {
+                        col * 4 / (X_TILESIZE as u32 / 2)
+                    });
                 } else {
-                    if self.s.line_offset > 0 {
-                        let v_repeat = self.y_scan_repeat() as u32;
-                        if self.s.line_compare < self.s.vertical_display_end {
-                            let x_tileno = if self.s.x_dotclockdiv2 {
-                                (offset % self.s.line_offset as u32) / (X_TILESIZE as u32 / 16)
-                            } else {
-                                (offset % self.s.line_offset as u32) / (X_TILESIZE as u32 / 8)
-                            };
-                            let vram_row = offset / self.s.line_offset as u32;
-                            let phys_y0 = (self.s.line_compare as u32)
-                                .saturating_add(1)
-                                .saturating_add(vram_row.saturating_mul(v_repeat));
-                            self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
-                        }
-                        if offset >= start_addr as u32 {
-                            let offset = offset.wrapping_sub(start_addr as u32);
-                            let x_tileno = if self.s.x_dotclockdiv2 {
-                                (offset % self.s.line_offset as u32) / (X_TILESIZE as u32 / 16)
-                            } else {
-                                (offset % self.s.line_offset as u32) / (X_TILESIZE as u32 / 8)
-                            };
-                            let vram_row = offset / self.s.line_offset as u32;
-                            let phys_y0 = vram_row.saturating_mul(v_repeat);
-                            self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
-                        }
-                    }
+                    let tile_div = if self.s.x_dotclockdiv2 {
+                        X_TILESIZE as u32 / 16
+                    } else {
+                        X_TILESIZE as u32 / 8
+                    };
+                    self.mark_split_screen_tiles(offset, start_addr as u32, |col| col / tile_div);
                 }
             } else if (sequ_map_mask & 0x03) != 0 {
                 self.s.text_buffer_update = true;
@@ -2131,23 +959,14 @@ impl VgaCore {
     }
 
     pub fn text_mode_layout(&self) -> (usize, usize, usize) {
-        let vde = self.s.vertical_display_end as usize;
-        let mut msl = (self.s.crtc.reg[0x09] & 0x1f) as usize;
-        let mut cols = (self.s.crtc.reg[1] as usize).wrapping_add(1);
-        if cols == 1 || msl == 0 {
-            cols = 80;
-            msl = 15;
-        }
-        if msl == 1 && vde == 399 {
-            msl = 3;
-        }
-        let rows = (vde + 1) / (msl + 1);
+        let (cols, msl, vde) = self.compute_text_geometry();
+        let rows = (vde as usize + 1) / (msl as usize + 1);
         let stride = if self.s.line_offset >= 2 {
             (self.s.line_offset / 2) as usize
         } else {
-            cols
+            cols as usize
         };
-        (cols, stride, rows)
+        (cols as usize, stride, rows)
     }
 
     pub fn resolve_color(&self, dac_regno: u8) -> (u8, u8, u8) {
@@ -2410,7 +1229,10 @@ impl VgaCore {
         // Vertical Retrace End is built from the upper bits of Vertical
         // Retrace Start and the lower 4 bits of CRTC reg 0x11.
         let vrstart = crtcp.vrstart as u32;
-        let vrend = (vrstart & !0x0f) | (self.s.crtc.reg[17] as u32 & 0x0f);
+        let mut vrend = (vrstart & !0x0f) | (self.s.crtc.reg[17] as u32 & 0x0f);
+        if vrend < vrstart {
+            vrend += 0x10;
+        }
 
         let vfreq: f32 = hfreq / crtcp.vtotal as f32;
         self.s.vtotal_usec = (1000000.0 / vfreq) as u32;
@@ -2591,5 +1413,765 @@ impl VgaCore {
         } else {
             self.s.charmap.0.copy_within(0..CHARMAP_SIZE, CHARMAP_SIZE);
         }
+    }
+
+    #[inline]
+    fn apply_raster_op(raster_op: u8, src: u8, latch: u8, bitmask: u8) -> u8 {
+        let masked = match raster_op {
+            0 => src & bitmask,
+            1 => (src & latch) & bitmask,
+            2 => (src | latch) & bitmask,
+            3 => (src ^ latch) & bitmask,
+            _ => panic!("vga_mem_write: invalid raster_op = {}", raster_op),
+        };
+        (latch & !bitmask) | masked
+    }
+
+    fn compute_write_planes(&self, value: u8) -> [u8; 4] {
+        let gc = &self.s.graphics_ctrl;
+        let latch = gc.latch;
+        let mut new_val = [0u8; 4];
+
+        match gc.write_mode {
+            0 => {
+                let rotated = if gc.data_rotate != 0 {
+                    value.rotate_right(gc.data_rotate as u32)
+                } else {
+                    value
+                };
+                for plane in 0..4 {
+                    let bit = 1u8 << plane;
+                    let src = if (gc.enable_set_reset & bit) != 0 {
+                        if (gc.set_reset & bit) != 0 {
+                            0xFF
+                        } else {
+                            0x00
+                        }
+                    } else {
+                        rotated
+                    };
+                    new_val[plane] =
+                        Self::apply_raster_op(gc.raster_op, src, latch[plane], gc.bitmask);
+                }
+            }
+            1 => {
+                new_val = latch;
+            }
+            2 => {
+                for plane in 0..4 {
+                    let src = if (value & (1u8 << plane)) != 0 {
+                        0xFF
+                    } else {
+                        0x00
+                    };
+                    new_val[plane] =
+                        Self::apply_raster_op(gc.raster_op, src, latch[plane], gc.bitmask);
+                }
+            }
+            3 => {
+                let rotated = if gc.data_rotate != 0 {
+                    value.rotate_right(gc.data_rotate as u32)
+                } else {
+                    value
+                };
+                let bitmask = gc.bitmask & rotated;
+                for plane in 0..4 {
+                    let src = if (gc.set_reset & (1u8 << plane)) != 0 {
+                        0xFF
+                    } else {
+                        0x00
+                    };
+                    new_val[plane] =
+                        Self::apply_raster_op(gc.raster_op, src, latch[plane], bitmask);
+                }
+            }
+            mode => panic!("vga_mem_write: write mode {} ?", mode),
+        }
+        new_val
+    }
+
+    #[inline]
+    fn split_screen_row_addr(
+        phys_y: u16,
+        line_compare: u16,
+        v_repeat: u16,
+        start_addr: u32,
+        line_offset: u32,
+    ) -> u32 {
+        if phys_y > line_compare {
+            let vram_row = (phys_y - line_compare - 1) / v_repeat;
+            (vram_row as u32).wrapping_mul(line_offset)
+        } else {
+            let vram_row = phys_y / v_repeat;
+            start_addr.wrapping_add((vram_row as u32).wrapping_mul(line_offset))
+        }
+    }
+
+    fn mark_map13_tile(&mut self, offset: u32, start_addr: u16) {
+        let mut start_addr = start_addr as u32;
+        if (self.s.crtc.reg[0x17] & 0x40) == 0 {
+            start_addr <<= 1;
+        }
+        if offset < start_addr {
+            return;
+        }
+        let offset = offset - start_addr;
+        let (yc, mut xc) = if offset >= 0x2000 {
+            (
+                (((offset - 0x2000) / (320 / 4)) << 1) + 1,
+                ((offset - 0x2000) % (320 / 4)) << 2,
+            )
+        } else {
+            ((offset / (320 / 4)) << 1, (offset % (320 / 4)) << 2)
+        };
+        if (self.s.graphics_ctrl.shift_reg == 0) || self.s.x_dotclockdiv2 {
+            xc <<= 1;
+        }
+        let x_tileno = xc / X_TILESIZE as u32;
+        let y_tileno = if self.s.y_doublescan {
+            yc / (Y_TILESIZE as u32 / 2)
+        } else {
+            yc / Y_TILESIZE as u32
+        };
+        self.set_tile_updated(x_tileno as u16, y_tileno as u16, true);
+    }
+
+    fn mark_split_screen_tiles(
+        &mut self,
+        offset: u32,
+        start_addr: u32,
+        x_tile_of: impl Fn(u32) -> u32,
+    ) {
+        if self.s.line_offset == 0 {
+            return;
+        }
+        let line_offset = self.s.line_offset as u32;
+        let v_repeat = self.y_scan_repeat() as u32;
+        if self.s.line_compare < self.s.vertical_display_end {
+            let x_tileno = x_tile_of(offset % line_offset);
+            let vram_row = offset / line_offset;
+            let phys_y0 = (self.s.line_compare as u32)
+                .saturating_add(1)
+                .saturating_add(vram_row.saturating_mul(v_repeat));
+            self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
+        }
+        if offset >= start_addr {
+            let rel = offset.wrapping_sub(start_addr);
+            let x_tileno = x_tile_of(rel % line_offset);
+            let vram_row = rel / line_offset;
+            let phys_y0 = vram_row.saturating_mul(v_repeat);
+            self.mark_scanline_span_tiles(x_tileno, phys_y0, v_repeat);
+        }
+    }
+
+    fn compute_text_geometry(&self) -> (u32, u8, u32) {
+        let vde = self.s.vertical_display_end as u32;
+        let mut msl = self.s.crtc.reg[0x09] & 0x1f;
+        let mut cols = (self.s.crtc.reg[1] as u32).wrapping_add(1);
+        if cols == 1 || msl == 0 {
+            cols = 80;
+            msl = 15;
+        }
+        if msl == 1 && vde == 399 {
+            msl = 3;
+        }
+        (cols, msl, vde)
+    }
+
+    fn render_dirty_tiles<F>(
+        &mut self,
+        i_width: u16,
+        i_height: u16,
+        force_all: bool,
+        mut fill_tile: F,
+    ) where
+        F: FnMut(&mut Self, u16, u16),
+    {
+        for (yti, yc) in (0..i_height).step_by(Y_TILESIZE as usize).enumerate() {
+            let yti = yti as u16;
+            for (xti, xc) in (0..i_width).step_by(X_TILESIZE as usize).enumerate() {
+                let xti = xti as u16;
+                if force_all || self.get_tile_updated(xti, yti) {
+                    fill_tile(self, xc, yc);
+                    self.set_tile_updated(xti, yti, false);
+                    self.pending_tile_updates.push(TileUpdate {
+                        x: xc,
+                        y: yc,
+                        width: X_TILESIZE,
+                        height: Y_TILESIZE,
+                        data: self.s.tile.0,
+                    });
+                }
+            }
+        }
+    }
+
+    fn read_input_status1(&mut self) -> u8 {
+        /* Input Status 1 (monochrome 0x3BA | color 0x3DA) */
+        let mut retval = 0;
+        let display_usec = self.display_usec_interp() % self.s.vtotal_usec.max(1) as u64;
+        if (display_usec >= self.s.vrstart_usec as u64)
+            && (display_usec <= self.s.vrend_usec as u64)
+        {
+            retval |= 0x08;
+        }
+        if display_usec >= self.s.vblank_usec as u64 {
+            retval |= 0x01;
+        } else {
+            let line_usec = display_usec % self.s.htotal_usec.max(1) as u64;
+            if (line_usec >= self.s.hbstart_usec as u64) && (line_usec <= self.s.hbend_usec as u64)
+            {
+                retval |= 0x01;
+            }
+        }
+        self.s.attribute_ctrl.flip_flop = false;
+        retval
+    }
+
+    fn read_attr_index(&self) -> u8 {
+        if !self.s.attribute_ctrl.flip_flop {
+            let vid_enabled = self.s.attribute_ctrl.video_enabled as u8;
+            (vid_enabled << 5) | self.s.attribute_ctrl.address
+        } else {
+            log::error!("io read: 0x3c0: flip_flop != false");
+            0
+        }
+    }
+
+    fn read_attr_data(&self) -> u8 {
+        match self.s.attribute_ctrl.address {
+            0x00..=0x0f => {
+                self.s.attribute_ctrl.palette_reg[self.s.attribute_ctrl.address as usize]
+            }
+            0x10 => {
+                /* mode control register */
+                (self.s.attribute_ctrl.mode_ctrl.graphics_alpha as u8)
+                    | ((self.s.attribute_ctrl.mode_ctrl.display_type as u8) << 1)
+                    | ((self.s.attribute_ctrl.mode_ctrl.enable_line_graphics as u8) << 2)
+                    | ((self.s.attribute_ctrl.mode_ctrl.blink_intensity as u8) << 3)
+                    | ((self.s.attribute_ctrl.mode_ctrl.pixel_panning_compat as u8) << 5)
+                    | ((self.s.attribute_ctrl.mode_ctrl.pixel_clock_select as u8) << 6)
+                    | ((self.s.attribute_ctrl.mode_ctrl.internal_palette_size as u8) << 7)
+            }
+            0x11 => self.s.attribute_ctrl.overscan_color,
+            0x12 => self.s.attribute_ctrl.color_plane_enable,
+            0x13 => self.s.attribute_ctrl.horiz_pel_panning,
+            0x14 => self.s.attribute_ctrl.color_select,
+            _ => {
+                log::info!(
+                    "io read: 0x3c1: unknown register 0x{:02X}",
+                    self.s.attribute_ctrl.address
+                );
+                0
+            }
+        }
+    }
+
+    fn read_sequencer_data(&self) -> u8 {
+        /* Sequencer Registers 00..04 */
+        match self.s.sequencer.index {
+            0 => {
+                /* sequencer: reset */
+                log::trace!("io read 0x3c5: sequencer reset");
+                self.s.sequencer.reset1 as u8 | ((self.s.sequencer.reset2 as u8) << 1)
+            }
+            1 => {
+                /* sequencer: clocking mode */
+                log::trace!("io read 0x3c5: sequencer clocking mode");
+                self.s.sequencer.reg1
+            }
+            2 => self.s.sequencer.map_mask,
+            3 => self.s.sequencer.char_map_select,
+            4 => {
+                /* sequencer: memory mode register */
+                ((self.s.sequencer.extended_mem as u16) << 1
+                    | (self.s.sequencer.odd_even_dis as u16) << 2
+                    | (self.s.sequencer.chain_four as u16) << 3) as u8
+            }
+            _ => {
+                log::debug!("io read 0x3c5: index {} unhandled", self.s.sequencer.index);
+                0
+            }
+        }
+    }
+
+    fn read_pel_data(&mut self) -> u8 {
+        /* PEL Data Register, colors 00..FF */
+        if self.s.pel.dac_state == 0x03 {
+            let retval = match self.s.pel.read_data_cycle {
+                0 => self.s.pel.data[self.s.pel.read_data_register as usize].red,
+                1 => self.s.pel.data[self.s.pel.read_data_register as usize].green,
+                2 => self.s.pel.data[self.s.pel.read_data_register as usize].blue,
+                _ => 0,
+            };
+            self.s.pel.read_data_cycle += 1;
+            if self.s.pel.read_data_cycle >= 3 {
+                self.s.pel.read_data_cycle = 0;
+                self.s.pel.read_data_register = self.s.pel.read_data_register.wrapping_add(1);
+            }
+            retval
+        } else {
+            0x3f
+        }
+    }
+
+    fn read_misc_output(&self) -> u8 {
+        /* Miscellaneous Output Register (0x3CC) */
+        (self.s.misc_output.color_emulation as u8)
+            | ((self.s.misc_output.enable_ram as u8) << 1)
+            | ((self.s.misc_output.clock_select & 0x03) << 2)
+            | ((self.s.misc_output.select_high_bank as u8) << 5)
+            | ((self.s.misc_output.horiz_sync_pol as u8) << 6)
+            | ((self.s.misc_output.vert_sync_pol as u8) << 7)
+    }
+
+    fn read_graphics_ctrl_data(&self) -> u8 {
+        /* Graphics Controller Registers 00..08 */
+        match self.s.graphics_ctrl.index {
+            0 => self.s.graphics_ctrl.set_reset,        /* Set/Reset */
+            1 => self.s.graphics_ctrl.enable_set_reset, /* Enable Set/Reset */
+            2 => self.s.graphics_ctrl.color_compare,    /* Color Compare */
+            3 => {
+                /* Data Rotate */
+                ((self.s.graphics_ctrl.raster_op & 0x03) << 3)
+                    | (self.s.graphics_ctrl.data_rotate & 0x07)
+            }
+            4 => self.s.graphics_ctrl.read_map_select, /* Read Map Select */
+            5 => {
+                /* Mode */
+                let retval = ((self.s.graphics_ctrl.shift_reg & 0x03) << 5)
+                    | ((self.s.graphics_ctrl.odd_even as u8) << 4)
+                    | (((self.s.graphics_ctrl.read_mode & 0x01) as u8) << 3)
+                    | (self.s.graphics_ctrl.write_mode & 0x03);
+
+                #[cfg(debug_assertions)]
+                if self.s.graphics_ctrl.odd_even || self.s.graphics_ctrl.shift_reg != 0 {
+                    log::trace!("io read 0x3cf: reg 05 = 0x{:02X}", retval);
+                }
+                retval
+            }
+            6 => {
+                /* Miscellaneous */
+                ((self.s.graphics_ctrl.memory_mapping & 0x03) << 2)
+                    | ((self.s.graphics_ctrl.chain_odd_even as u8) << 1)
+                    | (self.s.graphics_ctrl.graphics_alpha as u8)
+            }
+            7 => self.s.graphics_ctrl.color_dont_care, /* Color Don't Care */
+            8 => self.s.graphics_ctrl.bitmask,         /* Bit Mask */
+            _ => {
+                log::debug!(
+                    "io read: 0x3cf: index {} unhandled",
+                    self.s.graphics_ctrl.index
+                );
+                0
+            }
+        }
+    }
+
+    fn read_crtc_data(&self) -> u8 {
+        /* CRTC Registers (monochrome 0x3B5 | color 0x3D5) */
+        if self.s.crtc.address == 0x22 {
+            return self.s.graphics_ctrl.latch[self.s.graphics_ctrl.read_map_select as usize];
+        }
+        if self.s.crtc.address > 0x18 {
+            log::trace!(
+                "io read: invalid CRTC register 0x{:02X}",
+                self.s.crtc.address
+            );
+            return 0;
+        }
+        self.s.crtc.reg[self.s.crtc.address as usize]
+    }
+
+    fn write_attr_ctrl(&mut self, value: u8) -> bool {
+        /* Attribute Controller (0x3C0) */
+        let mut needs_update = false;
+        if !self.s.attribute_ctrl.flip_flop {
+            /* address mode */
+            let prev_video_enabled = self.s.attribute_ctrl.video_enabled;
+            self.s.attribute_ctrl.video_enabled = ((value >> 5) & 0x01) != 0;
+            self.s.attribute_ctrl.address = value & 0x1f;
+            if self.s.attribute_ctrl.video_enabled && !prev_video_enabled {
+                needs_update = true;
+            }
+        } else {
+            /* data-write mode */
+            let ctrl_addr = self.s.attribute_ctrl.address as usize;
+            match ctrl_addr {
+                0x00..=0x0f => {
+                    if value != self.s.attribute_ctrl.palette_reg[ctrl_addr] {
+                        self.s.attribute_ctrl.palette_reg[ctrl_addr] = value;
+                        self.palette_dirty = true;
+                        needs_update = true;
+                    }
+                }
+                0x10 => {
+                    // mode control register
+                    let prev_line_graphics = self.s.attribute_ctrl.mode_ctrl.enable_line_graphics;
+                    let prev_int_pal_size = self.s.attribute_ctrl.mode_ctrl.internal_palette_size;
+                    self.s.attribute_ctrl.mode_ctrl.graphics_alpha = (value & 0x01) != 0;
+                    self.s.attribute_ctrl.mode_ctrl.display_type = ((value >> 1) & 0x01) != 0;
+                    self.s.attribute_ctrl.mode_ctrl.enable_line_graphics =
+                        ((value >> 2) & 0x01) != 0;
+                    self.s.attribute_ctrl.mode_ctrl.blink_intensity = ((value >> 3) & 0x01) != 0;
+                    self.s.attribute_ctrl.mode_ctrl.pixel_panning_compat =
+                        ((value >> 5) & 0x01) != 0;
+                    self.s.attribute_ctrl.mode_ctrl.pixel_clock_select = ((value >> 6) & 0x01) != 0;
+                    self.s.attribute_ctrl.mode_ctrl.internal_palette_size =
+                        ((value >> 7) & 0x01) != 0;
+                    if (((value >> 2) & 0x01) != 0) != prev_line_graphics {
+                        self.s.vga_mem_updated |= 4;
+                    }
+                    if (((value >> 7) & 0x01) != 0) != prev_int_pal_size {
+                        self.palette_dirty = true;
+                        needs_update = true;
+                    }
+                }
+                0x11 => {
+                    // Overscan Color Register
+                    self.s.attribute_ctrl.overscan_color = value & 0x3f;
+                }
+                0x12 => {
+                    // Color Plane Enable Register
+                    self.s.attribute_ctrl.color_plane_enable = value & 0x0f;
+                    needs_update = true;
+                }
+                0x13 => {
+                    // Horizontal Pixel Panning Register
+                    self.s.attribute_ctrl.horiz_pel_panning = value & 0x0f;
+                    needs_update = true;
+                }
+                0x14 => {
+                    // Color Select Register
+                    self.s.attribute_ctrl.color_select = value & 0x0f;
+                    self.palette_dirty = true;
+                    needs_update = true;
+                }
+                _ => {
+                    log::debug!(
+                        "io write 0x3c0: data-write mode 0x{:02X}",
+                        self.s.attribute_ctrl.address
+                    );
+                }
+            }
+        }
+        self.s.attribute_ctrl.flip_flop = !self.s.attribute_ctrl.flip_flop;
+        needs_update
+    }
+
+    fn write_misc_output(&mut self, value: u8) {
+        // Miscellaneous Output Register (0x3C2)
+        self.s.misc_output.color_emulation = (value & 0x01) != 0;
+        self.s.misc_output.enable_ram = ((value >> 1) & 0x01) != 0;
+        self.s.misc_output.clock_select = (value >> 2) & 0x03;
+        self.s.misc_output.select_high_bank = ((value >> 5) & 0x01) != 0;
+        self.s.misc_output.horiz_sync_pol = ((value >> 6) & 0x01) != 0;
+        self.s.misc_output.vert_sync_pol = ((value >> 7) & 0x01) != 0;
+        self.calculate_retrace_timing();
+    }
+
+    fn write_sequencer_index(&mut self, value: u8) {
+        /* Sequencer Index Register (0x3C4) */
+        #[cfg(debug_assertions)]
+        if value > 4 {
+            log::debug!("io write 3c4: value > 4");
+        }
+        self.s.sequencer.index = value;
+    }
+
+    fn write_sequencer_data(&mut self, value: u8) -> bool {
+        /* Sequencer Registers 00..04 (0x3C5) */
+        let mut needs_update = false;
+        match self.s.sequencer.index {
+            0 => {
+                /* sequencer: reset */
+                if self.s.sequencer.reset1 && ((value & 0x01) == 0) {
+                    self.s.sequencer.char_map_select = 0;
+                    self.s.charmap_address1 = 0;
+                    self.s.charmap_address2 = 0;
+                    self.s.vga_mem_updated |= 4;
+                }
+                self.s.sequencer.reset1 = (value & 0x01) != 0;
+                self.s.sequencer.reset2 = ((value >> 1) & 0x01) != 0;
+            }
+            1 => {
+                /* sequencer: clocking mode */
+                let new_reg1 = value & 0x3d;
+                let changed = ((new_reg1 ^ self.s.sequencer.reg1) & 0x29) != 0;
+                self.s.sequencer.reg1 = new_reg1;
+                if changed {
+                    self.s.x_dotclockdiv2 = (new_reg1 & 0x08) > 0;
+                    self.calculate_retrace_timing();
+                    needs_update = true;
+                }
+            }
+            2 => {
+                /* sequencer: map mask register */
+                self.s.sequencer.map_mask = value & 0x0f;
+            }
+            3 => {
+                /* sequencer: character map select register */
+                self.s.sequencer.char_map_select = value & 0x3f;
+                let mut charmap1 = value & 0x13;
+                if charmap1 > 3 {
+                    charmap1 = (charmap1 & 3) + 4;
+                }
+                let mut charmap2 = (value & 0x2C) >> 2;
+                if charmap2 > 3 {
+                    charmap2 = (charmap2 & 3) + 4;
+                }
+                if self.s.crtc.reg[0x09] > 0 {
+                    self.s.charmap_address1 = CHARMAP_OFFSET[charmap1 as usize];
+                    self.s.charmap_address2 = CHARMAP_OFFSET[charmap2 as usize];
+                    self.s.vga_mem_updated |= 4;
+                }
+            }
+            4 => {
+                /* sequencer: memory mode register */
+                self.s.sequencer.extended_mem = ((value >> 1) & 0x01) != 0;
+                self.s.sequencer.odd_even_dis = ((value >> 2) & 0x01) != 0;
+                self.s.sequencer.chain_four = ((value >> 3) & 0x01) != 0;
+            }
+            _ => {
+                log::debug!(
+                    "io write 0x3c5: index 0x{:02X} unhandled",
+                    self.s.sequencer.index
+                );
+            }
+        }
+        needs_update
+    }
+
+    fn write_pel(&mut self, address: u32, value: u8) -> bool {
+        match address {
+            0x03c6 => {
+                /* PEL mask */
+                if value != self.s.pel.mask {
+                    self.s.pel.mask = value;
+                    self.palette_dirty = true;
+                    return true;
+                }
+            }
+            0x03c7 => {
+                // PEL address, read mode
+                self.s.pel.read_data_register = value;
+                self.s.pel.read_data_cycle = 0;
+                self.s.pel.dac_state = 0x03;
+            }
+            0x03c8 => {
+                /* PEL address write mode */
+                self.s.pel.write_data_register = value;
+                self.s.pel.write_data_cycle = 0;
+                self.s.pel.dac_state = 0x00;
+            }
+            0x03c9 => {
+                /* PEL Data Register, colors 00..FF (6-bit DAC values) */
+                let idx = self.s.pel.write_data_register as usize;
+                let v = value & 0x3f;
+                match self.s.pel.write_data_cycle {
+                    0 => self.s.pel.data[idx].red = v,
+                    1 => self.s.pel.data[idx].green = v,
+                    2 => {
+                        self.s.pel.data[idx].blue = v;
+                        self.palette_dirty = true;
+                    }
+                    _ => {}
+                }
+                self.s.pel.write_data_cycle += 1;
+                if self.s.pel.write_data_cycle >= 3 {
+                    self.s.pel.write_data_cycle = 0;
+                    self.s.pel.write_data_register = self.s.pel.write_data_register.wrapping_add(1);
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn write_graphics_ctrl_index(&mut self, value: u8) {
+        /* Graphics Controller Index Register (0x3CE) */
+        #[cfg(debug_assertions)]
+        if value > 0x08 {
+            log::debug!("io write: 0x3ce: value > 8");
+        }
+        self.s.graphics_ctrl.index = value;
+    }
+
+    fn write_graphics_ctrl_data(&mut self, value: u8) -> bool {
+        /* Graphics Controller Registers 00..08 (0x3CF) */
+        let mut needs_update = false;
+        match self.s.graphics_ctrl.index {
+            0 => self.s.graphics_ctrl.set_reset = value & 0x0f, /* Set/Reset */
+            1 => self.s.graphics_ctrl.enable_set_reset = value & 0x0f, /* Enable Set/Reset */
+            2 => self.s.graphics_ctrl.color_compare = value & 0x0f, /* Color Compare */
+            3 => {
+                /* Data Rotate */
+                self.s.graphics_ctrl.data_rotate = value & 0x07;
+                self.s.graphics_ctrl.raster_op = (value >> 3) & 0x03;
+            }
+            4 => self.s.graphics_ctrl.read_map_select = value & 0x03, /* Read Map Select */
+            5 => {
+                /* Mode */
+                self.s.graphics_ctrl.write_mode = value & 0x03;
+                self.s.graphics_ctrl.read_mode = ((value >> 3) & 0x01) as u32;
+                self.s.graphics_ctrl.odd_even = ((value >> 4) & 0x01) != 0;
+                self.s.graphics_ctrl.shift_reg = (value >> 5) & 0x03;
+                #[cfg(debug_assertions)]
+                {
+                    if self.s.graphics_ctrl.odd_even {
+                        log::debug!("io write: 0x3cf: mode reg: value = 0x{:02X}", value);
+                    }
+                    if self.s.graphics_ctrl.shift_reg != 0 {
+                        log::debug!("io write: 0x3cf: mode reg: value = 0x{:02X}", value);
+                    }
+                }
+            }
+            6 => {
+                /* Miscellaneous */
+                let prev_graphics_alpha = self.s.graphics_ctrl.graphics_alpha;
+                let prev_memory_mapping = self.s.graphics_ctrl.memory_mapping;
+                self.s.graphics_ctrl.graphics_alpha = (value & 0x01) != 0;
+                self.s.graphics_ctrl.chain_odd_even = ((value >> 1) & 0x01) != 0;
+                self.s.graphics_ctrl.memory_mapping = (value >> 2) & 0x03;
+                if prev_memory_mapping != self.s.graphics_ctrl.memory_mapping {
+                    needs_update = true;
+                }
+                if prev_graphics_alpha != self.s.graphics_ctrl.graphics_alpha {
+                    needs_update = true;
+                    self.s.text_buffer_update = true;
+                    self.s.last_xres = 0;
+                    self.s.last_yres = 0;
+                }
+            }
+            7 => self.s.graphics_ctrl.color_dont_care = value & 0x0f, /* Color Don't Care */
+            8 => self.s.graphics_ctrl.bitmask = value,                /* Bit Mask */
+            _ => {
+                log::debug!(
+                    "io write: 0x3cf: index {} unhandled",
+                    self.s.graphics_ctrl.index
+                );
+            }
+        }
+        needs_update
+    }
+
+    fn write_crtc_index(&mut self, value: u8) {
+        /* CRTC Index Register (monochrome 0x3B4 | color 0x3D4) */
+        self.s.crtc.address = value & 0x3f;
+        #[cfg(debug_assertions)]
+        if self.s.crtc.address > self.s.crtc.max_reg {
+            log::debug!(
+                "write: invalid CRTC register 0x{:02X} selected",
+                self.s.crtc.address
+            );
+        }
+    }
+
+    fn write_crtc_data(&mut self, value: u8) -> bool {
+        /* CRTC Registers (monochrome 0x3B5 | color 0x3D5) */
+        let crtc_addr = self.s.crtc.address as usize;
+        if crtc_addr > 0x18 {
+            log::debug!(
+                "write: invalid CRTC register 0x{:02X} ignored",
+                self.s.crtc.address
+            );
+            return false;
+        }
+        if self.s.crtc.write_protect && (self.s.crtc.address < 0x08) {
+            if self.s.crtc.address == 0x07 {
+                self.s.crtc.reg[crtc_addr] &= !0x10;
+                self.s.crtc.reg[crtc_addr] |= value & 0x10;
+                self.s.line_compare &= 0x2ff;
+                if (self.s.crtc.reg[0x07] & 0x10) != 0 {
+                    self.s.line_compare |= 0x100;
+                }
+                return true;
+            }
+            return false;
+        }
+        if value == self.s.crtc.reg[crtc_addr] {
+            return false;
+        }
+
+        let mut needs_update = false;
+        self.s.crtc.reg[crtc_addr] = value;
+        match crtc_addr {
+            0x00 | 0x02 | 0x03 | 0x05 | 0x06 | 0x10 | 0x15 => {
+                if (self.s.crtc.reg[0x03] & 0x60) > 0 {
+                    log::error!("CRTC: display enable skew not supported");
+                }
+                self.calculate_retrace_timing();
+            }
+            0x01 => {
+                // Horizontal Display End
+                needs_update = true;
+            }
+            0x07 => {
+                self.s.vertical_display_end &= 0xff;
+                if (self.s.crtc.reg[0x07] & 0x02) != 0 {
+                    self.s.vertical_display_end |= 0x100;
+                }
+                if (self.s.crtc.reg[0x07] & 0x40) != 0 {
+                    self.s.vertical_display_end |= 0x200;
+                }
+                self.s.line_compare &= 0x2ff;
+                if (self.s.crtc.reg[0x07] & 0x10) != 0 {
+                    self.s.line_compare |= 0x100;
+                }
+                self.calculate_retrace_timing();
+                needs_update = true;
+            }
+            0x08 => {
+                // Vertical pel panning change
+                if self.s.graphics_ctrl.graphics_alpha && ((self.s.crtc.reg[0x08] & 0x1f) > 0) {
+                    log::error!("CRTC: vertical pel panning in graphics mode not supported");
+                }
+                if (self.s.crtc.reg[0x08] & 0x60) > 0 {
+                    log::error!("CRTC: byte panning not implemented yet");
+                }
+                needs_update = true;
+            }
+            0x09 => {
+                self.s.y_doublescan = (value & 0x9f) > 0;
+                self.s.line_compare &= 0x1ff;
+                if (self.s.crtc.reg[0x09] & 0x40) != 0 {
+                    self.s.line_compare |= 0x200;
+                }
+                self.s.vga_mem_updated |= 4;
+                needs_update = true;
+            }
+            0x0A | 0x0B | 0x0E | 0x0F => {
+                // Cursor size / location change
+                self.s.vga_mem_updated |= 1;
+            }
+            0x0C | 0x0D => {} // Start address change handled in vertical_timer()
+            0x11 => {
+                self.s.crtc.write_protect = (self.s.crtc.reg[0x11] & 0x80) > 0;
+                self.calculate_retrace_timing();
+            }
+            0x12 => {
+                self.s.vertical_display_end &= 0x300;
+                self.s.vertical_display_end |= self.s.crtc.reg[0x12] as u16;
+                self.calculate_retrace_timing();
+                needs_update = true;
+            }
+            0x13 | 0x14 | 0x17 => {
+                // Line offset change
+                self.s.line_offset = (self.s.crtc.reg[0x13] as u16) << 1;
+                if (self.s.crtc.reg[0x14] & 0x40) != 0 {
+                    self.s.line_offset <<= 2;
+                } else if (self.s.crtc.reg[0x17] & 0x40) == 0 {
+                    self.s.line_offset <<= 1;
+                }
+                needs_update = true;
+            }
+            0x18 => {
+                self.s.line_compare &= 0x300;
+                self.s.line_compare |= self.s.crtc.reg[0x18] as u16;
+                needs_update = true;
+            }
+            _ => {}
+        }
+        needs_update
     }
 }

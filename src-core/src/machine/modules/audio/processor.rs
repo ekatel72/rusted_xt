@@ -35,7 +35,7 @@ pub enum FilterMode {
 #[derive(Default)]
 struct Sb16Mixer {
     data: u8,
-    status: u8,
+    index: u8,
     main_vol: [u8; 2],
     dac_vol: [u8; 2],
     fm_vol: [u8; 2],
@@ -61,7 +61,7 @@ impl Sb16Mixer {
     }
 
     pub fn reset(&mut self) {
-        self.status = 0x80;
+        self.index = 0x80;
         self.main_vol[0] = 0xc0;
         self.main_vol[1] = 0xc0;
         self.dac_vol[0] = 0xc0;
@@ -172,17 +172,17 @@ impl AudioProcessor {
         self.mixer.data = value;
     }
 
-    pub fn write_mixer_data(&mut self, data: u8, irq_active: u8) {
+    pub fn write_mixer_index(&mut self, index: u8, irq_active: u8) {
         if self.dsp_mixer_locked {
             return;
         }
-        match data {
+        match index {
             0x00 => {
                 self.mixer.reset();
                 return;
             }
             0x01 => {
-                self.mixer.data = self.mixer.status;
+                self.mixer.data = self.mixer.index;
             }
             0x04 => {
                 self.mixer.data = self.mixer.dac_vol[0] & 0xf0 | self.mixer.dac_vol[1] >> 4;
@@ -203,19 +203,19 @@ impl AudioProcessor {
                 self.mixer.data = self.mixer.line_vol[0] & 0xf0 | self.mixer.line_vol[1] >> 4;
             }
             0x30 | 0x31 => {
-                self.mixer.data = self.mixer.main_vol[data as usize & 1];
+                self.mixer.data = self.mixer.main_vol[index as usize & 1];
             }
             0x32 | 0x33 => {
-                self.mixer.data = self.mixer.dac_vol[data as usize & 1];
+                self.mixer.data = self.mixer.dac_vol[index as usize & 1];
             }
             0x34 | 0x35 => {
-                self.mixer.data = self.mixer.fm_vol[data as usize & 1];
+                self.mixer.data = self.mixer.fm_vol[index as usize & 1];
             }
             0x36 | 0x37 => {
-                self.mixer.data = self.mixer.cd_vol[data as usize & 1];
+                self.mixer.data = self.mixer.cd_vol[index as usize & 1];
             }
             0x38 | 0x39 => {
-                self.mixer.data = self.mixer.line_vol[data as usize & 1];
+                self.mixer.data = self.mixer.line_vol[index as usize & 1];
             }
             0x3a => {
                 self.mixer.data = self.mixer.mic_vol;
@@ -227,22 +227,22 @@ impl AudioProcessor {
                 self.mixer.data = self.mixer.output_ctl;
             }
             0x3d | 0x3e => {
-                self.mixer.data = self.mixer.input_ctl[(data as usize + 1) & 1];
+                self.mixer.data = self.mixer.input_ctl[(index as usize + 1) & 1];
             }
             0x3f | 0x40 => {
-                self.mixer.data = self.mixer.input_gain[(data as usize + 1) & 1];
+                self.mixer.data = self.mixer.input_gain[(index as usize + 1) & 1];
             }
             0x41 | 0x42 => {
-                self.mixer.data = self.mixer.output_gain[(data as usize + 1) & 1];
+                self.mixer.data = self.mixer.output_gain[(index as usize + 1) & 1];
             }
             0x43 => {
                 self.mixer.data = self.mixer.agc;
             }
             0x44 | 0x45 => {
-                self.mixer.data = self.mixer.treble[data as usize & 1];
+                self.mixer.data = self.mixer.treble[index as usize & 1];
             }
             0x46 | 0x47 => {
-                self.mixer.data = self.mixer.bass[data as usize & 1];
+                self.mixer.data = self.mixer.bass[index as usize & 1];
             }
             0x80 => {
                 self.mixer.data = self.mixer.irq_setup;
@@ -254,26 +254,26 @@ impl AudioProcessor {
                 self.mixer.data = irq_active | 0x20;
             }
             0x84 => {
-                self.mixer.data = data;
+                self.mixer.data = index;
             }
             0x0e => {
                 self.mixer.data = self.mixer.sb_pro_output_ctl;
             }
             _ => {
-                log::info!("SB: Unimplemented mixer index {:02X}", data);
-                self.mixer.status = data | 0x80;
+                log::info!("SB: Unimplemented mixer index {:02X}", index);
+                self.mixer.index = index | 0x80;
                 self.mixer.data = 0x0a;
                 return;
             }
         }
-        self.mixer.status = data;
+        self.mixer.index = index;
     }
 
-    pub fn update_mixer_status(&mut self, data: u8) -> Option<u8> {
+    pub fn write_mixer_data(&mut self, data: u8) -> Option<u8> {
         if self.dsp_mixer_locked {
             return None;
         }
-        match self.mixer.status {
+        match self.mixer.index {
             0x04 => {
                 self.mixer.dac_vol[0] = (data & 0xf0) | 8;
                 self.mixer.dac_vol[1] = (data << 4) | 8;
@@ -298,19 +298,19 @@ impl AudioProcessor {
                 self.mixer.line_vol[1] = (data << 4) | 8;
             }
             0x30 | 0x31 => {
-                self.mixer.main_vol[self.mixer.status as usize & 1] = data & 0xf8;
+                self.mixer.main_vol[self.mixer.index as usize & 1] = data & 0xf8;
             }
             0x32 | 0x33 => {
-                self.mixer.dac_vol[self.mixer.status as usize & 1] = data & 0xf8;
+                self.mixer.dac_vol[self.mixer.index as usize & 1] = data & 0xf8;
             }
             0x34 | 0x35 => {
-                self.mixer.fm_vol[self.mixer.status as usize & 1] = data & 0xf8;
+                self.mixer.fm_vol[self.mixer.index as usize & 1] = data & 0xf8;
             }
             0x36 | 0x37 => {
-                self.mixer.cd_vol[self.mixer.status as usize & 1] = data & 0xf8;
+                self.mixer.cd_vol[self.mixer.index as usize & 1] = data & 0xf8;
             }
             0x38 | 0x39 => {
-                self.mixer.line_vol[self.mixer.status as usize & 1] = data & 0xf8;
+                self.mixer.line_vol[self.mixer.index as usize & 1] = data & 0xf8;
             }
             0x3a => {
                 self.mixer.mic_vol = data & 0xf8;
@@ -322,22 +322,22 @@ impl AudioProcessor {
                 self.mixer.output_ctl = data & 0x1f;
             }
             0x3d | 0x3e => {
-                self.mixer.input_ctl[(self.mixer.status as usize + 1) & 1] = data & 0x7f;
+                self.mixer.input_ctl[(self.mixer.index as usize + 1) & 1] = data & 0x7f;
             }
             0x3f | 0x40 => {
-                self.mixer.input_gain[(self.mixer.status as usize + 1) & 1] = data & 0xc0;
+                self.mixer.input_gain[(self.mixer.index as usize + 1) & 1] = data & 0xc0;
             }
             0x41 | 0x42 => {
-                self.mixer.output_gain[(self.mixer.status as usize + 1) & 1] = data & 0xc0;
+                self.mixer.output_gain[(self.mixer.index as usize + 1) & 1] = data & 0xc0;
             }
             0x43 => {
                 self.mixer.agc = data & 1;
             }
             0x44 | 0x45 => {
-                self.mixer.treble[self.mixer.status as usize & 1] = data & 0xf0;
+                self.mixer.treble[self.mixer.index as usize & 1] = data & 0xf0;
             }
             0x46 | 0x47 => {
-                self.mixer.bass[self.mixer.status as usize & 1] = data & 0xf0;
+                self.mixer.bass[self.mixer.index as usize & 1] = data & 0xf0;
             }
             0x80 => {
                 return Some(0x80);
@@ -413,8 +413,8 @@ impl AudioProcessor {
         out
     }
 
-    pub fn mixer_status(&self) -> u8 {
-        self.mixer.status
+    pub fn mixer_index(&self) -> u8 {
+        self.mixer.index
     }
 
     pub fn sb_pro_stereo(&self) -> bool {
@@ -659,57 +659,30 @@ fn biquad_highpass_coeffs(
 
 #[derive(Debug, Clone, Copy)]
 struct ShelvingFilter {
-    b0: f32,
-    b1: f32,
-    a1: f32,
-    x1: f32,
-    y1: f32,
-    gain_table: [f32; 16],
+    filter: FirstOrderFilter,
 }
 
 impl ShelvingFilter {
     fn new_low_shelf(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
-        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
-        let b0 = (wc / (1.0 + wc)) as f32;
-        let b1 = b0;
-        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
         Self {
-            b0,
-            b1,
-            a1,
-            x1: 0.0,
-            y1: 0.0,
-            gain_table: BASS_TREBLE_GAINS,
+            filter: FirstOrderFilter::new_lowpass(cutoff_hz, sample_rate_hz),
         }
     }
 
     fn new_high_shelf(cutoff_hz: f64, sample_rate_hz: f64) -> Self {
-        let wc = (std::f64::consts::PI * cutoff_hz / sample_rate_hz).tan();
-        let b0 = (1.0 / (1.0 + wc)) as f32;
-        let b1 = (-1.0 / (1.0 + wc)) as f32;
-        let a1 = ((wc - 1.0) / (1.0 + wc)) as f32;
         Self {
-            b0,
-            b1,
-            a1,
-            x1: 0.0,
-            y1: 0.0,
-            gain_table: BASS_TREBLE_GAINS,
+            filter: FirstOrderFilter::new_highpass(cutoff_hz, sample_rate_hz),
         }
     }
 
     fn reset(&mut self) {
-        self.x1 = 0.0;
-        self.y1 = 0.0;
+        self.filter.reset();
     }
 
     fn process(&mut self, x: f32, value: u8) -> f32 {
         let idx = (value & 0x0f) as usize;
-        let gain = self.gain_table[idx];
-
-        let filtered = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
-        self.x1 = x;
-        self.y1 = filtered;
+        let gain = BASS_TREBLE_GAINS[idx];
+        let filtered = self.filter.process(x);
 
         if idx == 8 {
             x

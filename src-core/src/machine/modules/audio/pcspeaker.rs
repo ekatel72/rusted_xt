@@ -19,8 +19,8 @@ pub const PC_SPEAKER_GATE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_TIMER2: u8 = 1;
 pub const PC_SPEAKER_USE_DIRECT: u8 = 0;
 const PC_SPEAKER_GATE_DIRECT: u8 = 0;
-const POSITIVE_AMPLITUDE: f32 = 0.4f32;
-const NEGATIVE_AMPLITUDE: f32 = -0.4f32;
+const POSITIVE_AMPLITUDE: f32 = 0.2f32;
+const NEGATIVE_AMPLITUDE: f32 = -0.2f32;
 const NEUTRAL_AMPLITUDE: f32 = 0.0f32;
 const SINC_OVERSAMPLING_FACTOR: usize = 32;
 const SINC_FILTER_DURATION_US: usize = 3125; // 3.125 ms
@@ -105,7 +105,6 @@ impl PcSpeaker {
     }
 
     pub fn tick(&mut self, cpu_cycles: u64, cpu_freq_hz: u64) {
-        self.pit_tick_samples_accumulated = 0.0;
         let elapsed_cpu = cpu_cycles.saturating_sub(self.last_cpu_cycles);
         self.last_cpu_cycles = cpu_cycles;
         let elapsed_samples_f = if cpu_freq_hz == 0 {
@@ -118,6 +117,8 @@ impl PcSpeaker {
         self.pit_clocks_accumulated = total_samples_f - output_samples as f64;
         self.direct_events.clear();
         self.pending_output_samples += output_samples;
+        self.flush_samples();
+        self.pit_tick_samples_accumulated = self.pit_clocks_accumulated;
     }
 
     pub fn flush_samples(&mut self) {
@@ -233,7 +234,8 @@ impl PcSpeaker {
     }
 
     fn add_impulse(&mut self, offset: f64, amplitude: f32) {
-        if (amplitude - self.prev_amplitude).abs() < 1e-9 {
+        let delta = amplitude - self.prev_amplitude;
+        if delta.abs() < 1e-9 {
             return;
         }
         self.prev_amplitude = amplitude;
@@ -263,7 +265,7 @@ impl PcSpeaker {
             if w_idx >= self.waveform.len() {
                 break;
             }
-            self.waveform[w_idx] += amplitude * self.sinc_lut[lut_idx];
+            self.waveform[w_idx] += delta * self.sinc_lut[lut_idx];
         }
     }
 }

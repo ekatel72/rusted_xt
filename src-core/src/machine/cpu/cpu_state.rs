@@ -265,41 +265,33 @@ pub(super) enum TimingType {
 
 pub const REG_CS: usize = 1;
 pub const REG_DS: usize = 3;
-pub(super) const REG_AX: usize = 0;
-pub(super) const REG_CX: usize = 1;
-pub(super) const REG_DX: usize = 2;
-pub(super) const REG_BX: usize = 3;
-pub(super) const REG_SP: usize = 4;
-pub(super) const REG_BP: usize = 5;
-pub(super) const REG_SI: usize = 6;
-pub(super) const REG_DI: usize = 7;
-pub(super) const REG_ES: usize = 0;
-pub(super) const REG_SS: usize = 2;
-pub(super) const REG_AL: usize = 0;
-pub(super) const REG_AH: usize = 1;
-pub(super) const REG_CL: usize = 2;
-pub(super) const REG_CH: usize = 3;
-pub(super) const REG_DL: usize = 4;
-pub(super) const REG_DH: usize = 5;
-pub(super) const REG_BL: usize = 6;
-pub(super) const REG_BH: usize = 7;
-
-#[derive(Copy, Clone)]
-pub(super) union ByteWordRegs {
-    pub(super) word_regs: [u16; 8usize],
-    pub(super) byte_regs: [u8; 16usize],
-}
+pub(crate) const REG_AX: usize = 0;
+pub(crate) const REG_CX: usize = 1;
+pub(crate) const REG_DX: usize = 2;
+pub(crate) const REG_BX: usize = 3;
+pub(crate) const REG_SP: usize = 4;
+pub(crate) const REG_BP: usize = 5;
+pub(crate) const REG_SI: usize = 6;
+pub(crate) const REG_DI: usize = 7;
+pub(crate) const REG_ES: usize = 0;
+pub(crate) const REG_SS: usize = 2;
+pub(crate) const REG_AL: usize = 0;
+pub(crate) const REG_AH: usize = 1;
+pub(crate) const REG_CL: usize = 2;
+pub(crate) const REG_CH: usize = 3;
+pub(crate) const REG_DL: usize = 4;
+pub(crate) const REG_DH: usize = 5;
+pub(crate) const REG_BL: usize = 6;
+pub(crate) const REG_BH: usize = 7;
 
 pub struct Cpu {
-    pub(super) regs: ByteWordRegs,
+    pub(super) regs: [u16; 8],
     pub(super) seg_override: bool,
     pub(super) rep_type: u8,
     pub(super) hlt_state: bool,
     pub(super) seg_regs: [u16; 4usize],
     pub(super) ip: u16,
     pub(super) use_seg: u16,
-    pub(super) old_sp: u16,
-    pub(super) temp_cf: u8,
     pub(super) cf: u8,
     pub(super) pf: u8,
     pub(super) af: u8,
@@ -312,21 +304,7 @@ pub struct Cpu {
     pub(super) mode: u8,
     pub(super) reg: u8,
     pub(super) rm: u8,
-    pub(super) oper1: u16,
-    pub(super) oper2: u16,
-    pub(super) res16: u16,
     pub(super) disp_16: u16,
-    pub(super) temp_16: u16,
-    pub(super) stack_size: u16,
-    pub(super) frame_temp: u16,
-    pub(super) oper1b: u8,
-    pub(super) oper2b: u8,
-    pub(super) res8: u8,
-    pub(super) nest_level: u8,
-    pub(super) addr_byte: u8,
-    pub(super) temp1: u32,
-    pub(super) temp2: u32,
-    pub(super) temp3: u32,
     pub(super) ea: u32,
     pub(super) trap_toggle: bool,
     pub(super) first_ip: u16,
@@ -337,17 +315,13 @@ pub struct Cpu {
 impl Cpu {
     pub fn new() -> Cpu {
         Cpu {
-            regs: ByteWordRegs {
-                word_regs: [0; 8usize],
-            },
+            regs: [0; 8],
             seg_override: false,
             rep_type: 0,
             hlt_state: false,
             seg_regs: [0; 4usize],
             ip: 0,
             use_seg: 0,
-            old_sp: 0,
-            temp_cf: 0,
             cf: 0,
             pf: 0,
             af: 0,
@@ -360,21 +334,7 @@ impl Cpu {
             mode: 0,
             reg: 0,
             rm: 0,
-            oper1: 0,
-            oper2: 0,
-            res16: 0,
             disp_16: 0,
-            temp_16: 0,
-            stack_size: 0,
-            frame_temp: 0,
-            oper1b: 0,
-            oper2b: 0,
-            res8: 0,
-            nest_level: 0,
-            addr_byte: 0,
-            temp1: 0,
-            temp2: 0,
-            temp3: 0,
             ea: 0,
             trap_toggle: false,
             first_ip: 0,
@@ -383,25 +343,51 @@ impl Cpu {
         }
     }
 
+    #[inline]
+    pub(super) fn reg16(&self, reg: usize) -> u16 {
+        self.regs[reg]
+    }
+
+    #[inline]
+    pub(super) fn reg8(&self, reg: usize) -> u8 {
+        let word = self.regs[reg >> 1];
+        if (reg & 1) == 0 {
+            word as u8
+        } else {
+            (word >> 8) as u8
+        }
+    }
+
+    #[inline]
+    pub(super) fn set_reg8(&mut self, reg: usize, value: u8) {
+        let w = &mut self.regs[reg >> 1];
+        if (reg & 1) == 0 {
+            *w = (*w & 0xFF00) | (value as u16);
+        } else {
+            *w = (*w & 0x00FF) | ((value as u16) << 8);
+        }
+    }
+
     pub(super) fn segbase(x: u16) -> u32 {
         (x as u32) << 4
     }
 
-    pub(super) fn register_8(&self, reg: usize) -> u8 {
-        unsafe { self.regs.byte_regs[reg] }
+    #[inline]
+    pub(crate) fn register_8(&self, reg: usize) -> u8 {
+        self.reg8(reg)
     }
 
-    pub(super) fn set_register_8(&mut self, reg: usize, value: u8) {
-        unsafe {
-            self.regs.byte_regs[reg] = value;
-        }
+    #[inline]
+    pub(crate) fn set_register_8(&mut self, reg: usize, value: u8) {
+        self.set_reg8(reg, value);
     }
 
-    pub(super) fn register_16(&self, reg: usize) -> u16 {
-        unsafe { self.regs.word_regs[reg] }
+    #[inline]
+    pub(crate) fn register_16(&self, reg: usize) -> u16 {
+        self.reg16(reg)
     }
 
-    pub(super) fn cf(&self) -> u8 {
+    pub(crate) fn cf(&self) -> u8 {
         self.cf
     }
 
@@ -429,11 +415,11 @@ impl Cpu {
         false
     }
 
-    pub(super) fn set_seg_regs(&mut self, reg: usize, value: u16) {
+    pub(crate) fn set_seg_regs(&mut self, reg: usize, value: u16) {
         self.seg_regs[reg] = value;
     }
 
-    pub(super) fn set_cf(&mut self, value: u8) {
+    pub(crate) fn set_cf(&mut self, value: u8) {
         self.cf = value;
     }
 
@@ -441,7 +427,7 @@ impl Cpu {
         self.hlt_state = value;
     }
 
-    pub(super) fn set_ip(&mut self, value: u16) {
+    pub(crate) fn set_ip(&mut self, value: u16) {
         self.ip = value;
     }
 
@@ -527,15 +513,13 @@ impl Cpu {
 
     #[cfg(debug_assertions)]
     pub fn debug_regs(&self) -> (u16, u16, u16, u16, u16, u16) {
-        unsafe {
-            (
-                self.regs.word_regs[REG_AX],
-                self.regs.word_regs[REG_BX],
-                self.regs.word_regs[REG_CX],
-                self.regs.word_regs[REG_DX],
-                self.seg_regs[REG_DS],
-                self.seg_regs[REG_ES],
-            )
-        }
+        (
+            self.regs[REG_AX],
+            self.regs[REG_BX],
+            self.regs[REG_CX],
+            self.regs[REG_DX],
+            self.seg_regs[REG_DS],
+            self.seg_regs[REG_ES],
+        )
     }
 }

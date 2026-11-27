@@ -115,18 +115,6 @@ impl Pic8259A {
         self.irr &= !(1 << irqnum);
     }
 
-    pub fn irr(&self) -> u8 {
-        self.irr
-    }
-
-    pub fn imr(&self) -> u8 {
-        self.imr
-    }
-
-    pub fn isr(&self) -> u8 {
-        self.isr
-    }
-
     pub fn is_pending(&self, irqnum: u8) -> bool {
         irqnum < 8 && (self.irr >> irqnum) & 1 != 0
     }

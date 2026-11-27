@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{Cursor, Read, Seek, SeekFrom, Write},
+    io::{Cursor, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -150,10 +150,10 @@ impl BiosDisk {
                 if !disk.inserted {
                     continue;
                 }
-                let data = disk.disk_file.clone().into_inner();
+                let data: &[u8] = disk.disk_file.get_ref();
                 let dir = path.parent().unwrap_or_else(|| Path::new("."));
                 let temp_path = generate_temp_path_in(dir, "tmp");
-                fs::write(&temp_path, &data)
+                fs::write(&temp_path, data)
                     .with_context(|| format!("Failed to write disk image: {}", path.display()))?;
                 fs::rename(&temp_path, path)
                     .with_context(|| {
@@ -199,28 +199,17 @@ impl BiosDisk {
         if fileoffset >= disk.file_size as u64 {
             return Err(DiskAccessError::InvalidOffset);
         }
-        if disk.disk_file.seek(SeekFrom::Start(fileoffset)).is_err() {
-            panic!("Cursor::seek() failed");
-        }
 
         let memdest = ((dstseg as u32) << 4) + (dstoff as u32);
-        let mut cursect = 0;
-
-        let mut data: Vec<u8> = Vec::new();
-        while cursect < sectcount as u32 {
-            let mut buf = vec![0u8; SECTOR_SIZE as usize];
-            match disk.disk_file.read(buf.as_mut_slice()) {
-                Ok(bsize) => {
-                    if bsize < SECTOR_SIZE as usize {
-                        break;
-                    }
-                }
-                Err(_) => panic!("Cannot read the disk_file."),
-            }
-            data.append(&mut buf);
-            cursect += 1;
-        }
-        Ok((data, memdest, cursect))
+        let sector_size = SECTOR_SIZE as usize;
+        let offset = fileoffset as usize;
+        let raw = disk.disk_file.get_ref();
+        let avail_sectors = raw.len().saturating_sub(offset) / sector_size;
+        let cursect = avail_sectors.min(sectcount as usize);
+        let byte_len = cursect * sector_size;
+        let data = raw[offset..offset + byte_len].to_vec();
+        disk.disk_file.set_position((offset + byte_len) as u64);
+        Ok((data, memdest, cursect as u32))
     }
 
     pub fn write(

@@ -52,21 +52,6 @@ const IRQ_DMA8: u8 = 0x01;
 const IRQ_DMA16: u8 = 0x02;
 const IRQ_MPU: u8 = 0x04;
 const IRQ_ALL: u8 = 0xff;
-
-const CMD_FIFO_LENGTH: [i8; 256] = [
-    -1, -1, -1, -1, 1, 3, -1, -1, -1, -1, -1, -1, -1, -1, 2, 1, 2, -1, -1, -1, 3, -1, 3, 3, -1, -1,
-    -1, -1, 1, -1, -1, 1, -1, -1, -1, -1, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, -1,
-    -1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, 2, 3, 3, -1, -1, -1, -1, -1, 3, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3, 3, 3, 3, -1, -1, -1, -1, -1, 1,
-    -1, 1, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, 4, -1, 4, -1, 4, -1, 4, -1, 4, -1, -1, -1, -1, -1, 4, -1, 4, -1, 4, -1, 4, -1, 4, -1, 4,
-    -1, -1, -1, -1, -1, 4, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, 1, -1, -1, -1, -1, -1, 2, 1, 2, 1,
-    2, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, -1, -1, -1, -1, 1, -1, -1, -1, 1,
-    -1, -1, -1,
-];
-
 const PROTECTION_MAGIC: [u8; 4] = [0x96, 0xa5, 0x69, 0x5a];
 
 // DSP write-buffer busy times, based on real hardware/emulator observations.
@@ -92,6 +77,43 @@ const STEP_4_TABLE: [u8; 32] = [
 ];
 
 const COPYRIGHT: &[u8] = b"COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992.";
+
+const fn cmd_fifo_length(cmd: u8) -> Option<u8> {
+    match cmd {
+        // 1-byte commands
+        0x04
+        | 0x0f
+        | 0x1c
+        | 0x1f
+        | 0x30
+        | 0x31
+        | 0x34..=0x38
+        | 0x7d
+        | 0x7f
+        | 0x90
+        | 0x91
+        | 0xd0
+        | 0xd1
+        | 0xd3..=0xd6
+        | 0xd8..=0xda
+        | 0xe1
+        | 0xe3
+        | 0xe8
+        | 0xf2
+        | 0xf3
+        | 0xf8
+        | 0xfc => Some(1),
+        // 2-byte commands
+        0x0e | 0x10 | 0x40 | 0xe0 | 0xe2 | 0xe4 => Some(2),
+        // 3-byte commands
+        0x05 | 0x14 | 0x16 | 0x17 | 0x24 | 0x41 | 0x42 | 0x48 | 0x74..=0x77 | 0x80 => Some(3),
+        // 4-byte SB16 DMA commands
+        0xb0 | 0xb2 | 0xb4 | 0xb6 | 0xb8 | 0xbe | 0xc0 | 0xc2 | 0xc4 | 0xc6 | 0xc8 | 0xce => {
+            Some(4)
+        }
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum DspMode {
@@ -125,6 +147,16 @@ pub struct BlasterResponse {
     pub clear_irq: bool,
     pub dma_write_value: Option<u16>,
     pub active_dmachan: Option<u8>,
+}
+
+struct DmaStartConfig {
+    direction: DmaDirection,
+    length: u32,
+    raw_semantics: bool,
+    autoinit: bool,
+    flags: u8,
+    is_16bit: bool,
+    reset_adpcm: Option<bool>, // None=PCM, Some(false)=ADPCM continuous, Some(true)=ADPCM new refernce
 }
 
 struct Sb8DspState {
@@ -355,7 +387,7 @@ pub struct SbDevice {
     dsp: Sb8DspState,
     dsp_mode: DspMode,
     dma_direction: DmaDirection,
-    dack_out: u8,
+    dack_out: u16,
     is_onebyte_midi: bool,
     is_uart_midi: bool,
     rx_waiting: i32,
@@ -696,89 +728,77 @@ impl SbDevice {
             }
             ADPCM2 => {
                 if self.dsp.adpcm_new_ref {
-                    let rptr = self.dsp.d_rptr as usize;
-                    self.dsp.adpcm_ref = self.dsp.data[rptr];
-                    self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
-                    self.dsp.adpcm_new_ref = false;
-                    let v = (self.dsp.adpcm_ref as u32) << 8;
-                    self.dac.write(v, v);
-                }
-                let lsample = self.dsp.data[self.dsp.d_rptr as usize];
-                let cnt = self.dsp.adpcm_count;
-                self.dsp.adpcm_count += 1;
-                match cnt {
-                    0 => {
-                        self.decode_adpcm(lsample >> 6, 2);
+                    self.consume_adpcm_ref();
+                } else {
+                    let lsample = self.dsp.data[self.dsp.d_rptr as usize];
+                    let cnt = self.dsp.adpcm_count;
+                    self.dsp.adpcm_count += 1;
+                    match cnt {
+                        0 => {
+                            self.decode_adpcm(lsample >> 6, 2);
+                        }
+                        1 => {
+                            self.decode_adpcm((lsample >> 4) & 3, 2);
+                        }
+                        2 => {
+                            self.decode_adpcm((lsample >> 2) & 3, 2);
+                        }
+                        3 => {
+                            self.decode_adpcm(lsample & 3, 2);
+                            let rptr = self.dsp.d_rptr as usize;
+                            self.dsp.data[rptr] = 0x80;
+                            self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
+                            self.dsp.adpcm_count = 0;
+                        }
+                        _ => {}
                     }
-                    1 => {
-                        self.decode_adpcm((lsample >> 4) & 3, 2);
-                    }
-                    2 => {
-                        self.decode_adpcm((lsample >> 2) & 3, 2);
-                    }
-                    3 => {
-                        self.decode_adpcm(lsample & 3, 2);
-                        let rptr = self.dsp.d_rptr as usize;
-                        self.dsp.data[rptr] = 0x80;
-                        self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
-                        self.dsp.adpcm_count = 0;
-                    }
-                    _ => {}
                 }
             }
             ADPCM3 => {
                 if self.dsp.adpcm_new_ref {
-                    let rptr = self.dsp.d_rptr as usize;
-                    self.dsp.adpcm_ref = self.dsp.data[rptr];
-                    self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
-                    self.dsp.adpcm_new_ref = false;
-                    let v = (self.dsp.adpcm_ref as u32) << 8;
-                    self.dac.write(v, v);
-                }
-                let lsample = self.dsp.data[self.dsp.d_rptr as usize];
-                let cnt = self.dsp.adpcm_count;
-                self.dsp.adpcm_count += 1;
-                match cnt {
-                    0 => {
-                        self.decode_adpcm(lsample >> 5, 3);
+                    self.consume_adpcm_ref();
+                } else {
+                    let lsample = self.dsp.data[self.dsp.d_rptr as usize];
+                    let cnt = self.dsp.adpcm_count;
+                    self.dsp.adpcm_count += 1;
+                    match cnt {
+                        0 => {
+                            self.decode_adpcm(lsample >> 5, 3);
+                        }
+                        1 => {
+                            self.decode_adpcm((lsample >> 2) & 7, 3);
+                        }
+                        2 => {
+                            self.decode_adpcm(((lsample & 2) << 1) | (lsample & 1), 3);
+                            let rptr = self.dsp.d_rptr as usize;
+                            self.dsp.data[rptr] = 0x80;
+                            self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
+                            self.dsp.adpcm_count = 0;
+                        }
+                        _ => {}
                     }
-                    1 => {
-                        self.decode_adpcm((lsample >> 2) & 7, 3);
-                    }
-                    2 => {
-                        self.decode_adpcm(((lsample & 2) << 1) | (lsample & 1), 3);
-                        let rptr = self.dsp.d_rptr as usize;
-                        self.dsp.data[rptr] = 0x80;
-                        self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
-                        self.dsp.adpcm_count = 0;
-                    }
-                    _ => {}
                 }
             }
             ADPCM4 => {
                 if self.dsp.adpcm_new_ref {
-                    let rptr = self.dsp.d_rptr as usize;
-                    self.dsp.adpcm_ref = self.dsp.data[rptr];
-                    self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
-                    self.dsp.adpcm_new_ref = false;
-                    let v = (self.dsp.adpcm_ref as u32) << 8;
-                    self.dac.write(v, v);
-                }
-                let lsample = self.dsp.data[self.dsp.d_rptr as usize];
-                let cnt = self.dsp.adpcm_count;
-                self.dsp.adpcm_count += 1;
-                match cnt {
-                    0 => {
-                        self.decode_adpcm(lsample >> 4, 4);
+                    self.consume_adpcm_ref();
+                } else {
+                    let lsample = self.dsp.data[self.dsp.d_rptr as usize];
+                    let cnt = self.dsp.adpcm_count;
+                    self.dsp.adpcm_count += 1;
+                    match cnt {
+                        0 => {
+                            self.decode_adpcm(lsample >> 4, 4);
+                        }
+                        1 => {
+                            self.decode_adpcm(lsample & 15, 4);
+                            let rptr = self.dsp.d_rptr as usize;
+                            self.dsp.data[rptr] = 0x80;
+                            self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
+                            self.dsp.adpcm_count = 0;
+                        }
+                        _ => {}
                     }
-                    1 => {
-                        self.decode_adpcm(lsample & 15, 4);
-                        let rptr = self.dsp.d_rptr as usize;
-                        self.dsp.data[rptr] = 0x80;
-                        self.dsp.d_rptr = (self.dsp.d_rptr + 1) % 128;
-                        self.dsp.adpcm_count = 0;
-                    }
-                    _ => {}
                 }
             }
             SILENCE => {
@@ -837,15 +857,12 @@ impl SbDevice {
     }
 
     pub fn dack_w(&mut self, data: u8, is_last_transfer: bool) -> BlasterResponse {
-        let mut res = BlasterResponse::default();
-
         let write_value = if self.dma_direction == DmaDirection::SbToMemory {
             self.dsp.dma_transferred += 1;
-            Some(self.dack_out as u16)
+            Some(self.dack_out & 0x00ff)
         } else {
             self.dsp.data[self.dsp.d_wptr as usize] = data;
-            self.dsp.d_wptr = (self.dsp.d_wptr + 1) % 128;
-
+            self.dsp.d_wptr = (self.dsp.d_wptr + 1) & 0x7F;
             if self.dsp.d_wptr == self.dsp.d_rptr {
                 self.dreq_8bit = false;
                 self.dsp.dma_throttled = true;
@@ -853,50 +870,13 @@ impl SbDevice {
             self.dsp.dma_transferred += 1;
             None
         };
-        res.dma_write_value = write_value;
-
-        let is_last = if self.dsp.dma_length_raw_semantics {
-            self.dsp.dma_transferred > self.dsp.dma_length
-        } else if self.dsp.dma_length > 0 {
-            self.dsp.dma_transferred >= self.dsp.dma_length
-        } else {
-            is_last_transfer
-        };
-        if is_last {
-            self.dreq_8bit = false;
-            if self.dsp.dma_autoinit != 0 {
-                self.dsp.dma_transferred = 0;
-                if !self.dsp.dma_throttled {
-                    self.dreq_8bit = true;
-                }
-            } else {
-                let mode = if self.dsp.dma_length == 0 {
-                    DspMode::Idle
-                } else {
-                    DspMode::DmaDraining
-                };
-                self.set_dsp_mode(mode, 0);
-                res.timer_request = Some(TimerRequest {
-                    enabled: false,
-                    id: self.timer_id,
-                });
-            }
-            if !self.dsp.dma_no_irq {
-                self.irq_w(1, IRQ_DMA8 as i32);
-                res.irq = self.irq;
-                res.do_irq = true;
-            }
-        }
-        res.dma_dreq_active = self.dreq_8bit;
-        res
+        self.finish_dack_transfer(false, write_value, is_last_transfer)
     }
 
     pub fn dack16_w(&mut self, data: u16, is_last_transfer: bool) -> BlasterResponse {
-        let mut response = BlasterResponse::default();
-
         let write_value = if self.dma_direction == DmaDirection::SbToMemory {
             self.dsp.dma_transferred += 2;
-            Some(self.dack_out as u16)
+            Some(self.dack_out)
         } else {
             let wptr = self.dsp.d_wptr as usize;
             self.dsp.data[wptr] = (data & 0xff) as u8;
@@ -909,42 +889,7 @@ impl SbDevice {
             self.dsp.dma_transferred += 2;
             None
         };
-        response.dma_write_value = write_value;
-
-        let is_last = if self.dsp.dma_length_raw_semantics {
-            self.dsp.dma_transferred > self.dsp.dma_length
-        } else if self.dsp.dma_length > 0 {
-            self.dsp.dma_transferred >= self.dsp.dma_length
-        } else {
-            is_last_transfer
-        };
-        if is_last {
-            self.dreq_16bit = false;
-            if self.dsp.dma_autoinit != 0 {
-                self.dsp.dma_transferred = 0;
-                if !self.dsp.dma_throttled {
-                    self.dreq_16bit = true;
-                }
-            } else {
-                let mode = if self.dsp.dma_length == 0 {
-                    DspMode::Idle
-                } else {
-                    DspMode::DmaDraining
-                };
-                self.set_dsp_mode(mode, 0);
-                response.timer_request = Some(TimerRequest {
-                    enabled: false,
-                    id: self.timer_id,
-                });
-            }
-            if !self.dsp.dma_no_irq {
-                self.irq_w(1, IRQ_DMA16 as i32);
-                response.irq = self.irq;
-                response.do_irq = true;
-            }
-        }
-        response.dma_dreq_active = self.dreq_16bit;
-        response
+        self.finish_dack_transfer(true, write_value, is_last_transfer)
     }
 
     pub fn handle_dma_event(&mut self, event: DmaEvent) {
@@ -1022,6 +967,109 @@ impl SbDevice {
         }
     }
 
+    fn finish_dack_transfer(
+        &mut self,
+        is_16bit: bool,
+        write_value: Option<u16>,
+        is_last_transfer: bool,
+    ) -> BlasterResponse {
+        let mut res = BlasterResponse {
+            dma_write_value: write_value,
+            ..Default::default()
+        };
+        let is_last = if self.dsp.dma_length_raw_semantics {
+            self.dsp.dma_transferred > self.dsp.dma_length
+        } else if self.dsp.dma_length > 0 {
+            self.dsp.dma_transferred >= self.dsp.dma_length
+        } else {
+            is_last_transfer
+        };
+        if is_last {
+            if is_16bit {
+                self.dreq_16bit = false;
+            } else {
+                self.dreq_8bit = false;
+            }
+            if self.dsp.dma_autoinit != 0 {
+                self.dsp.dma_transferred = 0;
+                if !self.dsp.dma_throttled {
+                    if is_16bit {
+                        self.dreq_16bit = true;
+                    } else {
+                        self.dreq_8bit = true;
+                    }
+                }
+            } else {
+                let mode = if self.dsp.dma_length == 0 {
+                    DspMode::Idle
+                } else {
+                    DspMode::DmaDraining
+                };
+                self.set_dsp_mode(mode, 0);
+                res.timer_request = Some(TimerRequest {
+                    enabled: false,
+                    id: self.timer_id,
+                });
+            }
+            if !self.dsp.dma_no_irq {
+                let irq_src = if is_16bit { IRQ_DMA16 } else { IRQ_DMA8 };
+                self.irq_w(1, irq_src as i32);
+                res.irq = self.irq;
+                res.do_irq = true;
+            }
+        }
+        res.dma_dreq_active = if is_16bit {
+            self.dreq_16bit
+        } else {
+            self.dreq_8bit
+        };
+        res
+    }
+
+    fn start_dma_transfer(&mut self, cfg: DmaStartConfig, cycles: u64) -> BlasterResponse {
+        self.set_dsp_mode(DspMode::DmaActive, cycles);
+        self.dma_direction = cfg.direction;
+        self.dsp.dma_no_irq = false;
+        self.dsp.dma_length = cfg.length;
+        self.dsp.dma_length_raw_semantics = cfg.raw_semantics;
+        self.dsp.dma_transferred = 0;
+        self.dsp.dma_autoinit = u8::from(cfg.autoinit);
+        self.dsp.dma_throttled = false;
+        self.dsp.flags = cfg.flags;
+        self.dma16bit = cfg.is_16bit;
+        if let Some(new_ref) = cfg.reset_adpcm {
+            self.dsp.adpcm_count = 0;
+            if new_ref {
+                self.dsp.adpcm_new_ref = true;
+                self.dsp.adpcm_step = 0;
+            }
+        }
+        if cfg.is_16bit {
+            self.drq_w(0);
+            self.drq16_w(1);
+        } else {
+            self.drq16_w(0);
+            self.drq_w(1);
+        }
+        self.clear_dma_data_buffer();
+        let (dreq_active, active_chan) = if cfg.is_16bit {
+            (self.dreq_16bit, self.dma16chan)
+        } else {
+            (self.dreq_8bit, self.dmachan)
+        };
+        BlasterResponse {
+            timer_request: Some(TimerRequest {
+                enabled: true,
+                id: self.timer_id,
+            }),
+            needs_interval_update: true,
+            interval_timer_id: self.timer_id,
+            dma_dreq_active: dreq_active,
+            active_dmachan: Some(active_chan),
+            ..Default::default()
+        }
+    }
+
     fn drain_dsp_output(&mut self, cpu_cycles: u64) -> Vec<f32> {
         if !self.processor.has_dsp() {
             return vec![0.0f32; AUDIO_SAMPLES_PER_VIDEO_FRAME];
@@ -1054,9 +1102,9 @@ impl SbDevice {
     fn read_mixer(&mut self, offset: u16) -> BlasterReadResponse {
         BlasterReadResponse {
             value: if offset == 0 {
-                self.processor.mixer_status()
+                self.processor.mixer_index()
             } else {
-                match self.processor.mixer_status() {
+                match self.processor.mixer_index() {
                     0x82 => self.dsp.irq_active | 0x20,
                     _ => self.processor.mixer_data(),
                 }
@@ -1067,10 +1115,10 @@ impl SbDevice {
 
     fn write_mixer(&mut self, offset: u16, data: u8) -> Option<BlasterResponse> {
         if offset == 0 {
-            self.processor.write_mixer_data(data, self.dsp.irq_active);
+            self.processor.write_mixer_index(data, self.dsp.irq_active);
             return None;
         }
-        match self.processor.update_mixer_status(data) {
+        match self.processor.write_mixer_data(data) {
             Some(0x80) => {
                 if (data & 0x01) != 0 {
                     self.irq = 2;
@@ -1288,16 +1336,7 @@ impl SbDevice {
         }
         self.push_fifo(data);
         let first = self.dsp.fifo[0];
-        // Set an initial busy window immediately so that status reads stay
-        // busy while waiting for command parameters. process_fifo() will
-        // refine the exact duration once the full command is available.
-        let busy_us = match first {
-            0xd1 | 0xd3 => WRITE_BUSY_US_D1_D3,
-            0xe2 => WRITE_BUSY_US_E2,
-            _ => WRITE_BUSY_US_OTHER,
-        };
-        self.dsp.write_status_busy_ready_cycle =
-            cycles.saturating_add(self.write_busy_cycles(busy_us));
+        self.set_write_busy(first, cycles);
         self.process_fifo(first, cycles)
     }
 
@@ -1407,21 +1446,15 @@ impl SbDevice {
     }
 
     fn process_fifo(&mut self, cmd: u8, cycles: u64) -> Option<BlasterResponse> {
-        let fifo_len = CMD_FIFO_LENGTH[cmd as usize];
-        if fifo_len == -1 {
+        let Some(fifo_len) = cmd_fifo_length(cmd) else {
             log::info!("SB: unemulated or undefined fifo command {:02X}", cmd);
             self.dsp.fifo_ptr = 0;
             return None;
-        } else if self.dsp.fifo_ptr != fifo_len as u8 {
+        };
+        if self.dsp.fifo_ptr != fifo_len {
             return None;
         }
-        let busy_us = match cmd {
-            0xd1 | 0xd3 => WRITE_BUSY_US_D1_D3,
-            0xe2 => WRITE_BUSY_US_E2,
-            _ => WRITE_BUSY_US_OTHER,
-        };
-        self.dsp.write_status_busy_ready_cycle =
-            cycles.saturating_add(self.write_busy_cycles(busy_us));
+        self.set_write_busy(cmd, cycles);
         let mut response: Option<BlasterResponse> = None;
         match cmd {
             0x10 => {
@@ -1431,136 +1464,83 @@ impl SbDevice {
             }
             0x14 => {
                 let raw_len = self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8);
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.dma_length = raw_len;
-                self.dsp.dma_length_raw_semantics = true;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_autoinit = 0;
-                self.dsp.dma_throttled = false;
-                self.drq_w(1);
-                self.dsp.flags = if self.processor.sb_pro_stereo() {
+                let flags = if self.processor.sb_pro_stereo() {
                     STEREO
                 } else {
                     0
                 };
-                self.dma16bit = false;
-                self.clear_dma_data_buffer();
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
+                response = Some(self.start_dma_transfer(
+                    DmaStartConfig {
+                        direction: DmaDirection::MemoryToSb,
+                        length: raw_len,
+                        raw_semantics: true,
+                        autoinit: false,
+                        flags,
+                        is_16bit: false,
+                        reset_adpcm: None,
+                    },
+                    cycles,
+                ));
             }
-            0x91 => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.dma_length = self.dsp.dma_block_size;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_autoinit = 0;
-                self.dsp.dma_throttled = false;
-                self.dsp.dma_length_raw_semantics = false;
-                self.drq_w(1);
-                self.dsp.flags = if self.processor.sb_pro_stereo() {
+            0x91 | 0x1c | 0x90 => {
+                let flags = if self.processor.sb_pro_stereo() {
                     STEREO
                 } else {
                     0
                 };
-                self.dma16bit = false;
-                self.clear_dma_data_buffer();
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
+                response = Some(self.start_dma_transfer(
+                    DmaStartConfig {
+                        direction: DmaDirection::MemoryToSb,
+                        length: self.dsp.dma_block_size,
+                        raw_semantics: false,
+                        autoinit: cmd != 0x91,
+                        flags,
+                        is_16bit: false,
+                        reset_adpcm: None,
+                    },
+                    cycles,
+                ));
             }
-            0x16 | 0x17 => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.adpcm_count = 0;
-                self.dsp.dma_length =
-                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_length_raw_semantics = false;
-                self.dsp.dma_autoinit = 0;
-                self.dsp.dma_throttled = false;
-                self.drq_w(1);
-                self.dsp.flags = ADPCM2;
-                self.dma16bit = false;
-                self.clear_dma_data_buffer();
-                if cmd == 0x17 {
-                    self.dsp.adpcm_new_ref = true;
-                    self.dsp.adpcm_step = 0;
-                }
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
-            }
-            0x1c | 0x90 => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.dma_length = self.dsp.dma_block_size;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_autoinit = 1;
-                self.dsp.dma_length_raw_semantics = false;
-                self.dsp.dma_throttled = false;
-                self.drq_w(1);
-                self.dsp.flags = if self.processor.sb_pro_stereo() {
-                    STEREO
-                } else {
-                    0
+            0x16 | 0x17 | 0x74 | 0x75 | 0x76 | 0x77 => {
+                let len = self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                let (flags, new_ref) = match cmd {
+                    0x16 => (ADPCM2, false),
+                    0x17 => (ADPCM2, true),
+                    0x74 => (ADPCM4, false),
+                    0x75 => (ADPCM4, true),
+                    0x76 => (ADPCM3, false),
+                    0x77 => (ADPCM3, true),
+                    _ => unreachable!(),
                 };
-                self.dma16bit = false;
-                self.clear_dma_data_buffer();
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
+                response = Some(self.start_dma_transfer(
+                    DmaStartConfig {
+                        direction: DmaDirection::MemoryToSb,
+                        length: len,
+                        raw_semantics: false,
+                        autoinit: false,
+                        flags,
+                        is_16bit: false,
+                        reset_adpcm: Some(new_ref),
+                    },
+                    cycles,
+                ));
             }
             0x24 => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dsp.dma_autoinit = 0;
-                self.drq_w(1);
-                self.dma16bit = false;
-                self.dma_direction = DmaDirection::SbToMemory;
+                let len = self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
+                self.dack_out = 0x0080;
                 log::info!("SB: ADC capture unimplemented");
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
+                response = Some(self.start_dma_transfer(
+                    DmaStartConfig {
+                        direction: DmaDirection::SbToMemory,
+                        length: len,
+                        raw_semantics: false,
+                        autoinit: false,
+                        flags: 0,
+                        is_16bit: false,
+                        reset_adpcm: None,
+                    },
+                    cycles,
+                ));
             }
             0x30 | 0x31 => {
                 log::info!("SB: MIDI read command 0x{:02X} unimplemented", cmd);
@@ -1593,70 +1573,14 @@ impl SbDevice {
                 self.dsp.dma_block_size = new_len;
                 self.dsp.dma_length_raw_semantics = false;
             }
-            0x74 | 0x75 => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.adpcm_count = 0;
-                self.dsp.dma_length =
-                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_length_raw_semantics = false;
-                self.dsp.dma_autoinit = 0;
-                self.dsp.dma_throttled = false;
-                self.drq_w(1);
-                self.dma16bit = false;
-                self.dsp.flags = ADPCM4;
-                self.clear_dma_data_buffer();
-                if cmd == 0x75 {
-                    self.dsp.adpcm_new_ref = true;
-                    self.dsp.adpcm_step = 0;
-                }
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
-            }
-            0x76 | 0x77 => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.adpcm_count = 0;
-                self.dsp.dma_length =
-                    self.dsp.fifo[1] as u32 + ((self.dsp.fifo[2] as u32) << 8) + 1;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_length_raw_semantics = false;
-                self.dsp.dma_autoinit = 0;
-                self.dsp.dma_throttled = false;
-                self.drq_w(1);
-                self.dma16bit = false;
-                self.dsp.flags = ADPCM3;
-                self.clear_dma_data_buffer();
-                if cmd == 0x77 {
-                    self.dsp.adpcm_new_ref = true;
-                    self.dsp.adpcm_step = 0;
-                }
-                response = Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                });
-            }
             0x80 => {
                 self.set_dsp_mode(DspMode::DmaActive, cycles);
                 self.dma_direction = DmaDirection::MemoryToSb;
                 self.dsp.dma_no_irq = false;
+                self.dsp.dma_autoinit = 0;
+                self.dsp.dma_throttled = false;
+                self.drq_w(0);
+                self.drq16_w(0);
                 self.dsp.flags = SILENCE;
                 self.clear_dma_data_buffer();
                 self.dsp.dma_length_raw_semantics = false;
@@ -1715,12 +1639,12 @@ impl SbDevice {
                 self.dsp.dma_autoinit = 0;
                 self.dsp.dma_throttled = false;
                 self.dsp.dma_no_irq = true;
-                self.dack_out = (self.dsp.prot_value & 0xff) as u8;
+                self.dack_out = (self.dsp.prot_value & 0xff) as u16;
                 self.dma_direction = DmaDirection::SbToMemory;
                 self.drq_w(1);
                 self.dma16bit = false;
                 response = Some(BlasterResponse {
-                    dma_write_value: Some(self.dack_out as u16),
+                    dma_write_value: Some(self.dack_out),
                     active_dmachan: Some(self.dmachan),
                     ..Default::default()
                 });
@@ -1772,36 +1696,24 @@ impl SbDevice {
     fn process_sb2(&mut self, cmd: u8, cycles: u64) -> Option<BlasterResponse> {
         match cmd {
             0x1f | 0x7d | 0x7f => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dma_direction = DmaDirection::MemoryToSb;
-                self.dsp.dma_no_irq = false;
-                self.dsp.adpcm_new_ref = true;
-                self.dsp.adpcm_step = 0;
-                self.dsp.adpcm_count = 0;
-                self.dsp.dma_length = self.dsp.dma_block_size;
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_length_raw_semantics = false;
-                self.dsp.dma_autoinit = 1;
-                self.dsp.dma_throttled = false;
-                self.dma16bit = false;
-                self.drq_w(1);
-                self.dsp.flags = match cmd {
+                let flags = match cmd {
                     0x1f => ADPCM2,
                     0x7d => ADPCM4,
                     0x7f => ADPCM3,
                     _ => 0,
                 };
-                self.clear_dma_data_buffer();
-                Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    active_dmachan: Some(self.dmachan),
-                    ..Default::default()
-                })
+                Some(self.start_dma_transfer(
+                    DmaStartConfig {
+                        direction: DmaDirection::MemoryToSb,
+                        length: self.dsp.dma_block_size,
+                        raw_semantics: false,
+                        autoinit: true,
+                        flags,
+                        is_16bit: false,
+                        reset_adpcm: Some(true),
+                    },
+                    cycles,
+                ))
             }
             0xda => {
                 self.dsp.dma_autoinit = 0;
@@ -1896,59 +1808,44 @@ impl SbDevice {
                 None
             }
             0xb0 | 0xb2 | 0xb4 | 0xb6 | 0xc0 | 0xc2 | 0xc4 | 0xc6 | 0xb8 | 0xbe | 0xc8 | 0xce => {
-                self.set_dsp_mode(DspMode::DmaActive, cycles);
-                self.dsp.dma_no_irq = false;
                 let mode = self.dsp.fifo[1];
-                self.dma_direction = if (cmd & 0x08) != 0 {
+                let is_16bit = (cmd & 0xf0) == 0xb0;
+                let mut length = self.dsp.fifo[2] as u32 + ((self.dsp.fifo[3] as u32) << 8) + 1;
+                let mut flags = 0u8;
+                if (mode & 0x10) != 0 {
+                    flags |= SIGNED;
+                }
+                if (mode & 0x20) != 0 {
+                    flags |= STEREO;
+                }
+                if is_16bit {
+                    flags |= SIXTEENBIT;
+                    length <<= 1;
+                }
+                let direction = if (cmd & 0x08) != 0 {
+                    self.dack_out = if (flags & SIGNED) != 0 {
+                        0x0000
+                    } else if is_16bit {
+                        0x8000
+                    } else {
+                        0x0080
+                    };
                     DmaDirection::SbToMemory
                 } else {
                     DmaDirection::MemoryToSb
                 };
-                self.dsp.flags = 0;
-                self.dsp.dma_length =
-                    self.dsp.fifo[2] as u32 + ((self.dsp.fifo[3] as u32) << 8) + 1;
-                self.dsp.dma_autoinit = if (cmd & 0x04) != 0 { 1 } else { 0 };
-                if (mode & 0x10) != 0 {
-                    self.dsp.flags |= SIGNED;
-                }
-                if (mode & 0x20) != 0 {
-                    self.dsp.flags |= STEREO;
-                }
-                if (cmd & 0xf0) == 0xb0 {
-                    self.dsp.flags |= SIXTEENBIT;
-                    self.dsp.dma_length <<= 1;
-                    self.dma16bit = true;
-                    self.drq16_w(1);
-                } else {
-                    self.dma16bit = false;
-                    self.drq_w(1);
-                }
-                self.clear_dma_data_buffer();
-                self.dsp.dma_transferred = 0;
-                self.dsp.dma_length_raw_semantics = false;
-                self.dsp.dma_throttled = false;
-                let is_16bit_cmd = (cmd & 0xf0) == 0xb0;
-                let dreq_active = if is_16bit_cmd {
-                    self.dreq_16bit
-                } else {
-                    self.dreq_8bit
-                };
-                let active_dmachan = if is_16bit_cmd {
-                    self.dma16chan
-                } else {
-                    self.dmachan
-                };
-                Some(BlasterResponse {
-                    timer_request: Some(TimerRequest {
-                        enabled: true,
-                        id: self.timer_id,
-                    }),
-                    needs_interval_update: true,
-                    interval_timer_id: self.timer_id,
-                    dma_dreq_active: dreq_active,
-                    active_dmachan: Some(active_dmachan),
-                    ..Default::default()
-                })
+                Some(self.start_dma_transfer(
+                    DmaStartConfig {
+                        direction,
+                        length,
+                        raw_semantics: false,
+                        autoinit: (cmd & 0x04) != 0,
+                        flags,
+                        is_16bit,
+                        reset_adpcm: None,
+                    },
+                    cycles,
+                ))
             }
             0xfc => {
                 let autoinit = self.dsp.dma_autoinit != 0;
@@ -1960,6 +1857,16 @@ impl SbDevice {
             }
             _ => None,
         }
+    }
+
+    fn consume_adpcm_ref(&mut self) {
+        let rptr = self.dsp.d_rptr as usize;
+        self.dsp.adpcm_ref = self.dsp.data[rptr];
+        self.dsp.data[rptr] = 0x80;
+        self.dsp.d_rptr = (self.dsp.d_rptr + 1) & 0x7F;
+        self.dsp.adpcm_new_ref = false;
+        let v = (self.dsp.adpcm_ref as u32) << 8;
+        self.dac.push_value(v, v);
     }
 
     fn decode_adpcm(&mut self, sample: u8, size: i32) {
@@ -2041,5 +1948,103 @@ impl SbDevice {
             self.cpu_freq_hz
         };
         microseconds.saturating_mul(freq) / 1_000_000
+    }
+
+    #[inline]
+    fn set_write_busy(&mut self, cmd: u8, cycles: u64) {
+        let busy_us = match cmd {
+            0xd1 | 0xd3 => WRITE_BUSY_US_D1_D3,
+            0xe2 => WRITE_BUSY_US_E2,
+            _ => WRITE_BUSY_US_OTHER,
+        };
+        self.dsp.write_status_busy_ready_cycle =
+            cycles.saturating_add(self.write_busy_cycles(busy_us));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_sb16() -> SbDevice {
+        let mut timing = Timing::new();
+        let mut sb = SbDevice::new();
+        sb.init(&mut timing, 1, 5, 5, Some(0x220), Some(0x330), false, true);
+        sb
+    }
+
+    #[test]
+    fn cmd_0x24_initializes_dma_state_and_silence_dack_out() {
+        let mut sb = make_sb16();
+        // Pollute dack_out via 0xe2 first
+        let _ = sb.write(0x22C, 0xe2, 0);
+        let _ = sb.write(0x22C, 0x11, 1);
+
+        // Issue 0x24 (8-bit ADC DMA, length = 3 -> 4 bytes)
+        let _ = sb.write(0x22C, 0x24, 10);
+        let _ = sb.write(0x22C, 0x03, 11);
+        let resp = sb
+            .write(0x22C, 0x00, 12)
+            .expect("0x24 should return response");
+        assert!(resp.dma_dreq_active);
+        assert_eq!(sb.dsp.dma_length, 4);
+        assert_eq!(sb.dsp.dma_transferred, 0);
+        assert!(!sb.dsp.dma_length_raw_semantics);
+        assert!(!sb.dsp.dma_throttled);
+        let dack = sb.dack_w(0, false);
+        assert_eq!(dack.dma_write_value, Some(0x0080));
+    }
+
+    #[test]
+    fn cmd_0xb8_unsigned_16bit_writes_0x8000_silence() {
+        let mut sb = make_sb16();
+        // 0xb8: 16-bit single-cycle ADC DMA, mode=0x00 (unsigned mono), len=0 (1 sample = 2 bytes)
+        let _ = sb.write(0x22C, 0xb8, 0);
+        let _ = sb.write(0x22C, 0x00, 1);
+        let _ = sb.write(0x22C, 0x00, 2);
+        let _ = sb.write(0x22C, 0x00, 3);
+        let dack = sb.dack16_w(0, true);
+        assert_eq!(dack.dma_write_value, Some(0x8000));
+    }
+
+    #[test]
+    fn cmd_0x80_clears_dreq_and_throttle() {
+        let mut sb = make_sb16();
+        // Start an 8-bit DMA transfer so dreq_8bit is asserted
+        let _ = sb.write(0x22C, 0x14, 0);
+        let _ = sb.write(0x22C, 0x10, 1);
+        let _ = sb.write(0x22C, 0x00, 2);
+        assert!(sb.dreq_8bit());
+
+        // Start Silence DAC (0x80)
+        let _ = sb.write(0x22C, 0x80, 10);
+        let _ = sb.write(0x22C, 0x04, 11);
+        let _ = sb.write(0x22C, 0x00, 12);
+        assert!(!sb.dreq_8bit());
+        assert!(!sb.dreq_16bit());
+        assert!(!sb.dsp.dma_throttled);
+    }
+
+    #[test]
+    fn adpcm_new_ref_does_not_decode_untransferred_next_byte() {
+        let mut sb = make_sb16();
+        // 0x17: 2-bit ADPCM with reference byte, length = 2 bytes
+        let _ = sb.write(0x22C, 0x17, 0);
+        let _ = sb.write(0x22C, 0x01, 1);
+        let _ = sb.write(0x22C, 0x00, 2);
+
+        // First DMA byte = reference byte 0x40
+        let _ = sb.dack_w(0x40, false);
+        let _ = sb.tick();
+        // Only the reference byte should have been consumed; adpcm_count must remain 0
+        assert!(!sb.dsp.adpcm_new_ref);
+        assert_eq!(sb.dsp.adpcm_ref, 0x40);
+        assert_eq!(sb.dsp.adpcm_count, 0);
+        assert_eq!(sb.dsp.d_rptr, 1);
+
+        // Second DMA byte arrives and is decoded on next tick
+        let _ = sb.dack_w(0x00, true);
+        let _ = sb.tick();
+        assert_eq!(sb.dsp.adpcm_count, 1);
     }
 }
