@@ -19,7 +19,7 @@ use rusted_xt_core::sync_state::{EmuInputEvent, EmuInputKind};
 use rusted_xt_core::types::{MAX_FB_HEIGHT, MAX_FB_WIDTH, WIN_HEIGHT, WIN_WIDTH};
 
 #[cfg(debug_assertions)]
-const CURSOR_IMAGE_FILE: &str = "assets/mouse_cursor.png";
+const CURSOR_IMAGE_BYTES: &[u8] = include_bytes!("../../assets/mouse_cursor.png");
 
 pub struct SdlConsole {
     #[cfg(debug_assertions)]
@@ -72,7 +72,8 @@ impl SdlConsole {
 
         #[cfg(debug_assertions)]
         let (cursor_tex, cw, ch) = {
-            let img = image::open(CURSOR_IMAGE_FILE).expect("failed to load the cursor image file");
+            let img = image::load_from_memory(CURSOR_IMAGE_BYTES)
+                .expect("failed to decode the cursor image");
             let img = img.to_rgba8();
             let (cw, ch) = img.dimensions();
             let raw = img.into_raw();

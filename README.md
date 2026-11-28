@@ -19,6 +19,34 @@ Rusted XT is a reimplementation of XTulator in Rust with additional modification
 - You need to provide your own BIOS ROMs, VGA ROM, etc.
 - Accuracy is lower than 86Box, DOSBox, or Bochs. Some bugs remain.
 
+## Obtaining ROMs
+
+You must provide your own ROM images (system BIOS, VGA BIOS, IDE/XT disk BIOS). They are often found in the `bin` and `data` folders of fake86-family Git repositories (Faux86 also includes disk images). You may also find them by looking at other emulators such as PCem or Bochs.
+
+## Disk Images
+
+You need a disk image that is already DOS-formatted and DOS-bootable (or create one using another emulator). Because this emulator cannot swap floppy disks while it is running, you effectively cannot create a boot disk from scratch inside the emulator.
+
+## Mouse Grabbing
+
+- Left-click inside the window to grab (capture) the mouse for the guest.
+- To release the mouse back to the host, press `Ctrl + Alt` and left-click, or middle-click.
+- Debug builds draw a software cursor overlay while grabbed; release builds rely on the cursor rendered by the guest OS/application.
+
+## Config File Location and Command-Line Option
+
+`config.toml` is looked up in the following order:
+
+1. The current working directory
+2. The directory containing the executable
+3. The OS standard config directory (`~/.config/rusted_xt/` on Linux, `~/Library/Application Support/rusted_xt/` on macOS, `%APPDATA%\rusted_xt\` on Windows)
+
+You can also specify the path explicitly with `-c` / `--config <PATH>`. In that case no fallback search is performed, and the emulator exits with an error if the file does not exist. ROM and disk image paths written in `config.toml` are resolved relative to the directory that contains the config file.
+
+## SVGA Not Supported
+
+Only standard VGA is implemented (256 KB VRAM, no SVGA bank switching). The default `config.toml` references an ET4000 SVGA ROM (`et4000.bin`) as the video BIOS, but only the standard VGA compatibility range works; SVGA modes are not available.
+
 ## Motivation
 
 This project was created to learn Rust, AI development, and to understand the structure of PC emulators.

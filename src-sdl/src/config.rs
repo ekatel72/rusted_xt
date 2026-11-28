@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+use directories::ProjectDirs;
 use rusted_xt_core::machine::modules::disk::BiosDisk;
 use rusted_xt_core::machine::{BootDrive, MachineConfig, SoundBlasterConfig};
 use serde::Deserialize;
@@ -12,8 +13,11 @@ use rusted_xt_core::types::LOGGING_ENABLED;
 #[allow(unused)]
 use std::sync::atomic::Ordering;
 
-const CONFIG_TOML: &str = "../config.toml";
-
+const CONFIG_FILE_NAME: &str = "config.toml";
+const APP_DIRS_QUALIFIER: &str = "";
+const APP_DIRS_ORGANIZATION: &str = "";
+const APP_DIRS_APPLICATION: &str = "rusted_xt";
+const CLI_HINT: &str = "Use -c/--config <PATH> to specify the config file explicitly.";
 #[derive(Debug, Deserialize)]
 struct DiskConfig {
     fd0: Option<String>,
@@ -48,14 +52,10 @@ pub struct ConfigLoader {
 }
 
 impl ConfigLoader {
-    pub fn load() -> Result<ConfigLoader> {
-        let root_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let config_path = root_dir.join(CONFIG_TOML);
-        if !config_path.exists() {
-            bail!("Config file not found: {}", config_path.display());
-        }
-        let loader = ConfigLoader::build(&config_path)?;
-        Ok(loader)
+    pub fn load(cli_config_path: Option<&Path>) -> Result<ConfigLoader> {
+        let config_path = Self::resolve_config_path(cli_config_path)?;
+        log::info!("Using config file: {}", config_path.display());
+        ConfigLoader::build(&config_path)
     }
 
     pub fn into_parts(self) -> (MachineConfig, BiosDisk, f32) {
@@ -66,7 +66,7 @@ impl ConfigLoader {
         )
     }
 
-    fn build(config_path: &PathBuf) -> Result<ConfigLoader> {
+    fn build(config_path: &Path) -> Result<ConfigLoader> {
         let base_dir = config_path.parent().unwrap_or_else(|| Path::new(""));
         let toml_str = fs::read_to_string(config_path)
             .with_context(|| format!("Failed to read config: {}", config_path.display()))?;
@@ -190,5 +190,61 @@ impl ConfigLoader {
             );
         }
         Ok(())
+    }
+
+    fn resolve_config_path(cli_config_path: Option<&Path>) -> Result<PathBuf> {
+        if let Some(path) = cli_config_path {
+            if !path.is_file() {
+                bail!("Config file not found: {}\n{}", path.display(), CLI_HINT);
+            }
+            return Ok(path.to_path_buf());
+        }
+
+        let candidates = Self::config_search_paths();
+        for path in &candidates {
+            if path.is_file() {
+                return Ok(path.clone());
+            }
+        }
+
+        let searched = candidates
+            .iter()
+            .map(|p| format!("  - {}", p.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        bail!(
+            "Config file '{}' not found. Searched:\n{}\n{}",
+            CONFIG_FILE_NAME,
+            searched,
+            CLI_HINT
+        );
+    }
+
+    fn config_search_paths() -> Vec<PathBuf> {
+        let mut candidates = Vec::new();
+
+        // 1. Current working directory (cargo run, cd into a portable folder).
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.join(CONFIG_FILE_NAME));
+        }
+        // 2. Same directory as the executable (portable layout).
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join(CONFIG_FILE_NAME));
+            }
+        }
+        // 3. OS standard config dir:
+        //    Linux:   $XDG_CONFIG_HOME/rusted_xt (fallback: ~/.config/rusted_xt)
+        //    macOS:   ~/Library/Application Support/rusted_xt
+        //    Windows: %APPDATA%\rusted_xt
+        if let Some(dir) = ProjectDirs::from(
+            APP_DIRS_QUALIFIER,
+            APP_DIRS_ORGANIZATION,
+            APP_DIRS_APPLICATION,
+        ) {
+            candidates.push(dir.config_dir().join(CONFIG_FILE_NAME));
+        }
+
+        candidates
     }
 }

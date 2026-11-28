@@ -3,6 +3,10 @@
 // Derived from XTulator (`XTulator/main.c`) and adapted for Rust / SDL3.
 // Original work: Copyright (C) 2020 Mike Chambers (GPL-2.0-or-later).
 
+use crate::cli::CliOptions;
+use crate::config::ConfigLoader;
+use crate::sdl_audio::{AudioRingBuffer, SdlAudio};
+use crate::sdl_console::SdlConsole;
 use anyhow::Result;
 use rusted_xt_core::emu_api::EmuCore;
 use rusted_xt_core::input_adapter::InputProcessor;
@@ -15,10 +19,6 @@ use std::sync::{
 };
 use std::thread;
 use std::time::{Duration, Instant};
-
-use crate::config::ConfigLoader;
-use crate::sdl_audio::{AudioRingBuffer, SdlAudio};
-use crate::sdl_console::SdlConsole;
 
 fn emulator_thread(
     mut machine: EmuCore,
@@ -54,14 +54,14 @@ fn emulator_thread(
     }
 }
 
-pub fn emulator_main() -> Result<()> {
+pub fn emulator_main(cli: &CliOptions) -> Result<()> {
     let mut machine = EmuCore::new();
     const APP_NAME: &str = "Rusted XT";
     let title = format!("{} v{}", APP_NAME, env!("CARGO_PKG_VERSION"));
     println!("{}", title);
     println!("A portable, open source 80186 PC emulator\n");
 
-    let config_loader = ConfigLoader::load()?;
+    let config_loader = ConfigLoader::load(cli.config_path.as_deref())?;
     let (machine_config, bios_disk, mouse_sensitivity) = config_loader.into_parts();
     let _ = machine.init_machine_sdl(machine_config, bios_disk);
 

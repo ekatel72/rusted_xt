@@ -20,3 +20,4 @@ log = { version = "0.4", features = ["release_max_level_warn"] }
 bytemuck = "1.25.2"
 env_logger = "0.11.11"
 sdl3 = "0.18.4"
+directories = "6.0.0"
