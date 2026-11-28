@@ -19,6 +19,32 @@ Rusted XT is a reimplementation of XTulator in Rust with additional modification
 - You need to provide your own BIOS ROMs, VGA ROM, etc.
 - Accuracy is lower than 86Box, DOSBox, or Bochs. Some bugs remain.
 
+## Installing SDL3
+
+### macOS (Homebrew)
+
+```
+brew install sdl3
+```
+
+### Linux (Debian)
+
+```
+sudo apt install libsdl3-dev
+```
+
+### Windows (x86-64)
+
+1. Download `SDL3-devel-*-VC.zip` from the [SDL releases page](https://github.com/libsdl-org/SDL/releases).
+2. Copy `x64/SDL3.lib` from the archive to `[Project Folder]/lib/SDL3.lib`.
+3. Copy `x64/SDL3.dll` from the archive to the folder containing `rusted_xt.exe` (for a debug build: `[Project Folder]/target/debug/SDL3.dll`).
+4. Edit `[Project Folder]/.cargo/config.toml` as follows:
+
+```toml
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-L", "native=lib"]
+```
+
 ## Obtaining ROMs
 
 You must provide your own ROM images (system BIOS, VGA BIOS, IDE/XT disk BIOS). They are often found in the `bin` and `data` folders of fake86-family Git repositories (Faux86 also includes disk images). You may also find them by looking at other emulators such as PCem or Bochs.
